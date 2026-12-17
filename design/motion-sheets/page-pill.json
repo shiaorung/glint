@@ -1,0 +1,358 @@
+{
+  "bpm": 120.0,
+  "cues": [
+    {
+      "cue": "select",
+      "impact_ms": 1.0,
+      "keyframe_ms": 1.0,
+      "offset_ms": 0.0,
+      "start_ms": 0.0
+    }
+  ],
+  "frames": [
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 188.0,
+            "x": 26.0,
+            "y": 12.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 64.902,
+            "w": 161.68,
+            "x": 39.16,
+            "y": 45.451
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 41.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 68.0,
+            "w": 161.68,
+            "x": 39.16,
+            "y": 107.634
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 83.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 56.418,
+            "w": 167.916,
+            "x": 36.042,
+            "y": 138.302
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 125.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.028,
+            "w": 181.397,
+            "x": 29.302,
+            "y": 125.011
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 166.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 34.508,
+            "w": 185.937,
+            "x": 27.032,
+            "y": 119.247
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 208.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.412,
+            "w": 187.661,
+            "x": 26.17,
+            "y": 119.56
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 250.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.221,
+            "w": 187.818,
+            "x": 26.091,
+            "y": 119.789
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 291.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.019,
+            "w": 187.984,
+            "x": 26.008,
+            "y": 119.981
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 333.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.009,
+            "w": 187.992,
+            "x": 26.004,
+            "y": 120.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 375.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.003,
+            "w": 187.997,
+            "x": 26.001,
+            "y": 120.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 416.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 188.0,
+            "x": 26.0,
+            "y": 120.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 458.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 188.0,
+            "x": 26.0,
+            "y": 120.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 500.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 188.0,
+            "x": 26.0,
+            "y": 120.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 541.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 188.0,
+            "x": 26.0,
+            "y": 120.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 583.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "pill",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 188.0,
+            "x": 26.0,
+            "y": 120.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 625.0
+    }
+  ],
+  "length_ms": 625.0,
+  "motion": "page-pill",
+  "reduced": false,
+  "stage": [
+    240.0,
+    320.0
+  ],
+  "tier": "common"
+}

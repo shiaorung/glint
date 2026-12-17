@@ -1,0 +1,6 @@
+# This machine's own settings (such as the build folder) go in an untracked
+# .cargo/local.toml, read when present.
+include = [{ path = "local.toml", optional = true }]
+
+[alias]
+xtask = "run --package xtask --quiet --"

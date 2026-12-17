@@ -1,0 +1,109 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[workspace.dependencies]
+glint-audio = { path = "crates/glint-audio" }
+glint-capture = { path = "crates/glint-capture" }
+glint-compose = { path = "crates/glint-compose" }
+glint-core = { path = "crates/glint-core" }
+glint-editor = { path = "crates/glint-editor" }
+glint-encode = { path = "crates/glint-encode" }
+glint-mux = { path = "crates/glint-mux" }
+glint-overlay = { path = "crates/glint-overlay" }
+glint-player = { path = "crates/glint-player" }
+glint-service = { path = "crates/glint-service" }
+glint-share = { path = "crates/glint-share" }
+glint-ui = { path = "crates/glint-ui" }
+
+bytemuck = { version = "1", features = ["derive"] }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+pollster = "1"
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+proptest = "1"
+serde = { version = "1", features = ["derive"] }
+serde_ignored = "0.1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_path_to_error = "0.1"
+tempfile = "3"
+tiny-skia = "0.12"
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+thiserror = "2"
+toml = "1"
+toml_edit = "0.25"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
+# DX12 and WGSL only: the Vulkan and GL backends wgpu builds by default
+# never run on Windows, where Glint asks for DX12 alone. Other systems add theirs in
+# glint-ui.
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] }
+windows = "0.62"
+windows-core = "0.62"
+winit = "0.30"
+
+# The project's guardrails, enforced by `cargo xtask check` (clippy runs with -D warnings).
+[workspace.lints.rust]
+unsafe_code = "deny"     # FFI modules opt in locally with #[expect(unsafe_code, reason = "...")]
+missing_docs = "warn"
+unreachable_pub = "warn" # crate-private items say so, and rustc's dead-code lint sees them
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+print_stdout = "deny"    # tracing for logs; CLIs opt out at their crate root
+print_stderr = "deny"
+dbg_macro = "deny"
+# The lean lints: fewer branches, exhaustive unions, no silent silencing.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+cognitive_complexity = "warn"
+fn_params_excessive_bools = "warn"
+if_not_else = "warn"
+items_after_statements = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+needless_continue = "warn"
+needless_pass_by_value = "warn"
+redundant_clone = "warn"
+semicolon_if_nothing_returned = "warn"
+single_match_else = "warn"
+struct_excessive_bools = "warn"
+too_many_lines = "warn"
+trivially_copy_pass_by_ref = "warn"
+unused_self = "warn"
+wildcard_enum_match_arm = "warn"
+
+# Dependencies are rarely stepped through; optimising them keeps debug builds of Glint
+# itself debuggable while motion sheets and sound checks run fast.
+[profile.dev.package."*"]
+opt-level = 2
+
+# The software encoder backs tests and `glint doctor --self-test`. Unoptimized it
+# encodes 640x360 at about 44 fps, making the self-test take 50 s; optimized like the
+# dependencies, it stays debuggable (debug info is kept).
+[profile.dev.package.glint-encode]
+opt-level = 2
+
+# The CPU raster draws every golden: liquid glass is a few operations per pixel per
+# lens, which unoptimized made the screens test four times slower.
+[profile.dev.package.glint-ui]
+opt-level = 1
+
+# The installer's builds (`cargo xtask package`): exactly release, in their own folder,
+# so packaging never collides with a release Glint that is running.
+[profile.dist]
+inherits = "release"
+# One unit, optimised across every crate at link: smaller programs that
+# map fewer pages, for a slower package build. Panics still unwind, so a worker
+# thread that fails is reported, not the whole process.
+lto = "fat"
+codegen-units = 1

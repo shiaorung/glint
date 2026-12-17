@@ -1,0 +1,12 @@
+# Config v1, as written by Glint. Non-default values on purpose, so a migration that
+# drops or resets a key shows up in the fixture test.
+version = 1
+
+[clips]
+folder = 'D:\Clips'
+
+[sound]
+master_volume = 0.35
+
+[motion]
+reduced = "always"

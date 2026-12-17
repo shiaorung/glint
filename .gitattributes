@@ -1,0 +1,6 @@
+# Byte-identical files on every machine: fixtures, goldens and hash checks depend on it.
+* text=auto eol=lf
+*.png binary
+*.wav binary
+*.mp4 binary
+*.peaks binary

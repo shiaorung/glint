@@ -1,0 +1,4555 @@
+{
+  "bpm": 120.0,
+  "cues": [
+    {
+      "cue": "press",
+      "impact_ms": 0.8,
+      "keyframe_ms": 0.0,
+      "offset_ms": 0.8,
+      "start_ms": 0.0
+    },
+    {
+      "cue": "saved",
+      "impact_ms": 625.0,
+      "keyframe_ms": 625.0,
+      "offset_ms": 0.0,
+      "start_ms": 622.0
+    },
+    {
+      "cue": "press",
+      "impact_ms": 1625.8,
+      "keyframe_ms": 1625.0,
+      "offset_ms": 0.8,
+      "start_ms": 1625.0
+    },
+    {
+      "cue": "saved",
+      "impact_ms": 2250.0,
+      "keyframe_ms": 2250.0,
+      "offset_ms": 0.0,
+      "start_ms": 2247.0
+    }
+  ],
+  "frames": [
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.987
+        }
+      ],
+      "t_ms": 102.273
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 204.545
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 306.818
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 409.091
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 511.364
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 613.636
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.97,
+          "picture": {
+            "height": 54,
+            "key": 12602880,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.97
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.03
+        }
+      ],
+      "t_ms": 715.909
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602880,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 818.182
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602880,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 920.455
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602880,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1022.727
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602880,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1125.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602880,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 1625.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.148,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.148
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.002,
+          "picture": {
+            "height": 27,
+            "key": 54429337357925,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.002
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.346,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.346
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.004,
+          "picture": {
+            "height": 39,
+            "key": 76419570160229,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.004
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.012,
+          "picture": {
+            "height": 54,
+            "key": 12602880,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.012
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.988
+        }
+      ],
+      "t_ms": 1727.273
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1829.545
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1931.818
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2034.091
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2136.364
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2238.636
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.97,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.97
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 206.0,
+              "cy": 131.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.03
+        }
+      ],
+      "t_ms": 2340.909
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2443.182
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2545.455
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2647.727
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2750.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 3812.5
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.15,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.15
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.35,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.35
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 1.0,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 3862.5
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.047,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.047
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.109,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.109
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.312,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.312
+        }
+      ],
+      "t_ms": 3912.5
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.006,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.006
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.013,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.013
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.037,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.037
+        }
+      ],
+      "t_ms": 3962.5
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 4012.5
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 22,
+            "key": 43434221046885,
+            "width": 38
+          },
+          "radius": 3.375,
+          "rect": {
+            "h": 30.375,
+            "w": 54.0,
+            "x": 187.78,
+            "y": 68.901
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 3.375,
+              "rect": {
+                "h": 30.375,
+                "w": 54.0,
+                "x": 187.78,
+                "y": 68.901
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 27,
+            "key": 54429337751141,
+            "width": 48
+          },
+          "radius": 4.5,
+          "rect": {
+            "h": 40.5,
+            "w": 72.0,
+            "x": 100.361,
+            "y": 74.078
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 4.5,
+              "rect": {
+                "h": 40.5,
+                "w": 72.0,
+                "x": 100.361,
+                "y": 74.078
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "older",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 39,
+            "key": 76419570291301,
+            "width": 68
+          },
+          "radius": 6.5,
+          "rect": {
+            "h": 58.5,
+            "w": 104.0,
+            "x": 79.832,
+            "y": 89.272
+          }
+        },
+        {
+          "id": "older light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 6.5,
+              "rect": {
+                "h": 58.5,
+                "w": 104.0,
+                "x": 79.832,
+                "y": 89.272
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "chamfer": 0.0,
+          "id": "thumb",
+          "kind": "image",
+          "opacity": 0.0,
+          "picture": {
+            "height": 54,
+            "key": 12602881,
+            "width": 96
+          },
+          "radius": 10.0,
+          "rect": {
+            "h": 90.0,
+            "w": 160.0,
+            "x": 126.0,
+            "y": 86.0
+          }
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 10.0,
+              "rect": {
+                "h": 90.0,
+                "w": 160.0,
+                "x": 126.0,
+                "y": 86.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 4062.5
+    }
+  ],
+  "length_ms": 4062.5,
+  "motion": "orbit-reduced",
+  "reduced": true,
+  "stage": [
+    300.0,
+    190.0
+  ],
+  "tier": "rare"
+}

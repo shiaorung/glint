@@ -1,0 +1,47 @@
+[package]
+name = "glint-ui"
+description = "Glint design system: glass, motion, widgets, sound, strings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# The GPU renderer and the motion lab. The service needs only cues, strings and the
+# mark, so it builds without these and never links wgpu or winit.
+default = ["gpu"]
+gpu = ["text", "dep:bytemuck", "dep:pollster", "dep:toml_edit", "dep:wgpu", "dep:winit"]
+# Shaping and glyphs (cosmic-text): the app, and the overlay in the service.
+text = ["dep:cosmic-text"]
+
+[[bin]]
+name = "glint-lab"
+path = "src/bin/glint-lab/main.rs"
+required-features = ["gpu"]
+
+[dependencies]
+bytemuck = { workspace = true, optional = true }
+cosmic-text = { workspace = true, optional = true }
+glint-core.workspace = true
+pollster = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tiny-skia.workspace = true
+ttf-parser.workspace = true
+toml_edit = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+winit = { workspace = true, optional = true }
+
+# Off Windows the renderer opens wgpu's primary backends, built only there.
+[target.'cfg(not(windows))'.dependencies]
+wgpu = { workspace = true, optional = true, features = ["vulkan", "metal", "gles"] }
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+# Validates the WGSL in tests, with no GPU (the same naga wgpu already builds).
+naga = { version = "30", features = ["wgsl-in"] }
+
+[lints]
+workspace = true

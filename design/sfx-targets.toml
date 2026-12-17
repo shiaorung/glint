@@ -1,0 +1,41 @@
+# What each cue should sound like, in words, for the optional earshot check
+# (`cargo xtask sfx-check --earshot`). Final approval is by ear.
+
+[press]
+describe = "a tiny, soft glass tick; dry, bright but not sharp; over in under 100 ms"
+
+[marker]
+describe = "two quick, very soft high glass taps a fourth apart; lighter than press, clearly a different gesture, over in about 150 ms"
+
+[armed]
+describe = "a soft, low two-note glass swell, a fifth apart; calm and reassuring, quieter in character than saved"
+
+[saved]
+describe = "two soft glass notes rising a fifth, warm and clear, like a light tap on a wine glass; calm, never celebratory"
+
+[select]
+describe = "a tiny, very soft high glass tick; the quietest cue, almost a texture; over in about 60 ms"
+
+[delete]
+describe = "two soft glass notes falling a third, slightly dry; says 'gone, but not lost', never sad or harsh"
+
+[ready]
+describe = "two soft glass notes, a fifth then an octave; calm 'all set', lighter than saved"
+
+[warn]
+describe = "a soft low double knock with a little felt; asks for a look, never alarming; clearly not failed"
+
+[mute]
+describe = "two short soft notes falling a fourth, like a lid closing"
+
+[unmute]
+describe = "the mute cue reversed: two short soft notes rising a fourth"
+
+[failed]
+describe = "a muted, slightly falling low note with a soft felt thud; clearly different from saved, never harsh or alarming"
+
+[on]
+describe = "a tiny glass latch catching: two very soft high ticks rising a fourth, the second brighter; over in about 80 ms"
+
+[off]
+describe = "the same latch let go: two very soft high ticks falling a fourth, the second softer; clearly the reverse of on"

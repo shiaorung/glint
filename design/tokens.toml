@@ -1,0 +1,876 @@
+# Glint design tokens: the only source for colors, glass, shape, timing, springs,
+# easing, stagger, the glint pass and sound: no magic numbers in the UI.
+#
+# Durations are in beats of `rhythm.bpm`; change the tempo and the whole interface
+# retimes. Springs are defined at `rhythm.reference_bpm` and scale with the tempo.
+#
+# Release builds embed this file. Debug builds watch it and hot-reload on save; an
+# invalid edit is rejected and the last good tokens stay live.
+
+[rhythm]
+bpm = 120             # one beat = 500 ms
+reference_bpm = 120   # tempo at which spring stiffness and damping are specified
+key = "D"             # tonic of every sound cue (C, C#, D, ... B)
+
+# ---- Motion tiers ----------------------------------------------------------------
+
+[tiers.constant]      # hover, press, focus, scrub, drag, selection, keyboard
+min_beats = 0.0
+max_beats = 0.25
+overshoot = 0.03      # cap on spring overshoot, fraction of travel
+
+[tiers.common]        # tab switch, open clip, toasts, list entry, apply, delete
+min_beats = 0.25
+max_beats = 0.75
+overshoot = 0.08
+
+[tiers.rare]          # first run, export complete, buffer ready, signature
+min_beats = 0.0
+max_beats = 1.5
+overshoot = 0.15
+
+# ---- Springs -----------------------------------------------------------------------
+# Damped harmonic oscillators, evaluated in closed form so every refresh rate samples
+# the same curve. Overshoot of a step from rest must stay under the tier cap.
+
+[springs.snappy]      # constant tier: damping ratio 0.78, ~2% overshoot, settles in ~120 ms
+stiffness = 1800.0
+damping = 66.0
+mass = 1.0
+
+[springs.brisk]       # common tier: damping ratio 0.8, ~1.5% overshoot, settles in ~150 ms; a popover's arrival and a toggle's travel (140 to 180 and 120 to 160 ms)
+stiffness = 1100.0
+damping = 53.0
+mass = 1.0
+
+[springs.smooth]      # common tier: damping ratio 0.69, ~5% overshoot, settles in ~290 ms
+stiffness = 400.0
+damping = 27.6
+mass = 1.0
+
+[springs.firm]        # common tier: damping ratio 0.9, ~0.15% overshoot, settles in ~220 ms (within the Island morph's 220 to 300 ms); a large morph that must not wobble
+stiffness = 400.0
+damping = 36.0
+mass = 1.0
+
+[springs.gentle]      # rare tier: damping ratio 0.56, ~12% overshoot, settles in ~600 ms
+stiffness = 150.0
+damping = 13.7
+mass = 1.0
+
+# ---- Easing (cubic Bezier control points, CSS order) -------------------------------
+
+[easing]
+standard = [0.2, 0.0, 0.0, 1.0]   # enter and move
+exit = [0.4, 0.0, 1.0, 1.0]       # leave
+ease_out = [0.16, 1.0, 0.3, 1.0]  # land softly: blur-up
+linear = [0.0, 0.0, 1.0, 1.0]     # progress indicators only, never spatial
+in_out = [0.45, 0.0, 0.35, 1.0]   # travel from rest to rest: the intro's greeting written across
+even = [0.4, 0.0, 0.6, 1.0]       # a change that comes and settles evenly: the intro's mark going and its ground giving way
+stroke = [0.3, 0.0, 0.3, 1.0]     # a stroke written in one pass, from rest to rest: the intro's ring
+gather = [0.45, 0.0, 0.8, 0.55]   # gathering speed into a meeting: arrives at about twice its mean pace, so its momentum carries into what comes next
+
+# ---- Stagger -----------------------------------------------------------------------
+
+[stagger]
+item_beats = 0.0625   # per-item delay, 31 ms at 120 bpm
+cap_beats = 1.0       # whole-list total, 500 ms; per-item delay compresses to fit
+
+# ---- Named motions -----------------------------------------------------------------
+
+[motion.glint_pass]   # the shared "this changed" cue
+beats = 1.0
+shortest_beats = 0.25 # selection change
+easing = "standard"   # travel; light follows travel so it fades as it leaves
+width = 0.22          # band width, fraction of the panel diagonal
+angle_deg = 24.0      # band tilt from vertical
+intensity = 0.55      # peak added light
+tint = 0.35           # glacier mixed over specular white
+reduced_beats = 0.5   # reduced motion: a soft fade of intensity, no travel
+selection_width = 0.6 # a selection's pass is this much narrower than a full one
+reduced_intensity = 0.6 # and the reduced fade this much dimmer than a pass's peak
+
+[motion.panel]        # the glass panel demo: moves and scales on a spring
+spring = "smooth"
+press_scale = 0.97    # pressed panels shrink slightly (constant tier, snappy)
+
+[motion.catch]        # catch the moment, as a card
+ack_beats = 0.125     # the card is seen: under 100 ms
+open_beats = 0.375    # it opens like a drawer from its edge (common)
+catch_beats = 0.75    # a glint runs once round its ring; the saved stretch lights behind it
+ring_easing = "standard"
+blur_up_beats = 0.5   # the picture comes in out of a little blur
+blur = 6.0            # px: the blur it comes out of
+exit_beats = 0.25     # the drawer closes
+hold_beats = 3.0      # result stays on screen before the exit (the overlay's duration)
+result_beats = 1.25   # demo only: when the file is written in motion sheets, the lab and the overlay's live preview
+ring_radius = 16.0    # px
+ring_width = 2.5      # px
+track = 0.12          # the ring's white track
+lit = 0.8             # its saved stretch, in the accent
+head = 6.0            # px: the glint's light on it
+card_width = 224.0    # px
+card_height = 126.0   # px
+scrim_reach = 46.0    # px: the navy under the picture's foot reaches this far up, for its caption
+fail_beats = 0.25     # a failure turns the ring and the edge gold
+fail_rise = 10.0      # px: and lifts the ring, for the word under it
+fail_dim = 0.45       # brightness of something stopped: the paused tray icon
+
+[motion.convergence]  # two streaks of light meet in the glint, which unfolds into the saved clip
+travel_beats = 0.1875 # each streak's flight (94 ms): the first is seen at once
+stagger_beats = 0.0625 # the second sets off this much later (31 ms), so they arrive apart; both in by 1/4 beat (125 ms)
+form_beats = 0.125    # the glint forms where they meet (62.5 ms)
+materialize_beats = 0.5 # it unfolds into the picture once the file is written (250 ms)
+dissipate_beats = 0.375 # the composition contracts into a faint glint as it goes (187.5 ms)
+travel_easing = "gather"
+reach = 64.0          # px: a streak sets off at most this far from the glint, toward its edge
+bend = 0.18           # its path bows toward the corner by this share of its length
+tail = 0.55           # its light trails this share of its path at its longest
+width = 1.6           # px: its head; it tapers to nothing at its tail
+star = 6.5            # px: the glint's half height; its half width follows the mark's proportions
+bloom = 0.16          # the glint's soft light, at its strongest: no flash
+under = 0.35          # the night's navy under a streak and the glint, so they read on snow
+from_scale = 0.08     # the picture unfolds from this share of its size; the composition contracts to it
+
+[motion.orbit]        # saved clips round the corner, the newest in front
+card = [160.0, 90.0]  # px: the newest clip
+radius = 84.0         # px: the orbit's
+tilt = 0.28           # its depth on screen: the cosine of how far it leans back
+step = 62.0           # degrees round from one clip to the next
+scale = [0.65, 0.45]  # the second and third clips' size
+opacity = [0.35, 0.15] # and strength
+saturation = [0.55, 0.25] # and colour
+spring = "smooth"     # a clip moving back a place, from wherever it is, its speed kept
+nudge = 0.4           # places: a clip seen again glides this far back into its place
+trail = 0.6           # places: the light trailing a moving clip, at its longest
+trail_width = 1.4     # px: at its head
+trail_speed = 3.0     # places per second at which the trail is fully lit: it shows only while a clip moves
+
+[motion.card_to_player] # open clip, shared element
+spring = "smooth"
+timeline_delay_beats = 0.125  # the timeline grows from the player just after it lands
+timeline_spring = "smooth"
+keyboard_beats = 0.125        # keyboard open: faster, no overshoot
+
+[motion.reduced]      # travel and overshoot become short fades
+fade_beats = 0.25
+
+[motion.library]      # the Clips tab
+undo_beats = 12.0     # a delete can be taken back this long (6 s); the toast's ring drains over it
+collapse_beats = 0.5  # a deleted card collapses and the cards after it close up (common)
+collapse_to = 0.85    # it shrinks to this size as it fades
+arrival_spring = "smooth" # a new clip lands at the top of its day, with the glint pass
+arrival_from = 0.9    # from this size
+lift = 0.03           # a card under the hand grows by this share of its size, toward it
+lift_spring = "snappy" # and back when the hand leaves: constant tier, from wherever it is
+lens_from = 0.85      # a card's beads grow from this size out of its top right corner as it lifts, fading in, and back as it settles
+lift_light = 1.06     # a lifted card's glass this much brighter; it comes and goes with the lift, its hover edge with it
+scrub_dwell_beats = 0.5 # the pointer rests on a card this long before its moments are read, so a sweep across the list reads none
+arrange_beats = 0.3125 # the arrangement popover fades in and out over this (156 ms at 120 bpm, within 140 to 180 ms), from wherever it is
+arrange_from = 0.96   # and grows from this share of its size as it comes: a subtle scale, never travel
+
+[motion.export]       # export complete (rare)
+settle_spring = "gentle" # the export button lands from its pulse, with the glint pass and the saved cue
+pulse_scale = 1.15    # its size when the file is written
+ring_width = 3.0      # the progress ring around it while it runs, px
+panel_spring = "brisk"    # the export panel grows from its button and closes into it, on one spring: as a popover
+panel_keyboard = "snappy" # opened or closed from the keyboard: faster
+panel_content_from = 0.8  # its content comes in over the spring's last fifth, once its glass is nearly there, so it never spills past it
+page_spring = "firm"      # the export page comes in over the editor and goes, the picture carried between their stages: common, with no overshoot, as a page change
+page_shift = 24.0         # its columns come in from this far toward their sides, px, and the editor's chrome leaves the same way
+ember_beats = 1.5     # a failed export: its button's edge turns the warm gold over this, an ember, and rests warm until the next export (rare)
+ember_flare = 0.3     # the share of that at which the ember's halo is brightest
+ember_rest = 0.5      # the halo's light once it rests: still plain at a glance
+
+[motion.intro]        # every launch. A streak of light writes the ring and the glint is struck on the cue; the mark holds while the app loads, then goes as "Welcome back" is written; the greeting's last stroke carries on to the Island and draws its outline as the app comes in. About 5 s at 120 bpm. Always the night's colors: it is the splash, whatever the theme
+ground_beats = 1.0    # the ground comes up from black
+streak_after_beats = 0.5 # then a streak of light falls in from the upper left
+streak_beats = 1.0    # to where the ring starts, arriving at the pen's pace
+ring_beats = 1.0      # and writes the ring round in one pass: the glint is struck where it ends, on the cue's impact
+collapse_beats = 0.5  # the streak's tail catches up with the ring
+flash_beats = 0.25    # the struck glint's flash dies away
+sheen_after_beats = 0.25 # a band of light crosses the mark this long after the strike, and the greeting this long before its writing ends
+sheen_beats = 1.0
+pool_after_beats = 0.375 # a pool of light gathers where the mark forms from this long in, and falls from this long before the strike
+pool_beats = 1.5
+halo_lead_beats = 0.25 # the halo rises behind the mark from this long before the strike
+halo_beats = 1.5
+settle_beats = 1.25   # the finished mark, before the greeting; until the app is ready it holds here: the loading screen
+hold_beats = 4.0      # the longest the mark waits for the service's first answer; then it goes on, on the cached state
+dissolve_beats = 1.0  # the mark goes as the greeting is written: blurring, growing and fading
+write_after_beats = 0.375 # the greeting's writing starts this long after the mark starts to go
+write_beats = 2.0     # the greeting, written across at a hand's pace: past the rare tier's max, as handwriting is
+welcome_beats = 3.25  # from the mark's going to the hand-over: the greeting written and read
+lift_beats = 1.5      # its last stroke carries on up to the Island
+catch_beats = 0.25    # its tail catching up as it gets there
+grow_beats = 0.25     # its light growing from the pen's resting light to a moving head's as it leaves
+outline_beats = 0.875 # and draws the Island's outline
+outline_fade_beats = 0.625 # which then gives way to the Island's own
+ground_after_beats = 0.625 # from the hand-over, the ground gives way to the app
+ground_out_beats = 1.375
+app_after_beats = 0.75 # the app comes up out of the night
+app_beats = 1.5
+fade_beats = 0.5      # reduced motion: the mark fades in with the cue, crosses to the greeting, and all fades out
+still_beats = 1.0     # reduced motion: the greeting holds
+side = 176.0          # the mark's side, px (the default window's); less where the window is small
+greeting = 100.0      # the greeting's size, px (the default window's); less where the window is narrow
+width = 0.8           # the most of the window's width the greeting takes
+height = 0.21         # the most of the window's height the mark takes: as in the default window, so a smaller one holds the same picture
+feather = 0.16        # the writing's wet edge, ems
+slant = 0.32          # the writing's front leans with the script, across per down
+streak_from = [0.18, -0.048] # where the streak comes from, shares of the window across and down
+comet = 0.5           # the streak's length, a share of its path; the last stroke's trail too
+streak_speed = 0.6    # its speed as it sets off, a share of its mean
+lift_speeds = [0.8, 1.4] # the last stroke's speed as it leaves the letter and as it reaches the Island, shares of its mean
+glint_from = 0.6      # the struck glint's size, a share of its own; its spring takes it the rest
+glint_spring = "smooth"
+dissolve = [0.2, 0.051] # as the mark goes it grows by this, and blurs by this (a standard deviation, a share of its side)
+ink_stops = [0.0, 0.4, 0.68, 1.0] # the ink, down the window: the Island's warm light, the night's text, the Island's cool light, the halo
+thread = [0.15, 1.0]  # the last stroke's ink turns from the letter's to the light's over this share of its rise
+light = 0.45          # the pen's and a head's light: the warm light toward white
+pool = [0.3, 1.6, 0.12] # the pool's light toward white, its reach (sides), its strength
+halo = [0.6, 0.4, 0.22] # the halo's reach (sides) as it rises and how much it grows, its strength
+flash = [0.32, 0.85, 0.12, 0.9] # the strike's flash: the accent's reach (sides) and strength, white's reach and strength
+pen = [18.0, 0.6, 0.55, 0.3] # the pen's light: its reach (px), writing the ring, writing the greeting, resting at its end
+head = [28.0, 0.55]   # a moving head's light: its reach (px) and strength
+sheen = [0.8, 0.75]   # the band of light's strength on the mark and on the greeting
+outline = 2.2         # the Island's outline, px
+vignette = [0.55, 0.45] # the ground's darkening toward its corners: at most, and from how far out (a share of the half diagonal)
+lights = [            # the ground's lights: where (shares across and down), how far they reach (a share of the width), how far and from where they drift
+  [0.28, 0.30, 0.44, 0.7, 0.0],
+  [0.72, 0.64, 0.5, 0.5, 2.1],
+  [0.38, 0.80, 0.393, 0.6, 4.0],
+  [0.82, 0.20, 0.345, 0.4, 1.0],
+]
+light_colors = ["#1A2144", "#281E42", "#102C2C", "#2E281C"] # deep, desaturated versions of Glint's lights: periwinkle, violet, mint and gold
+light_alpha = 0.85    # each light over the ground
+drift = [0.06, 0.05, 0.55, 0.45] # the lights' drift: how far (shares across and down) and how fast (radians a second)
+
+[motion.meter]        # the mixer's level meters. A meter is an indicator, like progress, so it falls in a straight line (in dB)
+fall_db_per_beat = 10.0 # a level falls 20 dB a second at 120 bpm (OBS's fast meters fall about 23)
+hold_beats = 2.0        # the loudest moment stays marked 1 s, then falls with the rest
+
+[motion.sources]      # Studio's sources open from their button and close into it
+spring = "smooth"     # the button's glass grows into the list as the canvas makes room, on one spring: common tier
+
+[motion.scenes]       # Studio's scenes' pill glides to the scene shown
+spring = "smooth"     # chosen with the pointer: common tier, as a tab switch is
+keyboard = "snappy"   # stepped to by a hotkey: faster
+
+[motion.pages]        # System's list lights the page shown, gliding to it
+spring = "smooth"     # chosen with the pointer: common tier, as a tab switch is
+keyboard = "snappy"   # stepped to with Up and Down: faster
+entry_beats = 0.375   # the page's cards come in one after another from the top (the capped stagger), each rising space.sm into place over this: 188 ms, within the page range (180 to 250 ms)
+
+[motion.liquid]       # every selection is a drop of glass; its front leads and its back follows, so it stretches toward where it goes and settles
+lead = 1.6            # the front's spring runs this many times as fast as the glide's own (the same damping ratio); the back keeps the glide's, so the whole settles in its tier
+reach = 1.0           # the most it stretches: its back stays within this many places of its front
+squash = 0.14         # stretched to its reach it is this much thinner across, as a drop is
+tween = 0.6           # a timed glide (the tabs): its front arrives in this share of the time
+segment = "snappy"    # a segmented control's choice: a selection, constant tier
+
+[motion.touch]        # every control answers the hand (a press squish and a hover lift)
+press = 0.06          # pressed, a control gives by this share of its size about its middle...
+press_px = 2.5        # ...but by no more than this on its longer side, so a wide row only gives a little
+lift = 0.03           # under the hand it grows toward it by this share...
+lift_px = 1.0         # ...and by no more than this: a breath, not a jump
+spring = "snappy"     # pressed in, let go, the hand coming and going: constant tier; the hover wash fades on it too
+tap = 0.6             # Enter on what has the focus presses it this far in and lets it go
+open_from = 0.94      # a menu or popover grows from this size, from the side it opens from...
+open_spring = "brisk"  # ...on this spring, fading in as it comes: about 150 ms, within the popover range (140 to 180 ms)
+flip_spring = "brisk"  # a switch's thumb travels to its new side within the toggle range (120 to 160 ms), a little weight
+stretch = 0.35        # pressed, the thumb stretches toward where it will go by this share of itself
+turn = [0.3, 0.7]     # its color turns over this part of its travel, quickly mid-way, so it stands out from the track, which turns across the whole
+scroll_spring = "snappy" # a wheel's notch glides the page there, not a jump in one frame: constant tier
+
+[motion.presence]     # what leaves animates. A surface or mark the state removes stays drawn, taking no input, until its way out ends; turned back, it comes back from where it is
+leave_spring = "snappy"   # its way out: about 120 ms, shorter than any way in
+keyboard_spring = "snappy" # a menu or popover opened from the keys comes on this: faster
+mark_spring = "snappy"    # a mark (Studio's selection and its handles, the source pointed at) comes on this, as hover does: 80 to 120 ms
+mark_px = 6.0             # a mark settles onto what it marks from this far inside its size, px, and goes back the same way
+
+# ---- Color --------------------------------------------------------------------------
+# The sky: a navy night (dark) and a pale dawn (light), lit by
+# a cool periwinkle light high on the right, a warm gold light low on the left and a
+# faint bloom of the cool light between them. Everything is tinted by the sky, never
+# neutral grey.
+
+[color.dark]
+# A near-black midnight navy base, muted indigo
+# toward the upper right, a restrained violet-blue glow low on the right; broad and
+# diffused, no stops. The lights fall as Gaussians over the gradient, so none shows
+# an edge.
+bg = "#0C101B"
+sky = ["#11152A", "#0C101B", "#0A0D17"]   # a hint of indigo overhead, the midnight base, a little deeper at the foot
+places = [[0.88, 0.0], [0.98, 1.02], [0.64, 0.28]] # where its lights stand at night, in place of sky.lights' own: high right, low right, and between them
+glow = "#A8B6FF"         # the cool light, inside the glass
+glow_alpha = 0.10
+lights = ["#6165A2", "#6A5CD8", "#5A64B4"] # muted indigo (#191D36 where it is strongest), violet-blue, and the indigo again faintly between them
+light_alpha = [0.13, 0.12, 0.05]
+haze = 0.0               # no haze at night
+ground = "#151A2E"       # what text mostly stands on: a card's glass over the lit sky, measured on the midnight base
+picture = "#808080"      # what a scrim in the background's ink lies on: a picture, at its middle tone, so the window's blend reads as the snapshots'
+text_primary = "#EDF0F7" # cool near-white
+text_secondary = "#9BA4BA" # desaturated blue-grey
+on_accent = "#0D1324"
+halo = "#B9A8F0"         # restrained lavender, the light just outside a lit card's edge
+glacier = "#AEC2F4"      # icy blue, a light and not the accent: the keyboard's focus, a card's hover edge
+fill = "#FFFFFF"         # control fill: light over the dark glass
+fill_alpha = 0.07
+well = "#03050C"         # a control's well (fields, keycaps, tracks): a shade sunk into the glass, never a lighter slab
+well_alpha = 0.34
+line = "#FFFFFF"         # hairlines and dividers
+line_alpha = 0.10
+close = "#C42B1C"        # the close button under the pointer: Windows' own red
+on_close = "#FFFFFF"     # its glyph
+
+[color.light]
+bg = "#EEF0F6"
+sky = ["#DCE2F2", "#ECEEF6", "#F5EFE6"]   # dawn: cool overhead, paper, a warm horizon
+glow = "#A8B6FF"
+glow_alpha = 0.14
+lights = ["#A8B6FF", "#F1C482", "#FFFFFF"]
+light_alpha = [0.30, 0.28, 0.40]
+haze = 0.55              # the warm light hazes the lower part of a dawn sky
+ground = "#EBEDF2"
+picture = "#808080"
+text_primary = "#151820"
+text_secondary = "#464D5C"
+on_accent = "#FFFFFF"
+halo = "#6A55B8"         # the lavender, deep enough for dawn
+glacier = "#3D5AA8"      # the icy blue, deep enough for dawn
+fill = "#151820"         # control fill: shade over the light glass
+fill_alpha = 0.06
+well = "#151820"         # on dawn glass a well is a faint shade
+well_alpha = 0.05
+line = "#151820"
+line_alpha = 0.12
+close = "#C42B1C"
+on_close = "#FFFFFF"
+
+# The accent: mint, and it means on, chosen, selected and progress. It was
+# kept (2026-12-12) after the Clips redesign's icy blue,
+# which is now a light (`color.<theme>.glacier`) with the lavender `halo`. The other
+# proposals stay valid, so a change is one word.
+[accent]
+use = "mint"
+
+[accent.options.mint]    # sage green
+dark = "#A3E4CD"
+light = "#2E7A63"
+
+[accent.options.ice]     # mist blue
+dark = "#AACDE6"
+light = "#2F6787"
+
+[accent.options.violet]  # lilac
+dark = "#C4B7E8"
+light = "#5D4C9A"
+
+# ---- Glass: liquid glass -----------------------------------------------------------
+# Clear lenses over the sky: the backdrop shows through, blurred and a little more
+# vivid, under a light tint. Along its edge (the bezel) a lens bends the light behind
+# it, pulling what lies beyond its rim in around it, red a little more than blue; the
+# curved edge catches the light where it faces it and reflects a little on the far
+# side. Shared math: glint_ui::lens.
+
+[glass]
+saturate = 1.3           # backdrop saturation: a little more vivid, never muddy
+grain = 0.035            # film grain amplitude (Glint addition)
+layer_cap = 3            # most overlapping blurred layers at any point
+bezel = 12.0             # px: the band along a lens's edge where it curves over and bends light: thin glass, not a cushion
+refraction = 6.0         # px: how far the backdrop is bent at the very edge
+dispersion = 0.05        # red bends this much more, and blue this much less, than green: a faint prism
+light_dir = [0.0, -1.0]  # toward the light: overhead, so the top edge catches it (the specular top line)
+highlight_width = 1.5    # px: the line along the edge that catches the light: a hairline, not a stroke
+
+[glass.pointer]          # the pointer is a light; the edges of the glass near it catch it, most where they face it, and the glass under it glows faintly
+radius = 96.0            # px: how far its light reaches (a Gaussian's width)
+width = 3.0              # px: the line along an edge that catches it
+fade_beats = 0.1875      # it comes and goes with the pointer in 94 ms, as hover does (80 to 120 ms); it follows the pointer exactly
+
+[glass.bloom]            # a picture lights the room round it, as a screen lights a dark wall: its corners' colors spill past its edge
+reach = 112.0            # px: how far past its edge its light goes: wide and soft, a wall lit, not a frame
+samples = 4              # points read across and down in each quarter of the picture
+gain = 1.3               # its colors' chroma times this: a screen's light is more vivid than its picture
+fade_beats = 2.0         # the open clip's and the canvas's light changes over a second, read when the sky reads them
+card = 0.5               # a card's light, the chosen one's and the hovered one's, at this share of a screen's: a hint, not a glow
+
+# The translucent surfaces, lowest first. Higher ones read apart from what
+# they float over by a nearer shadow and a clearer edge, never by being brighter.
+[glass.surface.chrome]   # the Island, window chrome, timelines
+alpha = 0.52             # tint opacity over the blurred backdrop: dark and clear
+blur = 20.0              # px radius
+edge = 1.0               # its edge's light (rim, specular line) times this
+contact = 0.0            # its share of the theme's near shadow: it floats on its deep one alone
+
+[glass.surface.card]     # cards and panels
+alpha = 0.58
+blur = 18.0
+edge = 1.0
+contact = 0.0
+
+[glass.surface.popover]  # what floats over content: a source's lens, pills, tips, toasts
+alpha = 0.86             # nearly solid: it sits over controls and games
+blur = 28.0
+edge = 1.6
+contact = 0.6
+
+[glass.surface.menu]     # what a control opens over everything: menus, Studio's popover, search
+alpha = 0.92
+blur = 28.0
+edge = 2.2
+contact = 1.0
+
+[glass.dark]
+tint = "#0C1530"         # the sky's own navy, deeper
+specular = 0.03          # the edge facing the light, white, in linear light: a hairline of light, no glossy band
+reflection = 0.0         # the far edge: none, its edge is the rim alone
+sheen = 0.006            # the curved bezel gathering light: the lens's thickness, barely
+rim = 0.012              # a hairline of light all round, in linear light: about a 6 % lens edge
+rim_light = 0.6          # how much of the cool light's color lights that hairline and sheen
+inner_glow = 0.004       # the cool light inside the top of a lens, in linear light: next to none
+pointer = 0.7            # how far an edge near the pointer turns to its light
+pointer_glow = 0.02      # how far the glass under it does: faint
+pointer_tint = 0.2       # its light: white toward glacier by this much (white light shows on dark glass)
+bloom = 0.24             # a picture's light round it at its edge: faint on a dark room, under the Island and the controls
+shadow = 0.85
+contact = 0.5            # the near shadow under what floats highest; a surface takes its share
+shadow_color = "#03040A"
+
+[glass.light]
+tint = "#FFFFFF"
+specular = 0.6
+reflection = 0.0
+sheen = 0.10
+rim = 0.3
+rim_light = 0.4
+inner_glow = 0.03
+pointer = 0.75
+pointer_glow = 0.035
+pointer_tint = 1.0       # glacier: white light cannot show on white glass
+bloom = 0.15             # softer on a bright room, where colored light reads as a tint
+shadow = 0.14
+contact = 0.10
+shadow_color = "#1E2A5A"
+
+[glass.shadow]           # px
+offset_y = 32.0
+blur = 64.0
+spread = -32.0
+
+[glass.contact]          # px: the near shadow where a panel meets what is under it, so its edge reads without a line
+offset_y = 2.0
+blur = 8.0
+spread = 0.0
+
+# ---- The Island: Glint's navigation -------------------------------------------------
+# A glass capsule at the top center: idle it holds the glint, the current place and the
+# buffer ring; open, the three places. Its rim carries two lights that turn on the
+# ambient clock, and on each navigation a comet runs once round it (the glint pass along
+# its edge, on the glint pass's easing and reduced fade, timed for the common tier).
+
+[island]
+top = 8.0                # px from the window's top; it floats in a drag strip twice this plus its height
+height = 40.0            # px, idle and open
+open_beats = 0.5         # the pointer rests on it this long and it opens (about 280 ms)
+close_beats = 0.75       # the pointer is away this long and it closes (about 380 ms)
+spring = "smooth"        # its size between idle and open: common tier
+reach = 160.0            # px: the rim starts to light as the pointer comes this near, and is whole on it
+glow_spring = "snappy"   # the rim's light following the pointer: constant tier, as hover is
+turn_beats = 28.0        # the lights go round once in 14 s at 120 bpm (ambient clock)
+rim = 1.5                # px, the rim's line
+glow = 10.0              # px, the rim's soft outer light
+strength = 0.5           # the rim's light at its brightest
+glow_strength = 0.14     # the outer light where it meets the rim
+comet = 1.0              # the comet's peak light
+comet_beats = 0.75       # once round: a navigation is common tier, so its longest
+tail = 0.24              # the comet's tail, fraction of the rim
+
+[island.dark]            # the night's lights
+warm = "#FFDF9E"         # gold
+cool = "#A6B8FF"         # periwinkle
+comet_tint = 0.35        # the warm light mixed into the comet's white: white light on night glass
+
+[island.light]           # the dawn's lights
+warm = "#A06A00"         # deep gold
+cool = "#2E6BD8"         # sky
+comet_tint = 1.0         # all warm: white would vanish on dawn glass
+
+[island.search]          # Ctrl+K turns the Island into one question over every place, setting, clip and source
+width = 520.0            # px: the Island as a search, at most (a narrow window takes less)
+rows = 7                 # the most it finds at once
+spring = "smooth"        # it grows from the Island and back: common tier
+seek_spring = "firm"     # the library's own search grows on this, with next to no overshoot
+
+# ---- Studio's stage ----------------------------------------------------------------
+# While the sources are closed, the canvas fills the content but for an even border,
+# and a glass button at the foot (the Island's twin) opens them.
+
+[studio]
+stage = 0.9              # the canvas's share of the content's width and height
+handle = 104.0           # px: the sources' handle on the canvas's foot: its glyph's row, then a short meter; the scenes follow
+scene = 72.0             # px: a named scene's segment in the handle; one without a name is a row, its number
+turn_reach = 24.0        # px: the turn handle's stem above a selected source's top edge: far enough from the corners' handles to grab apart
+turn_step = 15.0         # degrees: the turns the turn handle holds to and R steps by
+turn_snap = 4.0          # degrees: how near a step the turn handle must come to hold to it; Shift turns freely
+frost_in_beats = 0.5     # Glint goes to the background: the canvas frosts over, common tier
+frost_out_beats = 0.75   # Glint is back: the canvas clears, slower than it frosted, so the return reads as a focus pull; common tier's longest
+edge_light = 0.05        # the canvas's edge is the room's light, the warm one low on the left and the cool high on the right, at this share of the Island rim's: a boundary for a dark picture, never a lit frame
+light = 0.5              # the canvas's light round it at this share of a screen's (glass.<theme>.bloom): it sits between the Island and the sources, which its colors must not tint
+light_reach = 168.0      # px: and this far past its edge, wider than a screen's (glass.bloom.reach), so the room is lit softly rather than the canvas framed
+snap_spring = "snappy"   # a dragged source the snap takes glides onto its line on this from where the hand put it, and off it the same way: a tiny spring, constant tier
+
+[slider]                 # every slider's handle and the mixer's fader, one feel
+reach = 0.10             # what the fader lets through is lit this faintly over the meter's track; past it the meter sits in the dark
+bar_width = 3.0          # px: the fader is a slim bar
+bar = 14.0               # px tall at rest: just past the meter's two sides
+bar_hover = 18.0         # under the hand it stands taller
+bar_held = 22.0          # and taller still held
+tag_height = 1.9         # the gain's tag while dragged, in lines of its text
+
+[tooltip]                # an icon-only control's name and key, a setting's sentence
+delay_beats = 1.0        # the pointer rests on a control this long before its tip shows (500 ms)
+warm_beats = 1.0         # a tip gone less than this ago: the next control's shows at once
+fade_beats = 0.25        # its fade in: constant tier, as hover is
+wrap = 300.0             # a setting's tip at its widest, px: its one sentence wraps to two lines
+
+[tray]                   # the tray's menu: Glint's own, in the overlay's light
+flyout_beats = 0.5       # the hand rests on Clips this long before its flyout opens, and on another entry this long before it closes, so a hand crossing toward the flyout never shuts it (250 ms; Windows' menus wait 400)
+
+# ---- The overlay: light over a game ------------------------------------------------
+# The overlay's window is clear: there is no backdrop for its glass to read. So its
+# lenses are light. A navy body thin enough for the game to show through, a deep soft
+# shadow so an edge reads on snow, and edges of light: a hairline
+# brightest where it faces the light overhead, a specular top line, the cool light
+# inside the top, and a halo of the accent while a lens is lit. Strengths are of white,
+# 0 to 1, except the halo's (of the accent).
+
+[overlay]
+body = 0.86              # the body at its foot: dark glass, so white text and the edges' light read on snow
+body_top = 0.72          # at its top: clearer, as lit glass is
+edge = 0.42              # the hairline of light all round, at the top
+edge_low = 0.1           # and at the foot: light comes from overhead
+specular = 0.85          # the top line at its middle: an inset 1 px of white
+inner_glow = 0.12        # the cool light inside the top
+shadow = 0.38            # the deep soft shadow, so an edge reads on a bright frame
+shadow_reach = 18.0      # px past the edge
+glow = 16.0              # px: a lit lens's halo past its edge
+glow_strength = 0.5      # the halo at the edge, at its brightest (the arc landing)
+track = 0.16             # the buffer ring's glass track
+ring_edge = 0.55         # the light along the ring's outer edge, at the top
+beam_glow = 7.0          # px: a beam's soft light each side of its core
+tail = 0.3               # the glint's tail round the ring, turns
+veil = 0.6               # light filling a lens at its top, at its strongest; a thumbnail resolves out of it
+awake = 1.2              # while the interact keys are held, the light of what takes a click
+lift = 1.5               # a lens under the pointer: its light this much brighter (over a game only light can rise)
+lift_beats = 0.25        # its brightening: the constant tier's longest (125 ms)
+preview_beats = 1.0      # the overlay page's live preview: each chip of its sample comes this long after the one before, so each is seen and heard on its own (500 ms)
+press = 0.95             # a clicked lens dips to this scale and springs back (snappy)
+spark = 3.0              # px: the HUD's live light
+glyph_ring = 0.3         # a ring glyph's stroke (the HUD's, the buffer chip's), a share of the catch ring's
+gap = 0.2                # turns: the HUD's ring breaks this much, at its two sides, while something needs a look
+inset = 14.0             # px: what the overlay shows sits this far in from its display's edges at any size, hugging its corner; its window reaches the edges, so a streak sets off in this room and a chip slides in through it
+# the recipe's finer strengths and shapes
+shadow_drop = 6.0        # px: a lens's shadow falls this far below it
+shade = 0.25             # the ring's faint shade along it, a share of `shadow`
+inner_glow_size = [0.6, 0.9] # the cool light inside a lens's top: its ellipse, a share of the lens's width across and height down
+fill_white = 0.6         # the light filling a lens: its tone turned this far toward white
+edge_white = 0.8         # a cool hairline: white, turned this little toward the accent (a warm one is the gold itself)
+specular_inset = 0.6     # the specular top line stops this share of the corner radius short of each corner
+head = 0.6               # the ring glint's head: a share of the ring's width
+tail_white = 0.75        # its tail: white at the head (the accent turned this far toward white)
+tail_white_fall = 0.6    # less white by this much at its end
+tail_taper = 0.45        # and thinner by this share of the ring's width at its end
+spark_white = [0.85, 0.5] # a point of light: its middle and its core's edge, turned this far toward white
+spark_core = 0.7         # where the core's whiteness ends, a share of the core
+spark_glow = [0.45, 0.1] # its light at the core's edge and halfway out
+# the quiet pass: one flat material over the game, with no shadow, halo or
+# gloss, so nothing on the overlay pulls the eye harder than it needs to
+plate = 0.8              # a panel's body: the night's navy, flat, dark enough for white text on snow
+plate_edge = 0.12        # its hairline: white, even all round, so an edge reads on a dark frame
+plate_tone = 0.55        # its edge in the accent (or the gold) while it says something
+mark = 0.85              # a flat ring or dot in a tone (the HUD's)
+chip = 28.0              # px: a chip's height, a pill
+chip_pad = 10.0          # px: inside a chip at each end
+chip_icon = 16.0         # px: a chip's glyph
+chip_gap = 6.0           # px: between its glyph, word and key
+cap_edge = 0.22          # a key's outlined cap: its hairline, white
+cap_radius = 5.0         # px
+hud = 24.0               # px: the HUD's disc
+hud_ring = 6.5           # px: its ring's radius
+hud_line = 1.5           # px: its ring's width
+hud_dot = 2.5            # px: its live light's radius
+scrim = 0.78             # the navy under a picture's foot, at the foot, so its caption reads on snow
+
+# ---- Sky: three soft lights over the gradient --------------------------------------
+# glint_ui::sky draws the same math in both renderers. Places and sizes are fractions
+# of the window's width and height; a light falls to about an eighth at its size. Each
+# breathes out and back once per drift on the ambient clock, which only runs while the
+# window has focus and motion is not reduced.
+
+[sky]
+drift_seconds = 120.0    # one breath, out and back: slow enough to read as the sky breathing
+drift = [0.03, 0.02]     # how far a light moves either way
+breathe = 0.06           # how much it grows at the far end of its breath
+ambient_fps = 30.0       # the sky alone redraws at most this often
+# The lights are Gaussians over a layer 130 % of the window, so each stays a light in a corner
+# and the navy between them stays navy.
+lights = [
+  { at = [0.84, 0.00], size = [0.32, 0.31], phase = 0.0 },   # cool, high on the right
+  { at = [0.03, 1.00], size = [0.29, 0.28], phase = 2.1 },   # warm, low on the left
+  { at = [0.42, 0.40], size = [0.20, 0.19], phase = 4.2 },   # the bloom, between them
+]
+
+[sky.ambient]            # in Studio each light takes its hue from the part of the canvas nearest it, as a screen's backlight does
+zone = 0.5               # the part a light reads: this share of the canvas's width and height
+samples = 6              # points read across and down in it
+share = 0.45             # how much of its color a light takes where pictures cover its part: the sky stays the sky
+gain = 1.4               # the picture's chroma times this: a backlight is more vivid than the picture
+chroma = 0.12            # OKLab chroma a lent hue is held to, so the sky stays calm
+still = 0.01             # a change smaller than this is not followed
+every_beats = 2.0        # the canvas is read once a second while someone is here
+fade_beats = 2.0         # the lights take a second to change (ambient light, 500 to 1000 ms)
+easing = "standard"
+
+# ---- Shape (soft lenses) -----------------------------------------------------------
+
+[shape]                  # px
+radius_xs = 6.0          # a part inside a control: a chosen segment
+radius_sm = 10.0         # controls, inputs, rows and row-high keycaps
+radius_md = 14.0         # cards, tiles, toasts and first run's large keycap
+radius_lg = 20.0         # menus and search, and the player: a lens holding a picture
+radius_lens = 26.0       # panels and sheets: the glass that holds the rest
+radius_canvas = 0.0      # Studio's canvas: square, as the recording is
+
+# ---- Type, space and layout --------------------------------------------------------
+# The face is Inter (SIL OFL 1.1, crates/glint-ui/fonts), in Regular,
+# Medium and SemiBold with tabular figures, and Light for titles. Sizes in
+# px at 100% scale.
+
+[type]
+label = 12.0          # small numbers, units and a setting's name
+body = 13.0           # names, values and numbers
+title = 15.0          # a game's name over its profile, a clip's title
+heading = 28.0        # a settings page's name over it, a game's name over its clips: the one
+                      # size that sets a page's top apart, in Inter Light:
+                      # page titles, big and thin
+line = 1.3            # line height, times the size
+
+[space]               # a 4 px grid
+xs = 4.0
+sm = 8.0
+md = 12.0
+lg = 16.0
+xl = 24.0
+
+[layout]              # px
+window_min = [960.0, 600.0]
+tab_bar = 44.0
+side_panel = 300.0
+row = 32.0
+icon = 18.0
+focus = 2.0           # focus ring width
+hairline = 1.0        # a control's edge, px
+snap = 8.0            # snapping distance, screen px (Studio, the timeline)
+nudge = 1.0           # Studio arrow-key nudge, frame px
+nudge_fast = 10.0     # with Shift
+handle = 10.0         # resize handle, screen px
+preview_screen = 1920.0 # the screen width System's overlay canvas stands for when the service
+                      # names no display, px at 100 %: the overlay at its true size
+preview_share = 0.55  # that canvas at its tallest, a share (not px) of the page's view: it
+                      # stays at the page's head while the settings scroll under it, whole at 1344 x 840
+card = 232.0          # a clip card's narrowest in the library (16:9): cards widen to fill each row, px
+game_icon = 26.0      # a game's icon beside its name over its clips (24 to 28), px
+edge = 40.0           # a scrolled list's soft top edge: what passes under the toolbar fades out over this depth, px
+film = 48.0           # the timeline's filmstrip lane, px
+lane = 22.0           # a waveform lane under it, one per audio track, px
+lane_head = 280.0     # each lane's head (glyph, name, mute, solo, volume) and the title above, px
+lane_room = 30.0      # a waveform lane where the window has room: lanes grow from `lane` toward it, px
+timeline_share = 0.3  # the most of the page's height the timeline takes for its lanes to grow: the picture stays the larger part
+ruler = 16.0          # the time ruler over the timeline's lanes, px
+ruler_label = 72.0    # the least room between two of the ruler's times, px
+ruler_tick = 6.0      # the least room between its finer ticks, px
+trim = 6.0            # a selected piece's trim handle at each edge, px wide; its reach is `handle`
+dock_tab = 92.0       # a tab in the Floating dock: its icon and its one-word name
+docks = 232.0         # the docks under Studio's canvas in the Docks arrangement
+rail = 68.0           # the rail in the Rail arrangement: a tab's icon over its one-word name
+nav_ring = 3.0        # the buffer ring's stroke in the navigation, px
+sidebar = 188.0       # System's list of settings pages
+page = 680.0          # a settings page's widest: its cards, so a name and its control stay close
+setting = 48.0        # a setting's row in its card: its name, its control and a hairline between rows
+control = 248.0       # a setting's control column, at its widest
+switch = [36.0, 20.0] # a switch's track, width and height
+window_button = 46.0  # minimize and close, flush in the window's top right and as tall as their bar: Windows' own caption buttons
+gutter = 24.0         # a panel's distance from the window's edges: every panel keeps it, so none crowds the frame
+inset = 16.0          # a panel's padding: its content keeps this far in from its edge, clear of its rounded corners
+meter = 4.0           # one side's bar in a mixer strip's meter, px (two, a hairline apart)
+chip = 24.0           # a mixer strip's track button, px
+bead = 26.0           # a card's buttons under the hand, each its own bead of glass: small enough to leave the picture be
+bead_icon = 14.0      # the glyph on a bead, a size under the window's own
+mark = 28.0           # Glint's mark on a card with no picture to show, px: quiet beside the card's facts, at a glance from across the room
+fact_icon = 16.0      # a glyph that says a fact beside a caption's words (a clip's tracks), px: read at a glance in the smallest window
+hit = 32.0            # the least a control takes the pointer across, either way: one drawn smaller (a bead, a lane's mute) reaches this far about its middle where no other control is drawn
+menu = 176.0          # a right-click menu: a glyph, a one-word name and a check
+export_panel = 304.0  # the share panel's width, its destinations across
+export_dests = 188.0  # the export page's destinations, a column at its left
+export_settings = 352.0 # and how they are made, a column at its right
+export_tile = 48.0    # a destination's tile in it, its glyph in the middle and its name under it
+export_button = 96.0  # the head row's export button: its glyph and its one word
+
+[look]                # strengths, 0 to 1 unless noted
+disabled = 0.3        # a control that cannot act now
+hidden = 0.25         # a hidden source in Studio, so it can be found and shown again
+hover = 2.0           # a fill deepened (a badge, a meter's thin track, a picture's quadrant under the hand), times fill_alpha; a wash under the hand is the fill itself
+scrim = 0.85          # the background behind a glyph on a picture (the camera's place while
+                      # it is off), so the glyph reads on any frame
+ring_rest = 0.25      # the buffer ring's empty track
+chosen = 0.16         # a chosen control's accent tint
+chosen_edge = 0.55    # its accent hairline
+lit_edge = 0.8        # a card under the hand: its edge in glacier light this strong, as it lifts
+lit_halo = 0.4        # and the lavender just outside it this strong: a luminous edge, never a glow at rest
+keyline = 0.55        # Studio's selection line, handles and turn stem sit on a line of the accent's own ink (on_accent) this strong, a pixel each side, so they read on a bright picture as on a dark one
+mask_radius = 0.08    # a new mask's corner, fraction of the shorter side
+crop_dim = 0.6        # what a crop leaves out stays visible, washed this far toward the background
+rename_line = 0.22    # the clip's title rests on a line of its own ink this strong, so it reads as a name to change
+lifted = 0.7          # a piece carried along the timeline, so what it passes over shows
+meter_floor_db = -60.0 # a mixer strip's axis starts here, dBFS; the far left is silence (a fader there is off)
+meter_top_db = 12.0   # and ends here: the fader's most gain (+12 dB); a level past 0 dBFS clips and shows red
+meter_peak = 0.4      # a meter's peaks, past its loudness (RMS), this strong
+unity_snap_db = 0.5   # a fader dragged this close to 0 dB lands on it, so as-recorded is easy to find again
+wave_floor_db = -48.0 # the editor's waveform lanes draw on a decibel scale from this (dBFS, an empty lane) to full scale, so quiet game sound still shows
+tick = 0.5            # the time ruler's labelled ticks, in secondary ink at this strength
+tick_fine = 0.25      # and its finer ticks between them
+
+# ---- Sound ------------------------------------------------------------------------
+# Every cue is synthesized from these numbers; no audio files ship. Onsets and decays
+# are in beats. `decay_beats` is the time to fall 60 dB. Pitches are semitones above
+# `rhythm.key` in `octave`.
+
+[sfx]
+sample_rate = 48000
+max_ms = 400.0           # every cue must end before this
+peak_dbfs = -1.0         # no sample above this
+edge_dbfs = -60.0        # first and last samples below this (no clicks)
+dc_max = 0.001           # |mean| below this
+loudness_spread_db = 3.0 # loudest and quietest cue within this many dB
+fade_ms = 8.0            # raised-cosine fade at both ends
+
+[sfx.cue.marker]         # marker dropped: two quick, very soft high glass taps, a fourth apart
+gain_db = -9.5
+tones = [
+  { semitones = 12, octave = 5, onset_beats = 0.0, attack_ms = 1.5, decay_beats = 0.12, partials = [[1.0, 1.0], [2.76, 0.12]] },
+  { semitones = 17, octave = 5, onset_beats = 0.0625, attack_ms = 1.5, decay_beats = 0.14, partials = [[1.0, 0.8], [2.76, 0.1]] },
+]
+
+[sfx.cue.press]          # hotkey acknowledged: a soft glass tick
+gain_db = -8.5
+tones = [
+  { semitones = 19, octave = 5, onset_beats = 0.0, attack_ms = 1.5, decay_beats = 0.16, partials = [[1.0, 1.0], [2.76, 0.18]] },
+]
+noises = [
+  { center_hz = 4200.0, q = 1.4, onset_beats = 0.0, attack_ms = 0.8, decay_beats = 0.05, gain = 0.5 },
+]
+
+[sfx.cue.saved]          # clip saved: two glass notes, tonic then fifth
+gain_db = -14.5
+tones = [
+  { semitones = 0, octave = 5, onset_beats = 0.0, attack_ms = 3.0, decay_beats = 0.55, partials = [[1.0, 1.0], [2.76, 0.22], [5.40, 0.06]] },
+  { semitones = 7, octave = 5, onset_beats = 0.125, attack_ms = 3.0, decay_beats = 0.5, partials = [[1.0, 0.8], [2.76, 0.18]] },
+]
+noises = [
+  { center_hz = 6000.0, q = 0.9, onset_beats = 0.125, attack_ms = 2.0, decay_beats = 0.12, gain = 0.10 },
+]
+
+[sfx.cue.armed]          # game detected and armed: a soft low glass swell, tonic then fifth
+gain_db = -12.0
+tones = [
+  { semitones = 0, octave = 4, onset_beats = 0.0, attack_ms = 10.0, decay_beats = 0.4, partials = [[1.0, 1.0], [2.0, 0.25], [2.76, 0.1]] },
+  { semitones = 7, octave = 4, onset_beats = 0.0625, attack_ms = 10.0, decay_beats = 0.35, partials = [[1.0, 0.7], [2.76, 0.08]] },
+]
+
+[sfx.cue.failed]         # clip failed: a muted, falling low note; distinct, never harsh
+gain_db = -12.0
+tones = [
+  { semitones = -5, octave = 4, onset_beats = 0.0, attack_ms = 6.0, decay_beats = 0.5, glide_cents = -120.0, partials = [[1.0, 1.0], [2.0, 0.12]] },
+  { semitones = -4, octave = 4, onset_beats = 0.125, attack_ms = 6.0, decay_beats = 0.45, glide_cents = -120.0, partials = [[1.0, 0.55]] },
+]
+noises = [
+  { center_hz = 900.0, q = 0.7, onset_beats = 0.0, attack_ms = 2.0, decay_beats = 0.1, gain = 0.25 },
+]
+
+[sfx.cue.intro]          # the intro's glint pulses: a soft glass chord, tonic, fifth and octave, with air
+gain_db = -15.0
+tones = [
+  { semitones = 0, octave = 5, onset_beats = 0.0, attack_ms = 6.0, decay_beats = 0.6, partials = [[1.0, 1.0], [2.76, 0.16], [5.40, 0.05]] },
+  { semitones = 7, octave = 5, onset_beats = 0.0, attack_ms = 6.0, decay_beats = 0.55, partials = [[1.0, 0.7], [2.76, 0.12]] },
+  { semitones = 12, octave = 5, onset_beats = 0.0, attack_ms = 6.0, decay_beats = 0.5, partials = [[1.0, 0.5], [2.76, 0.08]] },
+]
+noises = [
+  { center_hz = 7000.0, q = 0.8, onset_beats = 0.0, attack_ms = 6.0, decay_beats = 0.15, gain = 0.08 },
+]
+
+[sfx.cue.select]         # UI select: a tab or a selection changes; a tiny high tick, a fifth up
+gain_db = -5.0
+tones = [
+  { semitones = 7, octave = 6, onset_beats = 0.0, attack_ms = 1.0, decay_beats = 0.08, partials = [[1.0, 1.0], [2.76, 0.08]] },
+]
+
+[sfx.cue.delete]         # UI delete: something removed (undo brings it back); two soft notes falling a third
+gain_db = -10.0
+tones = [
+  { semitones = 4, octave = 5, onset_beats = 0.0, attack_ms = 2.0, decay_beats = 0.18, partials = [[1.0, 1.0], [2.0, 0.1]] },
+  { semitones = 0, octave = 5, onset_beats = 0.0625, attack_ms = 2.0, decay_beats = 0.22, partials = [[1.0, 0.8]] },
+]
+
+[sfx.cue.ready]          # buffer ready: a full save is held; two soft glass notes, fifth then octave
+gain_db = -13.0
+tones = [
+  { semitones = 7, octave = 5, onset_beats = 0.0, attack_ms = 2.0, decay_beats = 0.2, partials = [[1.0, 0.8], [2.76, 0.1]] },
+  { semitones = 12, octave = 5, onset_beats = 0.0625, attack_ms = 2.0, decay_beats = 0.3, partials = [[1.0, 1.0], [2.76, 0.12]] },
+]
+
+[sfx.cue.warn]           # something needs a look (wrong target, silence, low disk, dropped frames, stall): a soft low double knock
+gain_db = -6.8
+tones = [
+  { semitones = 3, octave = 4, onset_beats = 0.0, attack_ms = 3.0, decay_beats = 0.12, partials = [[1.0, 1.0], [2.0, 0.15]] },
+  { semitones = 3, octave = 4, onset_beats = 0.1875, attack_ms = 3.0, decay_beats = 0.14, partials = [[1.0, 0.9], [2.0, 0.12]] },
+]
+noises = [
+  { center_hz = 700.0, q = 0.8, onset_beats = 0.0, attack_ms = 1.5, decay_beats = 0.06, gain = 0.2 },
+  { center_hz = 700.0, q = 0.8, onset_beats = 0.1875, attack_ms = 1.5, decay_beats = 0.06, gain = 0.18 },
+]
+
+[sfx.cue.mute]           # mic muted: two short soft notes falling a fourth, like a lid closing
+gain_db = -8.0
+tones = [
+  { semitones = 5, octave = 5, onset_beats = 0.0, attack_ms = 2.0, decay_beats = 0.1, partials = [[1.0, 1.0], [2.0, 0.08]] },
+  { semitones = 0, octave = 5, onset_beats = 0.09, attack_ms = 2.0, decay_beats = 0.16, partials = [[1.0, 0.9]] },
+]
+
+[sfx.cue.unmute]         # mic on again: the same two notes rising
+gain_db = -8.8
+tones = [
+  { semitones = 0, octave = 5, onset_beats = 0.0, attack_ms = 2.0, decay_beats = 0.1, partials = [[1.0, 0.9]] },
+  { semitones = 5, octave = 5, onset_beats = 0.09, attack_ms = 2.0, decay_beats = 0.16, partials = [[1.0, 1.0], [2.0, 0.08]] },
+]
+
+[sfx.cue.on]             # a switch turns on: a tiny glass latch, two ticks rising a fourth, the second the brighter
+gain_db = -10.0
+tones = [
+  { semitones = 7, octave = 6, onset_beats = 0.0, attack_ms = 1.0, decay_beats = 0.05, partials = [[1.0, 0.8], [2.76, 0.06]] },
+  { semitones = 12, octave = 6, onset_beats = 0.045, attack_ms = 1.0, decay_beats = 0.08, partials = [[1.0, 1.0], [2.76, 0.08]] },
+]
+
+[sfx.cue.off]            # a switch turns off: the same latch let go, the ticks falling, the second the softer
+gain_db = -6.5
+tones = [
+  { semitones = 12, octave = 6, onset_beats = 0.0, attack_ms = 1.0, decay_beats = 0.05, partials = [[1.0, 1.0], [2.76, 0.06]] },
+  { semitones = 7, octave = 6, onset_beats = 0.045, attack_ms = 1.0, decay_beats = 0.08, partials = [[1.0, 0.7], [2.76, 0.05]] },
+]
+
+[sfx.cue.confirm]        # UI confirm: open clip lands; one soft glass note, a third up
+gain_db = -11.0
+tones = [
+  { semitones = 4, octave = 5, onset_beats = 0.0, attack_ms = 2.5, decay_beats = 0.35, partials = [[1.0, 1.0], [2.76, 0.16]] },
+]

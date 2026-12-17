@@ -1,0 +1,5 @@
+# Peaks file format v1 (crates/glint-core/src/peaks.rs): two tracks, game [0, 32767,
+# 1200] and mic [7], 256 frames per peak at 48 kHz. Never edit; a new format is v2.
+47 4c 50 4b  0100  0001  80bb0000  0200
+00  03000000  0000 ff7f b004
+01  01000000  0700

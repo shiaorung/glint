@@ -1,0 +1,103 @@
+version = 11
+
+[clips]
+folder = ""
+
+[sound]
+master_volume = 0.5
+
+[motion]
+reduced = "system"
+
+[capture]
+mode = "window"
+cursor = true
+
+[encode]
+codec = "hevc"
+rate_control = "cbr"
+bitrate_kbps = 0
+qp = 23
+fps = 60
+height = 1080
+keyframe_seconds = 1.0
+
+[buffer]
+seconds = 120
+max_mb = 1024
+
+[save]
+seconds = 30
+secondary_seconds = 120
+
+[hotkeys]
+save = "Alt+F10"
+save_secondary = "Alt+Shift+F10"
+retarget = "Alt+F11"
+marker = "Alt+F9"
+
+[games]
+allow = []
+ignore = []
+
+[audio]
+bitrate_kbps = 160
+
+[audio.game]
+enabled = true
+gain = 1.0
+muted = false
+mono = false
+balance = -0.25
+offset_ms = 0
+tracks = [1, 2]
+
+[audio.mic]
+enabled = true
+gain = 1.0
+muted = false
+mono = true
+balance = 0.0
+offset_ms = 40
+tracks = [1, 3]
+device = ""
+
+[[audio.apps]]
+exe = "Discord.exe"
+gain = 1.0
+muted = false
+mono = false
+balance = 0.0
+offset_ms = 0
+tracks = [1, 4]
+
+[webcam]
+enabled = false
+device = ""
+width = 1280
+height = 720
+fps = 30
+
+[overlay]
+enabled = true
+corner = "bottom_right"
+size = 1.0
+seconds = 2.5
+opacity = 1.0
+hidden = ["dropped"]
+hud = false
+interact = "Ctrl+Shift"
+
+[storage]
+clean_after_days = 0
+
+[system]
+update_check = true
+
+[studio]
+preview_fps = 15
+preview_height = 540
+
+[window]
+arrangement = "floating"
+hidden = ["inspector"]

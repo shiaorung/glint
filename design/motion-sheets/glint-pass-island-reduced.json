@@ -1,0 +1,384 @@
+{
+  "bpm": 120.0,
+  "cues": [],
+  "frames": [
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.75,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.5,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.75,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.589,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 34.722
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.75,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.793,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 69.444
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.75,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.967,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 104.167
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.75,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.985,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 138.889
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.75,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.836,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 173.611
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.75,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.625,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 208.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.75,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.504,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 243.056
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.0,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.5,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 277.778
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "comet": 0.0,
+          "comet_intensity": 0.0,
+          "id": "island rim",
+          "kind": "rim",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 40.0,
+            "w": 168.0,
+            "x": 196.0,
+            "y": 8.0
+          },
+          "strength": 0.5,
+          "turn": 0.0
+        }
+      ],
+      "t_ms": 312.5
+    }
+  ],
+  "length_ms": 312.5,
+  "motion": "glint-pass-island-reduced",
+  "reduced": true,
+  "stage": [
+    560.0,
+    56.0
+  ],
+  "tier": "common"
+}

@@ -1,0 +1,70 @@
+# Config v3, as written by Glint. Non-default values on purpose, so a migration that
+# drops or resets a key shows up in the fixture test. The game lists stay empty and
+# one app track is filled in, matching `Config::example()`, whose shape the check
+# compares.
+version = 3
+
+[clips]
+folder = 'D:\Clips'
+
+[sound]
+master_volume = 0.35
+
+[motion]
+reduced = "always"
+
+[capture]
+mode = "monitor"
+cursor = false
+
+[encode]
+codec = "av1"
+rate_control = "vbr"
+bitrate_kbps = 25000
+qp = 20
+fps = 120
+keyframe_seconds = 2.0
+
+[buffer]
+seconds = 300
+max_mb = 2048
+
+[save]
+seconds = 20
+secondary_seconds = 90
+
+[hotkeys]
+save = "Ctrl+Alt+S"
+save_secondary = ""
+retarget = "Ctrl+Alt+R"
+marker = "Ctrl+Alt+M"
+
+[games]
+allow = []
+ignore = []
+
+[audio]
+bitrate_kbps = 192
+
+[audio.game]
+enabled = true
+gain = 0.8
+muted = false
+
+[audio.mic]
+enabled = false
+gain = 1.5
+muted = true
+device = '{0.0.1.00000000}.{7a1b2c3d-0000-4000-8000-000000000001}'
+
+[[audio.apps]]
+exe = "Discord.exe"
+gain = 0.6
+muted = false
+
+[webcam]
+enabled = true
+device = 'Elgato Facecam'
+width = 1920
+height = 1080
+fps = 60

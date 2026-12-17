@@ -1,0 +1,44 @@
+[package]
+name = "glint-player"
+description = "Hardware decode, audio mixing and A/V clock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+glint-core.workspace = true
+glint-mux.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+glint-encode.workspace = true
+glint-ui.workspace = true
+tracing.workspace = true
+wgpu.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_Audio",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
+    "Win32_Media_Multimedia",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
+
+[dev-dependencies]
+glint-ui.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = ["Win32_Media_MediaFoundation"] }
+
+[lints]
+workspace = true

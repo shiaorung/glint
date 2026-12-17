@@ -1,0 +1,554 @@
+{
+  "bpm": 120.0,
+  "cues": [],
+  "frames": [
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 18.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.778,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 18.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.222,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 27.778
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.556,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 18.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.444,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 55.556
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.333,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 18.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.667,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 83.333
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.111,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 18.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.889,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 111.111
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 138.889
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 166.667
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 194.444
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 222.222
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 250.0
+    }
+  ],
+  "length_ms": 250.0,
+  "motion": "segment-drop-reduced",
+  "reduced": true,
+  "stage": [
+    360.0,
+    64.0
+  ],
+  "tier": "constant"
+}

@@ -1,0 +1,1915 @@
+{
+  "bpm": 120.0,
+  "cues": [
+    {
+      "cue": "select",
+      "impact_ms": 1.0,
+      "keyframe_ms": 1.0,
+      "offset_ms": 0.0,
+      "start_ms": 0.0
+    }
+  ],
+  "frames": [
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.451,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.451,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.451,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.451,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.451,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 41.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.865,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.865,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.865,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.865,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.865,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 83.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 125.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 166.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 208.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 250.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 291.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.529,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.529,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.529,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.529,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.529,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 333.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.401,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.401,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.401,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.401,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.401,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 375.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.779,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.779,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.779,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.779,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.779,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 416.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.967,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.967,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.967,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.967,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.967,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 458.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 500.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 541.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 583.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 625.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 666.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.948,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.948,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.948,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.948,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.948,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 708.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.276,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.276,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.276,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.276,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.276,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 750.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "menu",
+          "kind": "glass",
+          "opacity": 0.001,
+          "radius": 14.0,
+          "rect": {
+            "h": 136.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 60.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        },
+        {
+          "id": "menu row",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.001,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 64.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.001,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 96.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.001,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 128.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "menu row",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 0.001,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 304.0,
+            "x": 28.0,
+            "y": 160.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 791.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        }
+      ],
+      "t_ms": 833.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        }
+      ],
+      "t_ms": 875.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        }
+      ],
+      "t_ms": 916.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        }
+      ],
+      "t_ms": 958.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "field",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 32.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 24.0
+          },
+          "scale": 1.0,
+          "surface": "popover"
+        }
+      ],
+      "t_ms": 1000.0
+    }
+  ],
+  "length_ms": 1000.0,
+  "motion": "presence-popover-reduced",
+  "reduced": true,
+  "stage": [
+    360.0,
+    280.0
+  ],
+  "tier": "common"
+}

@@ -1,0 +1,21 @@
+[package]
+name = "glint-cli"
+description = "Glint command-line control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "glint"
+path = "src/main.rs"
+
+[dependencies]
+glint-audio.workspace = true
+glint-capture.workspace = true
+glint-core.workspace = true
+glint-encode.workspace = true
+glint-service.workspace = true
+
+[lints]
+workspace = true

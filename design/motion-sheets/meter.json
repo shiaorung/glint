@@ -1,0 +1,4452 @@
+{
+  "bpm": 120.0,
+  "cues": [],
+  "frames": [
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 347.944,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 299.635,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 373.944,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 327.204,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 271.01,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 353.204,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 337.791,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 289.481,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 373.944,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 317.051,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 260.857,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 353.204,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 86.207
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 327.638,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 279.328,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 373.944,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 306.898,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 250.704,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 353.204,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 172.414
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 317.484,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 269.175,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 373.944,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 296.745,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 240.55,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 353.204,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 258.621
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 307.331,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 259.022,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 373.944,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 286.591,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 230.397,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 353.204,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 344.828
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 297.178,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 248.868,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 373.944,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 276.438,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 220.244,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 353.204,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 431.034
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 353.333,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak over",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 15.18,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 315.848,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 333.059,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 289.719,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 517.241
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 353.333,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak over",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 5.027,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 305.695,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 322.905,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 279.566,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 603.448
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 348.207,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 295.542,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 312.752,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 269.413,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 689.655
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 338.054,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 285.388,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 302.599,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 259.259,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 775.862
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 327.9,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 275.235,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 292.446,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 249.106,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 862.069
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 317.747,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 265.082,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 282.292,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 238.953,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 948.276
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 307.594,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 254.928,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 272.139,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 228.8,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1034.483
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 297.441,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 244.775,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 261.986,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 218.646,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1120.69
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 287.287,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 234.622,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 251.833,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 208.493,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1206.897
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 277.134,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 224.469,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 241.679,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 198.34,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1293.103
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 266.981,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 214.315,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 231.526,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 188.187,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1379.31
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 256.827,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 204.162,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 396.544,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 221.373,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 178.033,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 361.089,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1465.517
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 246.674,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 194.009,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 390.452,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 211.22,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 167.88,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 354.997,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1551.724
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 236.521,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 183.856,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "close",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 380.299,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 201.066,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 157.727,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 344.844,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1637.931
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 226.368,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 173.702,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 370.146,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 190.913,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 147.574,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 334.691,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1724.138
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 216.214,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 163.549,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 359.992,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 180.76,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 137.42,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 324.538,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1810.345
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 206.061,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 153.396,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 349.839,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 170.607,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 127.267,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 314.384,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1896.552
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 195.908,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 143.243,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 339.686,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 160.453,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 117.114,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 304.231,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1982.759
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 185.755,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 133.089,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 329.532,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 150.3,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 106.961,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 294.078,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 2068.966
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 175.601,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 122.936,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 319.379,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 140.147,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 96.807,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 283.925,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 2155.172
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 165.448,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 112.783,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 309.226,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 129.994,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 86.654,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 273.771,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 2241.379
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 155.295,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 102.63,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 299.073,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 119.84,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 76.501,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 263.618,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 2327.586
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 145.142,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 92.476,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 288.919,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 109.687,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 66.348,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 253.465,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 2413.793
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "strip",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 448.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 134.988,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 82.323,
+            "x": 28.0,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 278.766,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter track",
+          "ink": "fill",
+          "kind": "fill",
+          "opacity": 2.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 424.0,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter peak",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.4,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 99.534,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter rms",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 56.194,
+            "x": 28.0,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter hold",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 2.0,
+          "rect": {
+            "h": 4.0,
+            "w": 2.0,
+            "x": 243.312,
+            "y": 32.5
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "meter zero",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 9.0,
+            "w": 1.0,
+            "x": 381.333,
+            "y": 27.5
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 2500.0
+    }
+  ],
+  "length_ms": 2500.0,
+  "motion": "meter",
+  "reduced": false,
+  "stage": [
+    480.0,
+    64.0
+  ],
+  "tier": "constant"
+}

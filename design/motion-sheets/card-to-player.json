@@ -1,0 +1,1510 @@
+{
+  "bpm": 120.0,
+  "cues": [
+    {
+      "cue": "confirm",
+      "impact_ms": 161.0,
+      "keyframe_ms": 161.0,
+      "offset_ms": 0.0,
+      "start_ms": 158.5
+    }
+  ],
+  "frames": [
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 172.0,
+            "y": 40.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 172.0,
+            "y": 40.0
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 0.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 0.0,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.451,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.982
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.451,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.982
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.451,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.982
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 137.812,
+            "w": 245.0,
+            "x": 135.761,
+            "y": 34.425
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 137.812,
+            "w": 245.0,
+            "x": 135.761,
+            "y": 34.425
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 0.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 0.0,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 41.667
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.285,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.971
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.285,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.971
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.285,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.971
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 232.601,
+            "w": 413.514,
+            "x": 77.601,
+            "y": 25.477
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 232.601,
+            "w": 413.514,
+            "x": 77.601,
+            "y": 25.477
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 0.406,
+          "radius": 10.0,
+          "rect": {
+            "h": 2.282,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 83.333
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.969
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.969
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.969
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 301.752,
+            "w": 536.448,
+            "x": 35.173,
+            "y": 18.95
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 301.752,
+            "w": 536.448,
+            "x": 35.173,
+            "y": 18.95
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 0.878,
+          "radius": 10.0,
+          "rect": {
+            "h": 13.53,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 125.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 335.829,
+            "w": 597.029,
+            "x": 14.264,
+            "y": 15.733
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 335.829,
+            "w": 597.029,
+            "x": 14.264,
+            "y": 15.733
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 0.99,
+          "radius": 10.0,
+          "rect": {
+            "h": 24.291,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 166.667
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 345.516,
+            "w": 614.251,
+            "x": 8.321,
+            "y": 14.819
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 345.516,
+            "w": 614.251,
+            "x": 8.321,
+            "y": 14.819
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 30.704,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 208.333
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 343.704,
+            "w": 611.03,
+            "x": 9.432,
+            "y": 14.99
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 343.704,
+            "w": 611.03,
+            "x": 9.432,
+            "y": 14.99
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 33.239,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 250.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 338.958,
+            "w": 602.592,
+            "x": 12.344,
+            "y": 15.438
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 338.958,
+            "w": 602.592,
+            "x": 12.344,
+            "y": 15.438
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 33.559,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 291.667
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 335.133,
+            "w": 595.791,
+            "x": 14.692,
+            "y": 15.799
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 335.133,
+            "w": 595.791,
+            "x": 14.692,
+            "y": 15.799
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 33.053,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 333.333
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 333.09,
+            "w": 592.16,
+            "x": 15.945,
+            "y": 15.992
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 333.09,
+            "w": 592.16,
+            "x": 15.945,
+            "y": 15.992
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.482,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 375.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.408,
+            "w": 590.948,
+            "x": 16.363,
+            "y": 16.056
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.408,
+            "w": 590.948,
+            "x": 16.363,
+            "y": 16.056
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.113,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 416.667
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.423,
+            "w": 590.974,
+            "x": 16.354,
+            "y": 16.054
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.423,
+            "w": 590.974,
+            "x": 16.354,
+            "y": 16.054
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 31.952,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 458.333
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.653,
+            "w": 591.382,
+            "x": 16.213,
+            "y": 16.033
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.653,
+            "w": 591.382,
+            "x": 16.213,
+            "y": 16.033
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 31.92,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 500.0
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.861,
+            "w": 591.752,
+            "x": 16.085,
+            "y": 16.013
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.861,
+            "w": 591.752,
+            "x": 16.085,
+            "y": 16.013
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 31.941,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 541.667
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.981,
+            "w": 591.966,
+            "x": 16.012,
+            "y": 16.002
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 332.981,
+            "w": 591.966,
+            "x": 16.012,
+            "y": 16.002
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 31.971,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 583.333
+    },
+    {
+      "items": [
+        {
+          "blur": 0.0,
+          "id": "card-0",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 16.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-2",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 328.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "blur": 0.0,
+          "id": "card-3",
+          "kind": "thumb",
+          "opacity": 0.25,
+          "radius": 10.0,
+          "rect": {
+            "h": 78.75,
+            "w": 140.0,
+            "x": 484.0,
+            "y": 40.0
+          },
+          "scale": 0.97
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "player",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 333.026,
+            "w": 592.047,
+            "x": 15.984,
+            "y": 16.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "blur": 0.0,
+          "id": "video",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 20.0,
+          "rect": {
+            "h": 333.026,
+            "w": 592.047,
+            "x": 15.984,
+            "y": 16.0
+          },
+          "scale": 1.0
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "timeline",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 31.991,
+            "w": 592.0,
+            "x": 16.0,
+            "y": 357.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        }
+      ],
+      "t_ms": 625.0
+    }
+  ],
+  "length_ms": 625.0,
+  "motion": "card-to-player",
+  "reduced": false,
+  "stage": [
+    640.0,
+    400.0
+  ],
+  "tier": "common"
+}

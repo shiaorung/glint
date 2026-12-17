@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "source": "2026-11-22_03-52-11.mp4",
+  "pieces": [
+    {
+      "gap_us": 0,
+      "from_us": 1500000,
+      "to_us": 9000000,
+      "speed_pct": 100,
+      "keep_pitch": true
+    },
+    {
+      "gap_us": 1000000,
+      "from_us": 12000000,
+      "to_us": 30950000,
+      "speed_pct": 200,
+      "keep_pitch": false
+    }
+  ],
+  "tracks": [
+    {
+      "on": true,
+      "volume": 1.0
+    },
+    {
+      "on": false,
+      "volume": 0.5
+    }
+  ],
+  "crop": [
+    {
+      "at_us": 0,
+      "x": 0.341796875,
+      "y": 0.0,
+      "w": 0.31640625,
+      "h": 1.0
+    }
+  ],
+  "webcam": false,
+  "markers": [
+    4000000
+  ]
+}

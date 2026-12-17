@@ -1,0 +1,476 @@
+{
+  "bpm": 120.0,
+  "cues": [],
+  "frames": [
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 40.0,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 95.752,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 41.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 185.228,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 83.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 250.504,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 125.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 254.794,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 166.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 219.2,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 208.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 184.853,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 250.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 164.289,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 291.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 156.106,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 333.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 155.033,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 375.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 156.629,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 416.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 158.449,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 458.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 159.63,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 500.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 160.148,
+            "y": 90.0
+          },
+          "scale": 0.982,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 541.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 160.254,
+            "y": 90.0
+          },
+          "scale": 0.971,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 583.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 160.189,
+            "y": 90.0
+          },
+          "scale": 0.969,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 625.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 160.095,
+            "y": 90.0
+          },
+          "scale": 0.988,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 666.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 160.028,
+            "y": 90.0
+          },
+          "scale": 0.999,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 708.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 159.996,
+            "y": 90.0
+          },
+          "scale": 1.001,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 750.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 159.987,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 791.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 159.99,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 833.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 100.0,
+            "w": 160.0,
+            "x": 159.994,
+            "y": 90.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 875.0
+    }
+  ],
+  "length_ms": 875.0,
+  "motion": "panel-spring",
+  "reduced": false,
+  "stage": [
+    480.0,
+    280.0
+  ],
+  "tier": "common"
+}

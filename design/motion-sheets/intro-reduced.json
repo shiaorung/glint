@@ -1,0 +1,2863 @@
+{
+  "bpm": 120.0,
+  "cues": [
+    {
+      "cue": "intro",
+      "impact_ms": 250.0,
+      "keyframe_ms": 250.0,
+      "offset_ms": 0.0,
+      "start_ms": 244.0
+    }
+  ],
+  "frames": [
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 0.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 0.424,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.424,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        }
+      ],
+      "t_ms": 43.103
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 0.746,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.746,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        }
+      ],
+      "t_ms": 86.207
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 0.888,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.888,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        }
+      ],
+      "t_ms": 129.31
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 0.96,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.96,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        }
+      ],
+      "t_ms": 172.414
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 0.993,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.993,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        }
+      ],
+      "t_ms": 215.517
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.988,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.012,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 258.621
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.483,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.517,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 301.724
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.217,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.783,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 344.828
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.093,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.907,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 387.931
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.03,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.97,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 431.034
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro mark",
+          "kind": "intro",
+          "opacity": 0.004,
+          "part": {
+            "Mark": {
+              "blur": 0.0,
+              "down": [
+                0.0,
+                420.0
+              ],
+              "grow": 1.0,
+              "keep": 1.0,
+              "mark": {
+                "arms": [
+                  13.23,
+                  21.168
+                ],
+                "center": [
+                  335.118,
+                  212.646
+                ],
+                "glint": [
+                  355.699,
+                  192.065
+                ],
+                "middle": [
+                  336.0,
+                  210.0
+                ],
+                "pinch": 0.78,
+                "radius": 29.106,
+                "side": 88.2,
+                "start": 0.2,
+                "sweep": 0.85,
+                "width": 7.497
+              },
+              "sheen": null,
+              "size": 1.0,
+              "written": 1.0
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.996,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 474.138
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 517.241
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 560.345
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 603.448
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 646.552
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 689.655
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 732.759
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 775.862
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 818.966
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 862.069
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 905.172
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 948.276
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 1.0,
+              "strength": 1.0,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 1.0,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 991.379
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 0.694,
+              "strength": 0.694,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.694,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 1034.483
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 0.298,
+              "strength": 0.298,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.298,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 1077.586
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 0.133,
+              "strength": 0.133,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.133,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 1120.69
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 0.05,
+              "strength": 0.05,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.05,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 1163.793
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "id": "intro ground",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Ground": {
+              "night": 0.011,
+              "strength": 0.011,
+              "time": 0.0,
+              "window": {
+                "h": 420.0,
+                "w": 672.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro greeting",
+          "kind": "intro",
+          "opacity": 1.0,
+          "part": {
+            "Greeting": {
+              "field": {
+                "height": 231,
+                "key": 2973727709689843595,
+                "width": 245
+              },
+              "look": {
+                "base": 233.378,
+                "feather": 8.018,
+                "front": 476.844,
+                "ink": [
+                  218.258,
+                  238.541
+                ],
+                "keep": 0.011,
+                "sheen": null,
+                "slant": 0.32
+              },
+              "rect": {
+                "h": 231.0,
+                "w": 245.0,
+                "x": 216.0,
+                "y": 11.0
+              }
+            }
+          }
+        }
+      ],
+      "t_ms": 1206.897
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "app",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 340.0,
+            "w": 616.0,
+            "x": 28.0,
+            "y": 56.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "island",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.023,
+          "rect": {
+            "h": 20.045,
+            "w": 83.189,
+            "x": 294.406,
+            "y": 4.009
+          },
+          "scale": 1.0,
+          "surface": "card"
+        }
+      ],
+      "t_ms": 1250.0
+    }
+  ],
+  "length_ms": 1250.0,
+  "motion": "intro-reduced",
+  "reduced": true,
+  "stage": [
+    672.0,
+    420.0
+  ],
+  "tier": "rare"
+}

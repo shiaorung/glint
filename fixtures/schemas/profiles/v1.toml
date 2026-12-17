@@ -1,0 +1,149 @@
+version = 1
+
+[default]
+exe = ""
+name = ""
+
+[default.output]
+width = 0
+height = 0
+fps = 0
+
+[[default.sources]]
+kind = "game"
+path = ""
+opacity = 1.0
+visible = true
+
+[default.sources.placement]
+anchor = "center"
+x = 0.0
+y = 0.0
+height = 1.0
+
+[default.sources.crop]
+left = 0.0
+top = 0.0
+right = 0.0
+bottom = 0.0
+
+[default.sources.mask]
+shape = "rect"
+radius = 0.0
+
+[default.sources.border]
+width = 0.0
+color = "#FFFFFF"
+
+[[default.sources]]
+kind = "webcam"
+path = ""
+opacity = 1.0
+visible = true
+
+[default.sources.placement]
+anchor = "bottom_right"
+x = 0.03
+y = 0.03
+height = 0.25
+
+[default.sources.crop]
+left = 0.0
+top = 0.0
+right = 0.0
+bottom = 0.0
+
+[default.sources.mask]
+shape = "rounded"
+radius = 0.08
+
+[default.sources.border]
+width = 0.0
+color = "#FFFFFF"
+
+[[games]]
+exe = "Game.exe"
+name = "Game"
+
+[games.output]
+width = 1920
+height = 1080
+fps = 60
+
+[[games.sources]]
+kind = "game"
+path = ""
+opacity = 1.0
+visible = true
+
+[games.sources.placement]
+anchor = "center"
+x = 0.0
+y = 0.0
+height = 1.0
+
+[games.sources.crop]
+left = 0.0
+top = 0.0
+right = 0.0
+bottom = 0.0
+
+[games.sources.mask]
+shape = "rect"
+radius = 0.0
+
+[games.sources.border]
+width = 0.0
+color = "#FFFFFF"
+
+[[games.sources]]
+kind = "webcam"
+path = ""
+opacity = 1.0
+visible = true
+
+[games.sources.placement]
+anchor = "bottom_right"
+x = 0.03
+y = 0.03
+height = 0.25
+
+[games.sources.crop]
+left = 0.0
+top = 0.0
+right = 0.0
+bottom = 0.0
+
+[games.sources.mask]
+shape = "rounded"
+radius = 0.08
+
+[games.sources.border]
+width = 0.0
+color = "#FFFFFF"
+
+[[games.sources]]
+kind = "image"
+path = 'C:\Users\me\Pictures\frame.png'
+opacity = 0.9
+visible = true
+
+[games.sources.placement]
+anchor = "center"
+x = 0.0
+y = 0.0
+height = 0.2
+
+[games.sources.crop]
+left = 0.0
+top = 0.1
+right = 0.0
+bottom = 0.1
+
+[games.sources.mask]
+shape = "chamfer"
+radius = 0.1
+
+[games.sources.border]
+width = 0.004
+color = "#C6FF3D"

@@ -1,0 +1,909 @@
+//! The Clips tab's state and decisions, pure: the library as
+//! last known (the cache first, then the service), the query, scrolling, the
+//! selection, text being typed, the undo toast, and what is moving. Nothing here
+//! touches a file or the pipe; requests leave as commands.
+//!
+//! - **The index** comes from the cache at start (first paint from cache),
+//!   then from the service each time its revision moves.
+//! - **Edits are shown at once** (a star, a title, tags, a delete) and sent; the
+//!   service's next index confirms them.
+//! - **Motion:** cards whose place changed glide there from where they were; a new
+//!   clip lands; a deleted one collapses.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+
+use glint_core::clock::Timestamp;
+use glint_core::config::Library;
+use glint_core::ipc::Request;
+use glint_core::library::{
+    ClipEdit, ClipId, Entry, Index, Kind, Query, Section, arrange, fingerprint,
+};
+use glint_ui::scene::{Picture, Rect};
+
+/// The arrangement last made, by what it was made from: the library's
+/// fingerprint and the revision of the games' names it was shown by.
+/// A frame whose library, query, arrangement and names did not change shows it
+/// again without arranging or allocating.
+#[derive(Clone, Debug, Default)]
+pub struct Arranged(RefCell<Option<Memo>>);
+
+#[derive(Clone, Debug)]
+struct Memo {
+    key: u64,
+    /// The names' revision it was made with; `None`: the games' own names.
+    names: Option<u64>,
+    sections: Arc<[Section]>,
+}
+
+/// How each game is shown: the name for each, and the revision that changes
+/// whenever a name does.
+#[derive(Clone, Copy)]
+pub struct Names<'n, 'a> {
+    /// Changes whenever a name does.
+    pub revision: u64,
+    /// A clip's game's shown name.
+    pub name: &'n dyn Fn(&'a Entry) -> &'a str,
+}
+
+impl Arranged {
+    /// The sections of `entries` for `query` in `prefs`, each game shown by
+    /// `names`: the last ones if nothing they were made from changed, else made
+    /// again. `names: None` takes whatever names the last were made with (the
+    /// entries' own when there were none).
+    fn get<'a>(
+        &self,
+        entries: &'a [Entry],
+        query: &Query,
+        prefs: Library,
+        names: Option<Names<'_, 'a>>,
+    ) -> Arc<[Section]> {
+        let key = fingerprint(entries, query, &prefs);
+        if let Some(memo) = self.0.borrow().as_ref()
+            && memo.key == key
+            && names.is_none_or(|n| memo.names == Some(n.revision))
+        {
+            return Arc::clone(&memo.sections);
+        }
+        let own = |entry: &'a Entry| entry.game.as_str();
+        let name = names.map_or(&own as &dyn Fn(&'a Entry) -> &'a str, |n| n.name);
+        let sections: Arc<[Section]> = arrange(entries, query, &prefs, name).into();
+        *self.0.borrow_mut() = Some(Memo {
+            key,
+            names: names.map(|n| n.revision),
+            sections: Arc::clone(&sections),
+        });
+        sections
+    }
+}
+
+/// A text field being typed in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Field {
+    /// The search.
+    Search,
+    /// The opened clip's title.
+    Title,
+    /// A new tag for the opened clip.
+    Tag,
+}
+
+/// The clip opened in the player, and how it got there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opened {
+    /// Which clip.
+    pub id: ClipId,
+    /// When it opened.
+    pub at: Timestamp,
+    /// The card it grew from.
+    pub from: Rect,
+    /// From the keyboard: faster, no overshoot.
+    pub keyboard: bool,
+    /// Closing since then, back into its card.
+    pub closing: Option<Timestamp>,
+}
+
+/// A delete that can be taken back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Toast {
+    /// The clip, as it was.
+    pub entry: Entry,
+    /// When it was deleted.
+    pub at: Timestamp,
+}
+
+/// A card gliding from where it was to where it is now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glide {
+    /// Where it was, on screen.
+    pub from: Rect,
+    /// When it left there.
+    pub at: Timestamp,
+}
+
+/// A deleted card collapsing where it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Collapse {
+    /// The clip.
+    pub entry: Entry,
+    /// Where its card was.
+    pub rect: Rect,
+    /// Since when.
+    pub at: Timestamp,
+}
+
+/// The Clips tab.
+#[derive(Clone, Debug, Default)]
+pub struct Clips {
+    /// The library as last known.
+    pub index: Index,
+    /// The service has answered at least once (otherwise the index is the cache's).
+    pub fresh: bool,
+    /// What is shown.
+    pub query: Query,
+    /// The field being typed in, if any.
+    pub field: Option<Field>,
+    /// What has been typed in it.
+    pub draft: String,
+    /// How far down the list is scrolled, px.
+    pub scroll: f64,
+    /// The selected clip.
+    pub selected: Option<ClipId>,
+    /// The keys chose it (the arrows, the search's find): its card carries its
+    /// lens while no other card is under the hand. A card the pointer chose keeps
+    /// its accent edge but not its beads, so nothing waits on a card at rest.
+    pub keyed: bool,
+    /// The clip whose card the pointer is on, or on whose lens: the lens rides it
+    /// rather than the selected one.
+    pub lensed: Option<ClipId>,
+    /// The clip in the player.
+    pub opened: Option<Opened>,
+    /// Thumbnails by path under the root (`None`: loading, or unreadable), at most
+    /// `THUMBS_KEPT` read ones.
+    pub thumbs: BTreeMap<String, Option<Picture>>,
+    /// When each thumbnail was last on screen, in `want_thumbs` calls: past
+    /// `THUMBS_KEPT`, the longest gone go first.
+    thumbs_seen: HashMap<String, u64>,
+    /// `want_thumbs` calls so far.
+    thumbs_asked: u64,
+    /// The thumbnails that could not be read: their cards show Glint's mark, where
+    /// one still being read shows the quiet well alone.
+    pub unreadable: BTreeSet<String>,
+    /// The delete that can be taken back.
+    pub toast: Option<Toast>,
+    /// Cards moving to new places.
+    pub glides: HashMap<ClipId, Glide>,
+    /// Games' names moving to new places with their cards, by game.
+    pub heading_glides: HashMap<String, Glide>,
+    /// New clips landing.
+    pub arrivals: HashMap<ClipId, Timestamp>,
+    /// Deleted cards collapsing.
+    pub collapses: Vec<Collapse>,
+    /// The local date today and yesterday, `YYYY-MM-DD`.
+    pub today: (String, String),
+    /// The library revision last asked for.
+    pub asked: Option<u64>,
+    /// How the library is arranged: config's `[library]`, kept here
+    /// as the tab shows it and written back when it changes.
+    pub prefs: Library,
+    /// The arrangement last made.
+    pub arranged: Arranged,
+    /// The clip the scroll keeps in place while the library is arranged anew,
+    /// with where its card was on screen.
+    pub anchor: Option<(ClipId, f64)>,
+}
+
+/// What the Clips tab asks the app shell to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    /// Ask the service.
+    Ask(Request),
+    /// Read a thumbnail (a path under the clip root).
+    Thumb(String),
+    /// Play a cue.
+    Cue(&'static str),
+}
+
+/// Most a scroll can move at once, as a share of the view: a fast wheel never
+/// skips a whole screen.
+pub(crate) const SCROLL_MAX_SHARE: f64 = 0.9;
+
+/// The most thumbnails kept read, about 0.5 MB each (the service's 480 by 270):
+/// a library scrolled end to end keeps a few screens of them, not every one it
+/// passed.
+pub(crate) const THUMBS_KEPT: usize = 96;
+
+impl Clips {
+    /// The tab with the cached index, if any.
+    pub fn new(cached: Option<Index>) -> Self {
+        Self {
+            index: cached.unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+
+    /// The sections shown, in order, each game shown by `names`: the
+    /// pipeline from the index through the query to the arrangement, made again
+    /// only when one of them changed.
+    pub fn sections_named<'a>(&'a self, names: Names<'_, 'a>) -> Arc<[Section]> {
+        self.arranged
+            .get(&self.index.entries, &self.query, self.prefs, Some(names))
+    }
+
+    /// The sections shown, as last laid out (each game by its own name before any
+    /// layout).
+    pub fn sections(&self) -> Arc<[Section]> {
+        self.arranged
+            .get(&self.index.entries, &self.query, self.prefs, None)
+    }
+
+    /// The entries shown, in reading order (section by section): what arrows move
+    /// through.
+    pub fn order(&self) -> Vec<usize> {
+        self.sections()
+            .iter()
+            .flat_map(|s| s.entries.iter().copied())
+            .collect()
+    }
+
+    /// The entry with `id`.
+    pub fn entry(&self, id: &str) -> Option<&Entry> {
+        self.index.get(id)
+    }
+
+    /// The service's library revision is `revision`: ask for the index if it moved.
+    pub fn revision(&mut self, revision: u64) -> Vec<Do> {
+        if self.asked == Some(revision) {
+            return Vec::new();
+        }
+        self.asked = Some(revision);
+        vec![Do::Ask(Request::Library)]
+    }
+
+    /// A new index from the service. `shown` is where each card was on screen, so
+    /// moved cards glide and new ones land.
+    pub fn take_index(&mut self, mut index: Index, now: Timestamp, shown: &[(ClipId, Rect)]) {
+        index.sort();
+        // A delete still on its toast stays out until the service agrees.
+        if let Some(toast) = &self.toast {
+            index.entries.retain(|e| e.id != toast.entry.id);
+        }
+        if self.fresh {
+            for entry in &index.entries {
+                if self.index.get(&entry.id).is_none() {
+                    self.arrivals.insert(entry.id.clone(), now);
+                }
+            }
+        }
+        self.glide_from(shown, &[], now);
+        self.index = index;
+        self.fresh = true;
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|s| self.index.get(s).is_none())
+        {
+            self.selected = None;
+        }
+    }
+
+    /// The list is about to change under the cards and names `cards` and `names`
+    /// show, where they are on screen: each glides from there to its new place
+    /// (space keeps its place).
+    pub fn glide_from(
+        &mut self,
+        cards: &[(ClipId, Rect)],
+        names: &[(String, Rect)],
+        now: Timestamp,
+    ) {
+        for (id, rect) in cards {
+            self.glides.insert(
+                id.clone(),
+                Glide {
+                    from: *rect,
+                    at: now,
+                },
+            );
+        }
+        for (game, rect) in names {
+            self.heading_glides.insert(
+                game.clone(),
+                Glide {
+                    from: *rect,
+                    at: now,
+                },
+            );
+        }
+    }
+
+    /// A thumbnail was read (or could not be).
+    pub fn take_thumb(&mut self, path: String, picture: Option<Picture>) {
+        if picture.is_some() {
+            self.unreadable.remove(&path);
+        } else {
+            self.unreadable.insert(path.clone());
+        }
+        self.thumbs.insert(path, picture);
+        self.let_thumbs_go(self.thumbs_asked);
+    }
+
+    /// Whether `entry` has no picture to show, ever: none was made, or it could
+    /// not be read. One still being read is not.
+    pub fn pictureless(&self, entry: &Entry) -> bool {
+        entry
+            .thumbnail
+            .as_ref()
+            .is_none_or(|path| self.unreadable.contains(path))
+    }
+
+    /// The thumbnails to read for these entries (the cards on screen).
+    pub fn want_thumbs(&mut self, visible: &[usize]) -> Vec<Do> {
+        self.thumbs_asked += 1;
+        let now = self.thumbs_asked;
+        let mut out = Vec::new();
+        for &i in visible {
+            let Some(path) = self.index.entries.get(i).and_then(|e| e.thumbnail.clone()) else {
+                continue;
+            };
+            self.thumbs_seen.insert(path.clone(), now);
+            if !self.thumbs.contains_key(&path) {
+                self.thumbs.insert(path.clone(), None);
+                out.push(Do::Thumb(path));
+            }
+        }
+        self.let_thumbs_go(now);
+        out
+    }
+
+    /// Past `THUMBS_KEPT` read thumbnails, those longest off screen are let go, to
+    /// be read again if their cards come back. None on screen at `now` (the last
+    /// `want_thumbs`) is, nor one still being read or unreadable (they hold no
+    /// picture).
+    fn let_thumbs_go(&mut self, now: u64) {
+        let read = self.thumbs.values().filter(|p| p.is_some()).count();
+        if read <= THUMBS_KEPT {
+            return;
+        }
+        let mut gone: Vec<(u64, &String)> = self
+            .thumbs
+            .iter()
+            .filter(|(_, p)| p.is_some())
+            .map(|(path, _)| (self.thumbs_seen.get(path).copied().unwrap_or(0), path))
+            .filter(|&(seen, _)| seen < now)
+            .collect();
+        gone.sort_unstable();
+        let gone: Vec<String> = gone
+            .into_iter()
+            .take(read - THUMBS_KEPT)
+            .map(|(_, path)| path.clone())
+            .collect();
+        for path in gone {
+            self.thumbs.remove(&path);
+            self.thumbs_seen.remove(&path);
+        }
+    }
+
+    /// Scrolls by `dy` px within `0..=max` (the content's height past the view).
+    pub fn scroll_by(&mut self, dy: f64, view: f64, max: f64) {
+        let step = dy.clamp(-view * SCROLL_MAX_SHARE, view * SCROLL_MAX_SHARE);
+        self.scroll = (self.scroll + step).clamp(0.0, max.max(0.0));
+    }
+
+    /// Shows clips or exports.
+    pub fn show_kind(&mut self, kind: Kind) -> Vec<Do> {
+        if self.query.kind == kind {
+            return Vec::new();
+        }
+        self.query.kind = kind;
+        self.scroll = 0.0;
+        self.selected = None;
+        vec![Do::Cue(crate::app::cue::SELECT)]
+    }
+
+    /// Starred only, or everything.
+    pub fn toggle_starred(&mut self) -> Vec<Do> {
+        self.query.favorites = !self.query.favorites;
+        self.scroll = 0.0;
+        vec![Do::Cue(crate::app::cue::SELECT)]
+    }
+
+    /// Stars or unstars a clip.
+    pub fn toggle_star(&mut self, id: &str) -> Vec<Do> {
+        let Some(entry) = self.index.entries.iter_mut().find(|e| e.id == id) else {
+            return Vec::new();
+        };
+        let edit = ClipEdit::Favorite(!entry.favorite);
+        edit.apply_to_entry(entry);
+        vec![
+            Do::Ask(Request::EditClip {
+                id: id.to_owned(),
+                edit,
+            }),
+            Do::Cue(crate::app::cue::SELECT),
+        ]
+    }
+
+    /// Deletes a clip whose card is at `rect`: it collapses, and a toast offers it
+    /// back.
+    pub fn delete(&mut self, id: &str, rect: Option<Rect>, now: Timestamp) -> Vec<Do> {
+        let Some(at) = self.index.entries.iter().position(|e| e.id == id) else {
+            return Vec::new();
+        };
+        let entry = self.index.entries.remove(at);
+        if let Some(rect) = rect {
+            self.collapses.push(Collapse {
+                entry: entry.clone(),
+                rect,
+                at: now,
+            });
+        }
+        if self.selected.as_deref() == Some(id) {
+            self.selected = None;
+        }
+        if self.opened.as_ref().is_some_and(|o| o.id == id) {
+            self.opened = None;
+        }
+        self.toast = Some(Toast { entry, at: now });
+        vec![
+            Do::Ask(Request::DeleteClip(id.to_owned())),
+            Do::Cue(crate::app::cue::DELETE),
+        ]
+    }
+
+    /// Takes back the delete on the toast, while it lasts.
+    pub fn undo(&mut self) -> Vec<Do> {
+        let Some(toast) = self.toast.take() else {
+            return Vec::new();
+        };
+        let id = toast.entry.id.clone();
+        self.collapses.retain(|c| c.entry.id != id);
+        self.index.entries.push(toast.entry);
+        self.index.sort();
+        self.selected = Some(id.clone());
+        vec![
+            Do::Ask(Request::UndoDelete(id)),
+            Do::Cue(crate::app::cue::CONFIRM),
+        ]
+    }
+
+    /// Starts typing in `field`, with what it holds now.
+    pub fn type_in(&mut self, field: Field) {
+        self.draft = match &field {
+            Field::Search => self.query.text.clone(),
+            Field::Title => self
+                .titled()
+                .and_then(|id| self.index.get(&id))
+                .map(|e| e.title.clone())
+                .unwrap_or_default(),
+            Field::Tag => String::new(),
+        };
+        self.field = Some(field);
+    }
+
+    /// The clip a title or tag is typed for: the open one, else the one selected
+    /// in the library (renamed on its card).
+    pub fn titled(&self) -> Option<String> {
+        self.opened
+            .as_ref()
+            .map(|o| o.id.clone())
+            .or_else(|| self.selected.clone())
+    }
+
+    /// Text typed into the field.
+    pub fn typed(&mut self, text: &str) {
+        if self.field.is_none() {
+            return;
+        }
+        let printable: String = text.chars().filter(|c| !c.is_control()).collect();
+        self.draft.push_str(&printable);
+        if self.field == Some(Field::Search) {
+            self.query.text.clone_from(&self.draft);
+            self.scroll = 0.0;
+        }
+    }
+
+    /// Backspace in the field.
+    pub fn backspace(&mut self) {
+        self.draft.pop();
+        if self.field == Some(Field::Search) {
+            self.query.text.clone_from(&self.draft);
+        }
+    }
+
+    /// Enter: the field's text is kept (a title or a tag is sent).
+    pub fn commit(&mut self) -> Vec<Do> {
+        let Some(field) = self.field.take() else {
+            return Vec::new();
+        };
+        let draft = std::mem::take(&mut self.draft);
+        let Some(id) = self.titled() else {
+            return Vec::new();
+        };
+        let edit = match field {
+            Field::Search => return Vec::new(),
+            Field::Title => ClipEdit::Title(draft),
+            Field::Tag => {
+                let mut tags = self
+                    .index
+                    .get(&id)
+                    .map(|e| e.tags.clone())
+                    .unwrap_or_default();
+                tags.push(draft);
+                ClipEdit::Tags(tags)
+            }
+        };
+        self.edit(&id, &edit)
+    }
+
+    /// Escape: the field's text is dropped (the search is cleared).
+    pub fn cancel(&mut self) {
+        if self.field.take() == Some(Field::Search) {
+            self.query.text.clear();
+        }
+        self.draft.clear();
+    }
+
+    /// Takes a tag off a clip.
+    pub fn untag(&mut self, id: &str, tag: usize) -> Vec<Do> {
+        let Some(mut tags) = self.index.get(id).map(|e| e.tags.clone()) else {
+            return Vec::new();
+        };
+        if tag >= tags.len() {
+            return Vec::new();
+        }
+        tags.remove(tag);
+        self.edit(id, &ClipEdit::Tags(tags))
+    }
+
+    fn edit(&mut self, id: &str, edit: &ClipEdit) -> Vec<Do> {
+        let edit = edit.tidied();
+        if let Some(entry) = self.index.entries.iter_mut().find(|e| e.id == id) {
+            edit.apply_to_entry(entry);
+        }
+        vec![
+            Do::Ask(Request::EditClip {
+                id: id.to_owned(),
+                edit,
+            }),
+            Do::Cue(crate::app::cue::CONFIRM),
+        ]
+    }
+
+    /// Moves the selection `by` places in reading order (from the first when none).
+    pub fn select_by(&mut self, by: isize) -> Vec<Do> {
+        let order = self.order();
+        if order.is_empty() {
+            return Vec::new();
+        }
+        let at = self
+            .selected
+            .as_ref()
+            .and_then(|s| order.iter().position(|&i| self.index.entries[i].id == *s));
+        let next = match at {
+            None => 0,
+            Some(at) => (at as isize + by).clamp(0, order.len() as isize - 1) as usize,
+        };
+        let id = self.index.entries[order[next]].id.clone();
+        self.keyed = true;
+        if self.selected.as_ref() == Some(&id) {
+            return Vec::new();
+        }
+        self.selected = Some(id);
+        vec![Do::Cue(crate::app::cue::SELECT)]
+    }
+
+    /// Chooses the clip `id`, by the keys or not: the keys' choice
+    /// carries its card's lens; the pointer choosing another card does not, and the
+    /// pointer acting on the card chosen leaves it as it was.
+    pub fn choose(&mut self, id: &str, keys: bool) {
+        if keys {
+            self.keyed = true;
+        } else if self.selected.as_deref() != Some(id) {
+            self.keyed = false;
+        }
+        self.selected = Some(id.to_owned());
+    }
+
+    /// Opens a clip in the player, growing from its card at `from`.
+    pub fn open(&mut self, id: &str, from: Rect, keyboard: bool, now: Timestamp) -> Vec<Do> {
+        if self.index.get(id).is_none() {
+            return Vec::new();
+        }
+        self.choose(id, keyboard);
+        self.field = None;
+        self.opened = Some(Opened {
+            id: id.to_owned(),
+            at: now,
+            from,
+            keyboard,
+            closing: None,
+        });
+        vec![Do::Cue(crate::app::cue::CONFIRM)]
+    }
+
+    /// Closes the player, back into its card.
+    pub fn close(&mut self, now: Timestamp) -> Vec<Do> {
+        let Some(opened) = self.opened.as_mut() else {
+            return Vec::new();
+        };
+        if opened.closing.is_none() {
+            opened.closing = Some(now);
+            self.field = None;
+        }
+        Vec::new()
+    }
+
+    /// Drops motion that has finished by `now`, given how long each kind lasts.
+    pub fn settle(
+        &mut self,
+        now: Timestamp,
+        glide: std::time::Duration,
+        land: std::time::Duration,
+        undo: std::time::Duration,
+    ) {
+        self.glides
+            .retain(|_, g| now.saturating_since(g.at) < glide);
+        self.heading_glides
+            .retain(|_, g| now.saturating_since(g.at) < glide);
+        self.arrivals
+            .retain(|_, at| now.saturating_since(*at) < land);
+        self.collapses
+            .retain(|c| now.saturating_since(c.at) < glide);
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|t| now.saturating_since(t.at) >= undo)
+        {
+            self.toast = None;
+        }
+        if self
+            .opened
+            .as_ref()
+            .and_then(|o| o.closing)
+            .is_some_and(|at| now.saturating_since(at) >= land)
+        {
+            self.opened = None;
+        }
+    }
+
+    /// Whether anything is still moving at `now`.
+    pub fn animating(&self) -> bool {
+        !self.glides.is_empty()
+            || !self.heading_glides.is_empty()
+            || !self.arrivals.is_empty()
+            || !self.collapses.is_empty()
+            || self.toast.is_some()
+            || self.opened.as_ref().is_some_and(|o| o.closing.is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glint_core::library::Entry;
+
+    fn at(ms: u64) -> Timestamp {
+        Timestamp::from_nanos(ms * 1_000_000)
+    }
+
+    fn entry(id: &str, unix_ms: i64, day: &str) -> Entry {
+        Entry {
+            id: id.into(),
+            game: id.split('/').nth(1).unwrap_or("").into(),
+            started_unix_ms: unix_ms,
+            started_local: format!("{day}T10:00:00"),
+            thumbnail: Some(format!("{id}.thumb.png")),
+            ..Entry::default()
+        }
+    }
+
+    fn clips() -> Clips {
+        let mut index = Index::new("root");
+        index.entries = vec![
+            entry("Clips/Roblox/a.mp4", 1, "2026-12-05"),
+            entry("Clips/Roblox/b.mp4", 3, "2026-12-06"),
+            entry("Clips/Halo/c.mp4", 2, "2026-12-06"),
+        ];
+        let mut clips = Clips::new(Some(index));
+        clips.index.sort();
+        clips.today = ("2026-12-06".into(), "2026-12-05".into());
+        clips
+    }
+
+    #[test]
+    fn the_cache_paints_first_and_the_service_s_revision_asks_once() {
+        let mut c = clips();
+        assert_eq!(c.order().len(), 3);
+        assert!(!c.fresh);
+        assert_eq!(c.revision(4), [Do::Ask(Request::Library)]);
+        assert!(c.revision(4).is_empty());
+        // The first answer is not an arrival (it replaces the cache); later new
+        // clips are.
+        let mut index = c.index.clone();
+        c.take_index(index.clone(), at(10), &[]);
+        assert!(c.arrivals.is_empty());
+        index
+            .entries
+            .push(entry("Clips/Roblox/d.mp4", 9, "2026-12-06"));
+        c.take_index(
+            index,
+            at(20),
+            &[("Clips/Roblox/b.mp4".into(), Rect::new(0.0, 0.0, 1.0, 1.0))],
+        );
+        assert!(c.arrivals.contains_key("Clips/Roblox/d.mp4"));
+        assert!(c.glides.contains_key("Clips/Roblox/b.mp4"));
+    }
+
+    #[test]
+    fn a_delete_collapses_offers_undo_and_undo_puts_it_back_selected() {
+        let mut c = clips();
+        let cmds = c.delete(
+            "Clips/Roblox/b.mp4",
+            Some(Rect::new(0.0, 0.0, 10.0, 10.0)),
+            at(5),
+        );
+        assert!(cmds.contains(&Do::Ask(Request::DeleteClip("Clips/Roblox/b.mp4".into()))));
+        assert_eq!(c.order().len(), 2);
+        assert_eq!(c.collapses.len(), 1);
+        // An index from the service meanwhile still has it: it stays out.
+        let mut stale = c.index.clone();
+        stale
+            .entries
+            .push(entry("Clips/Roblox/b.mp4", 3, "2026-12-06"));
+        c.take_index(stale, at(6), &[]);
+        assert!(c.entry("Clips/Roblox/b.mp4").is_none());
+        let cmds = c.undo();
+        assert!(cmds.contains(&Do::Ask(Request::UndoDelete("Clips/Roblox/b.mp4".into()))));
+        assert!(c.entry("Clips/Roblox/b.mp4").is_some());
+        assert_eq!(c.selected.as_deref(), Some("Clips/Roblox/b.mp4"));
+        assert!(c.toast.is_none() && c.collapses.is_empty());
+    }
+
+    #[test]
+    fn the_toast_leaves_when_its_time_is_over() {
+        let mut c = clips();
+        c.delete("Clips/Roblox/a.mp4", None, at(0));
+        let undo = std::time::Duration::from_secs(6);
+        let glide = std::time::Duration::from_millis(250);
+        c.settle(at(5_999), glide, glide, undo);
+        assert!(c.toast.is_some());
+        c.settle(at(6_000), glide, glide, undo);
+        assert!(c.toast.is_none());
+        assert!(c.undo().is_empty(), "nothing to take back");
+    }
+
+    #[test]
+    fn search_filters_as_typed_and_escape_clears_it() {
+        let mut c = clips();
+        c.type_in(Field::Search);
+        c.typed("hal");
+        assert_eq!(c.order().len(), 1);
+        c.backspace();
+        c.backspace();
+        c.backspace();
+        assert_eq!(c.order().len(), 3);
+        c.typed("roblox\n");
+        assert_eq!(c.query.text, "roblox", "control characters are dropped");
+        assert_eq!(c.order().len(), 2);
+        c.cancel();
+        assert!(c.query.text.is_empty());
+        assert_eq!(c.order().len(), 3);
+    }
+
+    #[test]
+    fn a_title_and_tags_are_kept_tidy_and_sent() {
+        let mut c = clips();
+        c.open(
+            "Clips/Halo/c.mp4",
+            Rect::new(0.0, 0.0, 1.0, 1.0),
+            false,
+            at(0),
+        );
+        c.type_in(Field::Title);
+        c.typed("  big   win ");
+        let cmds = c.commit();
+        assert!(cmds.contains(&Do::Ask(Request::EditClip {
+            id: "Clips/Halo/c.mp4".into(),
+            edit: ClipEdit::Title("big win".into()),
+        })));
+        assert_eq!(c.entry("Clips/Halo/c.mp4").expect("c").title, "big win");
+        c.type_in(Field::Tag);
+        c.typed("ranked");
+        c.commit();
+        c.type_in(Field::Tag);
+        c.typed("RANKED");
+        c.commit();
+        assert_eq!(c.entry("Clips/Halo/c.mp4").expect("c").tags, ["ranked"]);
+        c.untag("Clips/Halo/c.mp4", 0);
+        assert!(c.entry("Clips/Halo/c.mp4").expect("c").tags.is_empty());
+    }
+
+    #[test]
+    fn stars_filters_and_arrows_move_in_reading_order() {
+        let mut c = clips();
+        c.toggle_star("Clips/Halo/c.mp4");
+        c.toggle_starred();
+        assert_eq!(c.order().len(), 1);
+        c.toggle_starred();
+        // Roblox first (its newest clip is newest), today before yesterday.
+        c.select_by(1);
+        assert_eq!(c.selected.as_deref(), Some("Clips/Roblox/b.mp4"));
+        c.select_by(1);
+        assert_eq!(c.selected.as_deref(), Some("Clips/Roblox/a.mp4"));
+        c.select_by(1);
+        assert_eq!(c.selected.as_deref(), Some("Clips/Halo/c.mp4"));
+        assert!(c.select_by(1).is_empty(), "the end");
+        c.show_kind(Kind::Export);
+        assert!(c.order().is_empty());
+    }
+
+    #[test]
+    fn past_the_most_kept_the_thumbnails_longest_off_screen_go() {
+        let mut c = Clips::new(Some(Index::new("root")));
+        let n = THUMBS_KEPT + 10;
+        c.index.entries = (0..n)
+            .map(|i| entry(&format!("Clips/Game/{i:03}.mp4"), i as i64, "2026-12-06"))
+            .collect();
+        let picture = Picture {
+            key: 1,
+            width: 1,
+            height: 1,
+            bgra: Arc::from([0u8; 4]),
+        };
+        let path = |c: &Clips, i: usize| c.index.entries[i].thumbnail.clone().expect("a path");
+        // Scrolled down a screen of 8 at a time, each read as it comes.
+        for screen in (0..n).collect::<Vec<_>>().chunks(8) {
+            for want in c.want_thumbs(screen) {
+                let Do::Thumb(p) = want else { continue };
+                c.take_thumb(p, Some(picture.clone()));
+            }
+        }
+        let read = c.thumbs.values().filter(|p| p.is_some()).count();
+        assert_eq!(read, THUMBS_KEPT, "no more than the most kept");
+        assert!(
+            !c.thumbs.contains_key(&path(&c, 0)),
+            "the first screen went"
+        );
+        assert!(
+            c.thumbs.contains_key(&path(&c, n - 1)),
+            "the last screen stays"
+        );
+        // Back to the top while the first is still being read: the screen is read
+        // again, and the longest gone make room, never the one still being read
+        // (its answer would be lost).
+        c.thumbs.insert(path(&c, 0), None);
+        let top: Vec<usize> = (1..=12).collect();
+        for want in c.want_thumbs(&top) {
+            let Do::Thumb(p) = want else { continue };
+            c.take_thumb(p, Some(picture.clone()));
+        }
+        let _ = c.want_thumbs(&top);
+        let read = c.thumbs.values().filter(|p| p.is_some()).count();
+        assert_eq!(read, THUMBS_KEPT);
+        assert_eq!(c.thumbs.get(&path(&c, 0)), Some(&None));
+        assert!(
+            top.iter()
+                .all(|&i| c.thumbs.get(&path(&c, i)).is_some_and(Option::is_some))
+        );
+        // The second screen went in its turn: asked for again when it comes back.
+        assert!(!c.want_thumbs(&[13]).is_empty());
+    }
+
+    #[test]
+    fn thumbnails_are_asked_for_once_and_scroll_stays_in_range() {
+        let mut c = clips();
+        assert_eq!(c.want_thumbs(&[0, 1]).len(), 2);
+        assert!(c.want_thumbs(&[0, 1]).is_empty());
+        c.scroll_by(5_000.0, 600.0, 1_000.0);
+        assert!(
+            (c.scroll - 540.0).abs() < 1e-9,
+            "a wheel moves at most 90% of a view"
+        );
+        c.scroll_by(5_000.0, 600.0, 1_000.0);
+        assert!((c.scroll - 1_000.0).abs() < 1e-9);
+        c.scroll_by(-5_000.0, 600.0, 1_000.0);
+        c.scroll_by(-5_000.0, 600.0, 1_000.0);
+        assert!(c.scroll.abs() < 1e-9);
+    }
+}

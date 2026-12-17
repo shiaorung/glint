@@ -1,0 +1,42 @@
+# Config v2, as written by Glint. Non-default values on purpose, so a migration that
+# drops or resets a key shows up in the fixture test. Lists stay empty: the shape
+# check compares key paths, and the default lists are empty.
+version = 2
+
+[clips]
+folder = 'D:\Clips'
+
+[sound]
+master_volume = 0.35
+
+[motion]
+reduced = "always"
+
+[capture]
+mode = "monitor"
+cursor = false
+
+[encode]
+codec = "av1"
+rate_control = "vbr"
+bitrate_kbps = 25000
+qp = 20
+fps = 120
+keyframe_seconds = 2.0
+
+[buffer]
+seconds = 300
+max_mb = 2048
+
+[save]
+seconds = 20
+secondary_seconds = 90
+
+[hotkeys]
+save = "Ctrl+Alt+S"
+save_secondary = ""
+retarget = "Ctrl+Alt+R"
+
+[games]
+allow = []
+ignore = []

@@ -1,0 +1,970 @@
+{
+  "bpm": 120.0,
+  "cues": [
+    {
+      "cue": "saved",
+      "impact_ms": 3.0,
+      "keyframe_ms": 3.0,
+      "offset_ms": 0.0,
+      "start_ms": 0.0
+    }
+  ],
+  "frames": [
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 1.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": {
+            "angle_deg": 24.0,
+            "intensity": 0.072,
+            "position": 0.5,
+            "tint": 0.35,
+            "width": 1.0
+          },
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.832,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 41.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": {
+            "angle_deg": 24.0,
+            "intensity": 0.237,
+            "position": 0.5,
+            "tint": 0.35,
+            "width": 1.0
+          },
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.466,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 83.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": {
+            "angle_deg": 24.0,
+            "intensity": 0.33,
+            "position": 0.5,
+            "tint": 0.35,
+            "width": 1.0
+          },
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.278,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 125.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": {
+            "angle_deg": 24.0,
+            "intensity": 0.258,
+            "position": 0.5,
+            "tint": 0.35,
+            "width": 1.0
+          },
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.167,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 166.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": {
+            "angle_deg": 24.0,
+            "intensity": 0.093,
+            "position": 0.5,
+            "tint": 0.35,
+            "width": 1.0
+          },
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.095,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 208.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": {
+            "angle_deg": 24.0,
+            "intensity": 0.0,
+            "position": 0.5,
+            "tint": 0.35,
+            "width": 1.0
+          },
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.049,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 250.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.02,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 291.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.005,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 333.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 375.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 416.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 458.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 500.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 541.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 583.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 625.0
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 666.667
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 708.333
+    },
+    {
+      "items": [
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "panel",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 26.0,
+          "rect": {
+            "h": 200.0,
+            "w": 280.0,
+            "x": 60.0,
+            "y": 30.0
+          },
+          "scale": 1.0,
+          "surface": "card"
+        },
+        {
+          "brightness": 1.0,
+          "glint": null,
+          "id": "export",
+          "kind": "glass",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 40.0,
+            "w": 40.0,
+            "x": 268.0,
+            "y": 168.0
+          },
+          "scale": 1.0,
+          "surface": "chrome"
+        },
+        {
+          "cx": 288.0,
+          "cy": 188.0,
+          "id": "progress",
+          "kind": "arc",
+          "opacity": 0.0,
+          "radius": 24.0,
+          "start_turn": 0.0,
+          "sweep_turn": 1.0,
+          "width": 3.0
+        }
+      ],
+      "t_ms": 750.0
+    }
+  ],
+  "length_ms": 750.0,
+  "motion": "export-settle-reduced",
+  "reduced": true,
+  "stage": [
+    400.0,
+    260.0
+  ],
+  "tier": "rare"
+}

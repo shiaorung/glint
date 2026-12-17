@@ -1,0 +1,56 @@
+version = 2
+
+[ladder]
+overhead = 0.04
+min_bits_per_pixel = 0.04
+rungs = [[1440, 60], [1080, 60], [720, 60], [720, 30], [540, 30], [360, 30]]
+attempts = 6
+min_video_kbps = 150
+
+[[preset]]
+name = "Discord"
+size_mb = 10.0
+max_seconds = 0.0
+shape = "source"
+max_size = 1080
+max_fps = 60
+codec = "h264"
+bitrate_kbps = 0
+audio_kbps = 128
+mark = "discord"
+
+[[preset]]
+name = "Shorts"
+size_mb = 0.0
+max_seconds = 0.0
+shape = "9:16"
+max_size = 1080
+max_fps = 60
+codec = "h264"
+bitrate_kbps = 12000
+audio_kbps = 160
+mark = "shorts"
+
+[[preset]]
+name = "X"
+size_mb = 512.0
+max_seconds = 140.0
+shape = "source"
+max_size = 1080
+max_fps = 60
+codec = "h264"
+bitrate_kbps = 0
+audio_kbps = 128
+mark = "x"
+
+[[preset]]
+name = "MP4"
+size_mb = 0.0
+max_seconds = 0.0
+shape = "source"
+max_size = 0
+max_fps = 0
+codec = "h264"
+bitrate_kbps = 16000
+audio_kbps = 160
+mark = "file"

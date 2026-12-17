@@ -1,0 +1,1721 @@
+{
+  "bpm": 120.0,
+  "cues": [],
+  "frames": [
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.607,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.607,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 41.667
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.976,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.976,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 83.333
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 125.0
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 166.667
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 208.333
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 250.0
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 291.667
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.53,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.53,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 333.333
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.53,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.53,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 375.0
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.92,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.92,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 416.667
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 458.333
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 500.0
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 541.667
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 583.333
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 625.0
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 666.667
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.948,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.948,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 708.333
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.276,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.276,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 750.0
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "snap guide",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.001,
+          "radius": 0.0,
+          "rect": {
+            "h": 144.0,
+            "w": 1.0,
+            "x": 148.8,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "readout",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 0.001,
+          "radius": 8.0,
+          "rect": {
+            "h": 16.0,
+            "w": 64.0,
+            "x": 158.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 791.667
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 833.333
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 875.0
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 916.667
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 958.333
+    },
+    {
+      "items": [
+        {
+          "id": "lanes",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 144.0,
+            "w": 312.0,
+            "x": 24.0,
+            "y": 88.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 0.0,
+          "rect": {
+            "h": 160.0,
+            "w": 2.0,
+            "x": 147.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "playhead head",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 4.0,
+          "rect": {
+            "h": 16.0,
+            "w": 12.0,
+            "x": 142.8,
+            "y": 72.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 1000.0
+    }
+  ],
+  "length_ms": 1000.0,
+  "motion": "presence-readout",
+  "reduced": false,
+  "stage": [
+    360.0,
+    280.0
+  ],
+  "tier": "constant"
+}

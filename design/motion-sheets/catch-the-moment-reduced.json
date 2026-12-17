@@ -1,0 +1,3473 @@
+{
+  "bpm": 120.0,
+  "cues": [
+    {
+      "cue": "press",
+      "impact_ms": 0.8,
+      "keyframe_ms": 0.0,
+      "offset_ms": 0.8,
+      "start_ms": 0.0
+    },
+    {
+      "cue": "saved",
+      "impact_ms": 625.0,
+      "keyframe_ms": 625.0,
+      "offset_ms": 0.0,
+      "start_ms": 622.0
+    }
+  ],
+  "frames": [
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.862
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.103
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.69
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 0.862
+        }
+      ],
+      "t_ms": 59.524
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.999
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.799
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 0.999
+        }
+      ],
+      "t_ms": 119.048
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 178.571
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 238.095
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 297.619
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 357.143
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 416.667
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 476.19
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 535.714
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.12
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.8
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 1.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 595.238
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.585,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.585
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.05
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.332
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": {
+                "angle_deg": 24.0,
+                "intensity": 0.044,
+                "position": 0.5,
+                "tint": 0.35,
+                "width": 1.0
+              },
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.415
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 654.762
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.967,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.967
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.004
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.026
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": {
+                "angle_deg": 24.0,
+                "intensity": 0.268,
+                "position": 0.5,
+                "tint": 0.35,
+                "width": 1.0
+              },
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.033
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 714.286
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": {
+                "angle_deg": 24.0,
+                "intensity": 0.301,
+                "position": 0.5,
+                "tint": 0.35,
+                "width": 1.0
+              },
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 773.81
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": {
+                "angle_deg": 24.0,
+                "intensity": 0.083,
+                "position": 0.5,
+                "tint": 0.35,
+                "width": 1.0
+              },
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 833.333
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 892.857
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 952.381
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1011.905
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1071.429
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1130.952
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1190.476
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1250.0
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 1.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2125.0
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.925
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.925,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.925
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.925
+        }
+      ],
+      "t_ms": 2151.786
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.749
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.749,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.749
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.749
+        }
+      ],
+      "t_ms": 2178.571
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.509
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.509,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.509
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.509
+        }
+      ],
+      "t_ms": 2205.357
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.22
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.22,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.22
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.22
+        }
+      ],
+      "t_ms": 2232.143
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 2258.929
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 2285.714
+    },
+    {
+      "items": [
+        {
+          "id": "card",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 1.0,
+              "brightness": 1.0,
+              "edge": 0.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "blur": 0.0,
+          "id": "thumb",
+          "kind": "thumb",
+          "opacity": 0.0,
+          "radius": 14.0,
+          "rect": {
+            "h": 126.0,
+            "w": 224.0,
+            "x": 0.0,
+            "y": 0.0
+          },
+          "scale": 1.0
+        },
+        {
+          "id": "scrim",
+          "kind": "light",
+          "light": {
+            "Scrim": {
+              "radius": 14.0,
+              "reach": 46.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring track",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Plain",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "ring lit",
+          "kind": "light",
+          "light": {
+            "Mark": {
+              "cx": 112.0,
+              "cy": 63.0,
+              "radius": 16.0,
+              "start_turn": 0.0,
+              "sweep_turn": 1.0,
+              "tone": "Accent",
+              "width": 2.5
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "card light",
+          "kind": "light",
+          "light": {
+            "Plate": {
+              "body": 0.0,
+              "brightness": 1.0,
+              "edge": 1.0,
+              "glint": null,
+              "radius": 14.0,
+              "rect": {
+                "h": 126.0,
+                "w": 224.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "scale": 1.0,
+              "tone": "Accent",
+              "toned": 0.0
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 2312.5
+    }
+  ],
+  "length_ms": 2312.5,
+  "motion": "catch-the-moment-reduced",
+  "reduced": true,
+  "stage": [
+    240.0,
+    140.0
+  ],
+  "tier": "rare"
+}

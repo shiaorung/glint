@@ -1,0 +1,973 @@
+{
+  "bpm": 120.0,
+  "cues": [
+    {
+      "cue": "press",
+      "impact_ms": 0.8,
+      "keyframe_ms": 0.0,
+      "offset_ms": 0.8,
+      "start_ms": 0.0
+    },
+    {
+      "cue": "failed",
+      "impact_ms": 625.0,
+      "keyframe_ms": 625.0,
+      "offset_ms": 0.0,
+      "start_ms": 623.0
+    }
+  ],
+  "frames": [
+    {
+      "items": [],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "id": "streak",
+          "kind": "light",
+          "light": {
+            "Streak": {
+              "path": [
+                [
+                  238.0,
+                  129.0
+                ],
+                [
+                  216.667,
+                  135.541
+                ],
+                [
+                  195.333,
+                  124.271
+                ],
+                [
+                  174.0,
+                  113.0
+                ]
+              ],
+              "span": [
+                0.0,
+                0.254
+              ],
+              "under": 0.35,
+              "width": 1.6
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "streak",
+          "kind": "light",
+          "light": {
+            "Streak": {
+              "path": [
+                [
+                  190.0,
+                  177.0
+                ],
+                [
+                  196.541,
+                  155.667
+                ],
+                [
+                  185.271,
+                  134.333
+                ],
+                [
+                  174.0,
+                  113.0
+                ]
+              ],
+              "span": [
+                0.022,
+                0.032
+              ],
+              "under": 0.35,
+              "width": 1.6
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 48.913
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                0.15,
+                0.239
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "streak",
+          "kind": "light",
+          "light": {
+            "Streak": {
+              "path": [
+                [
+                  238.0,
+                  129.0
+                ],
+                [
+                  216.667,
+                  135.541
+                ],
+                [
+                  195.333,
+                  124.271
+                ],
+                [
+                  174.0,
+                  113.0
+                ]
+              ],
+              "span": [
+                0.644,
+                1.0
+              ],
+              "under": 0.35,
+              "width": 1.6
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "streak",
+          "kind": "light",
+          "light": {
+            "Streak": {
+              "path": [
+                [
+                  190.0,
+                  177.0
+                ],
+                [
+                  196.541,
+                  155.667
+                ],
+                [
+                  185.271,
+                  134.333
+                ],
+                [
+                  174.0,
+                  113.0
+                ]
+              ],
+              "span": [
+                0.0,
+                0.48
+              ],
+              "under": 0.35,
+              "width": 1.6
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 97.826
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                3.66,
+                5.856
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        },
+        {
+          "id": "streak",
+          "kind": "light",
+          "light": {
+            "Streak": {
+              "path": [
+                [
+                  190.0,
+                  177.0
+                ],
+                [
+                  196.541,
+                  155.667
+                ],
+                [
+                  185.271,
+                  134.333
+                ],
+                [
+                  174.0,
+                  113.0
+                ]
+              ],
+              "span": [
+                0.952,
+                1.0
+              ],
+              "under": 0.35,
+              "width": 1.6
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 146.739
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.057,
+                6.491
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 195.652
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.062,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 244.565
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 293.478
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 342.391
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 391.304
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 440.217
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 489.13
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 538.043
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 586.957
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.889
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.111
+        }
+      ],
+      "t_ms": 635.87
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.136
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.864
+        }
+      ],
+      "t_ms": 684.783
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.006
+        },
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.994
+        }
+      ],
+      "t_ms": 733.696
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 782.609
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 831.522
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 880.435
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 929.348
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 978.261
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1027.174
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1076.087
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 1125.0
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                4.063,
+                6.5
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2125.0
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                3.649,
+                5.839
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 1.0
+        }
+      ],
+      "t_ms": 2175.0
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                2.711,
+                4.338
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.751
+        },
+        {
+          "id": "glint",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                3.047,
+                4.875
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.019
+        }
+      ],
+      "t_ms": 2225.0
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                1.451,
+                2.321
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.065
+        },
+        {
+          "id": "glint",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                3.047,
+                4.875
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.442
+        }
+      ],
+      "t_ms": 2275.0
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                0.325,
+                0.52
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "glint",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                3.047,
+                4.875
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 2325.0
+    },
+    {
+      "items": [
+        {
+          "id": "star",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                0.325,
+                0.52
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Warm",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.0
+        },
+        {
+          "id": "glint",
+          "kind": "light",
+          "light": {
+            "Star": {
+              "arms": [
+                3.047,
+                4.875
+              ],
+              "bloom": 0.16,
+              "cx": 174.0,
+              "cy": 113.0,
+              "tone": "Accent",
+              "under": 0.35
+            }
+          },
+          "opacity": 0.0
+        }
+      ],
+      "t_ms": 2375.0
+    }
+  ],
+  "length_ms": 2375.0,
+  "motion": "convergence-failed",
+  "reduced": false,
+  "stage": [
+    300.0,
+    190.0
+  ],
+  "tier": "rare"
+}

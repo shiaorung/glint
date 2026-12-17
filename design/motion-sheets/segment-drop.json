@@ -1,0 +1,484 @@
+{
+  "bpm": 120.0,
+  "cues": [],
+  "frames": [
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 18.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 0.0
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 24.567,
+            "w": 146.313,
+            "x": 109.262,
+            "y": 19.717
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 27.778
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 25.483,
+            "w": 128.084,
+            "x": 212.007,
+            "y": 19.259
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 55.556
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 27.701,
+            "w": 83.946,
+            "x": 258.054,
+            "y": 18.149
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 83.333
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.0,
+            "x": 264.0,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 111.111
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 27.996,
+            "w": 78.081,
+            "x": 263.919,
+            "y": 18.002
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 138.889
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 27.997,
+            "w": 78.059,
+            "x": 263.941,
+            "y": 18.001
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 166.667
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 28.0,
+            "w": 78.006,
+            "x": 263.994,
+            "y": 18.0
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 194.444
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 27.996,
+            "w": 78.081,
+            "x": 263.919,
+            "y": 18.002
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 222.222
+    },
+    {
+      "items": [
+        {
+          "id": "segments",
+          "ink": "well",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 0.0
+        },
+        {
+          "id": "segments edge",
+          "ink": "line",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 10.0,
+          "rect": {
+            "h": 32.0,
+            "w": 328.0,
+            "x": 16.0,
+            "y": 16.0
+          },
+          "stroke": 1.0
+        },
+        {
+          "id": "segment on",
+          "ink": "accent",
+          "kind": "fill",
+          "opacity": 1.0,
+          "radius": 6.0,
+          "rect": {
+            "h": 27.996,
+            "w": 78.089,
+            "x": 263.911,
+            "y": 18.002
+          },
+          "stroke": 0.0
+        }
+      ],
+      "t_ms": 250.0
+    }
+  ],
+  "length_ms": 250.0,
+  "motion": "segment-drop",
+  "reduced": false,
+  "stage": [
+    360.0,
+    64.0
+  ],
+  "tier": "constant"
+}

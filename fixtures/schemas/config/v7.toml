@@ -1,0 +1,82 @@
+version = 7
+
+[clips]
+folder = ""
+
+[sound]
+master_volume = 0.5
+
+[motion]
+reduced = "system"
+
+[capture]
+mode = "window"
+cursor = true
+
+[encode]
+codec = "hevc"
+rate_control = "cbr"
+bitrate_kbps = 0
+qp = 23
+fps = 60
+keyframe_seconds = 1.0
+
+[buffer]
+seconds = 120
+max_mb = 1024
+
+[save]
+seconds = 30
+secondary_seconds = 120
+
+[hotkeys]
+save = "Alt+F10"
+save_secondary = "Alt+Shift+F10"
+retarget = "Alt+F11"
+marker = "Alt+F9"
+
+[games]
+allow = []
+ignore = []
+
+[audio]
+bitrate_kbps = 160
+
+[audio.game]
+enabled = true
+gain = 1.0
+muted = false
+
+[audio.mic]
+enabled = true
+gain = 1.0
+muted = false
+device = ""
+
+[[audio.apps]]
+exe = "Discord.exe"
+gain = 1.0
+muted = false
+
+[webcam]
+enabled = false
+device = ""
+width = 1280
+height = 720
+fps = 30
+
+[overlay]
+enabled = true
+corner = "bottom_right"
+size = 1.0
+seconds = 2.5
+opacity = 1.0
+hidden = ["dropped"]
+hud = false
+interact = "Ctrl+Shift"
+
+[storage]
+clean_after_days = 0
+
+[system]
+update_check = true
