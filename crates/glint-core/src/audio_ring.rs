@@ -244,18 +244,28 @@ impl AudioRing {
                 fill(&mut packets, &mut peaks, &mut cursor);
             }
             // Where two sessions meet off the grid, the packet before absorbs the
-            // remainder (under one packet), so every later time stays exact.
-            if at != cursor
-                && let Some(last) = packets.last_mut()
-            {
-                let frames = i64::from(last.frames) + at - cursor;
-                last.frames = u32::try_from(frames.max(1)).unwrap_or(d);
+            // remainder (under one packet), so every later time stays exact; with
+            // none before it, as much silence leads.
+            if at != cursor {
+                if let Some(last) = packets.last_mut() {
+                    let frames = i64::from(last.frames) + at - cursor;
+                    last.frames = u32::try_from(frames.max(1)).unwrap_or(d);
+                } else {
+                    packets.push(CutPacket {
+                        data: Arc::clone(&silence),
+                        frames: u32::try_from(at - cursor).unwrap_or(d),
+                        filler: true,
+                    });
+                }
             }
             packets.push(CutPacket {
                 data: Arc::clone(&held.packet.data),
                 frames: d,
                 filler: false,
             });
+            // Its peaks go where it plays: the packet before may have grown or
+            // shrunk to meet it, and its peaks with it.
+            peaks.resize(usize::try_from(at).unwrap_or(0) / PEAK_FRAMES, 0);
             peaks.extend_from_slice(&held.peaks);
             cursor = at + d64;
         }
@@ -359,6 +369,24 @@ mod tests {
         assert!((at - 1.0).abs() < 1.0 / 48_000.0, "{at}");
         assert_eq!(cut.peaks[0], 0);
         assert_eq!(*cut.peaks.last().unwrap(), 1000);
+    }
+
+    /// A clip that starts just as a track began again after a break: the track's first
+    /// packet is off the grid of the ones before the break, and nothing comes before
+    /// it to make up the difference. All of the clip's sound was that much early.
+    #[test]
+    fn a_clip_that_starts_with_a_track_s_first_packet_keeps_its_sound_in_time() {
+        let ring = ring_with(&[(100.0, 10), (103.0, 100)]);
+        let from = 103.01;
+        let cut = ring.cut(secs(from), secs(104.0)).unwrap();
+        let before: u64 = cut
+            .packets
+            .iter()
+            .take_while(|p| p.filler)
+            .map(|p| u64::from(p.frames))
+            .sum();
+        let at = (before as f64 - f64::from(cut.skip)) / 48_000.0;
+        assert!((from + at - 103.0).abs() < 1.5 / 48_000.0, "{at}");
     }
 
     #[test]

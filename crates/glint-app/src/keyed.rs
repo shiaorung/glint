@@ -5,6 +5,9 @@
 //!   a snappy spring and the one it left settles back ([`lift`]). With reduced
 //!   motion nothing lifts (the light under the card still says where
 //!   the hand is).
+//! - One card is lit: its light comes and goes on a spring of its own, slower than
+//!   the lift, and turns down on the card it leaves as it turns up on the next
+//!   ([`glow`]).
 //! - Switches glide: a thumb travels to its new side on a heavy spring
 //!   however its setting turned (a press, a key, the service), and its track's
 //!   accent with it; while pressed it stretches toward where it will go ([`flip`]).
@@ -149,6 +152,15 @@ pub fn lift(
     cards.hold(&levels, now, params, false);
 }
 
+/// The card of clip `on` is the one lit, or none, at `now`: its light comes, 0 to 1,
+/// and every other's goes, each from wherever it is. Light does not travel, so
+/// reduced motion keeps it.
+pub fn glow(cards: &mut Springs<String>, on: Option<&str>, now: Timestamp, tokens: &Tokens) {
+    let levels: Vec<(String, f64)> = on.map(|id| (id.to_owned(), 1.0)).into_iter().collect();
+    let params = tokens.spring(tokens.motion.library.glow_spring);
+    cards.hold(&levels, now, params, false);
+}
+
 /// The card of clip `on` is the one chosen, or none, at `now`: its lens
 /// and edge come (0 to 1) on `motion.presence.mark_spring`, at once when the keys
 /// chose it, and every other card lets go of them the same way and
@@ -176,6 +188,29 @@ pub fn choose(
     cards
         .all
         .retain(|(_, s)| s.target() != 0.0 || !s.is_settled(now));
+}
+
+/// The line `on` of the open menu is the one lit at `now`, the last the hand or the
+/// keys came to: the hand's light comes and goes on `motion.touch.spring`, as every
+/// wash does; the keys' is there at once. With no menu, none is kept, so the next
+/// one opens with its line lit.
+pub fn line(
+    lines: &mut Springs<Target>,
+    on: Option<Target>,
+    now: Timestamp,
+    tokens: &Tokens,
+    keys: bool,
+) {
+    let Some(on) = on else {
+        lines.all.clear();
+        return;
+    };
+    let params = tokens.spring(tokens.motion.touch.spring);
+    if lines.all.is_empty() {
+        lines.watch(&on, 1.0, now, params, true);
+    } else {
+        lines.hold(&[(on, 1.0)], now, params, keys);
+    }
 }
 
 /// The snap guides `shown` at `now`: each comes (0 to 1) on
@@ -236,6 +271,8 @@ pub enum Row {
     Caps,
     /// Copy, Reveal and Share, under a finished render.
     Made,
+    /// The export page's settings of how the picture is encoded, as many as matter.
+    Outs,
 }
 
 impl Key for Row {
@@ -258,8 +295,22 @@ impl Grows {
     /// that came or went grows or shrinks from where it is. `at_once` (reduced
     /// motion, or the panel closed) puts it there without travel, even mid-way.
     pub fn watch(&mut self, row: Row, shown: bool, now: Timestamp, tokens: &Tokens, at_once: bool) {
+        self.go(row, f64::from(u8::from(shown)), now, tokens, at_once);
+    }
+
+    /// The export page shows `count` of the settings [`Row::Outs`] stands for.
+    pub fn watch_outs(&mut self, count: usize, now: Timestamp, tokens: &Tokens, at_once: bool) {
+        self.go(Row::Outs, count as f64, now, tokens, at_once);
+    }
+
+    /// How many of those settings show at `now`, in part while one comes or goes;
+    /// `count` before they are first seen.
+    pub fn outs(&self, count: usize, now: Timestamp) -> f64 {
+        self.at(Row::Outs, now).unwrap_or(count as f64)
+    }
+
+    fn go(&mut self, row: Row, want: f64, now: Timestamp, tokens: &Tokens, at_once: bool) {
         let params = tokens.spring(tokens.motion.export.panel_spring);
-        let want = f64::from(u8::from(shown));
         self.rows.watch(&row, want, now, params, at_once);
         if at_once {
             for (_, s) in self.rows.all.iter_mut().filter(|(r, _)| *r == row) {

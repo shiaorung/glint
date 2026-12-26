@@ -49,6 +49,7 @@ pub(crate) fn run(
         overlay: &[],
         sky,
         scale: viewport.scale,
+        now: glint_core::clock::Timestamp::ZERO,
     };
     let Some(rgba) = renderer.render_to_rgba(&gpu, (w, h), tokens, Theme::Dark, &input, None)
     else {

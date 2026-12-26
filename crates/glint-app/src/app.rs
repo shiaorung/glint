@@ -7,7 +7,7 @@ use std::time::Duration;
 use glint_core::clock::Timestamp;
 use glint_core::config::{Config, Corner, Overlay as OverlaySettings, limits};
 use glint_core::hotkey::{Hotkey, Key as HotKey, Modifiers};
-use glint_core::ipc::{Image, Preview, Request, Response, Status};
+use glint_core::ipc::{HotkeyAction, Image, Preview, Request, Response, Status};
 use glint_core::library::{Index, path_of};
 use glint_core::profiles::{Profile, Profiles};
 use glint_core::scene::Shape;
@@ -16,13 +16,14 @@ use glint_player::Playback;
 use glint_ui::motion::{Glint, GlintKind};
 use glint_ui::scene::Picture;
 
-use crate::clips::{Clips, Do, Field, SCROLL_MAX_SHARE};
+use crate::clips::{Clips, Do, Field, SCROLL_MAX_SHARE, Way};
 use crate::coast::Scroller;
 use crate::editor::{Editor, Loaded};
 use crate::settings::Section;
 use crate::studio::{Edit, Look, Studio};
 use crate::system::{Pick, SystemState};
 use crate::view::{Layout, Target};
+use crate::writer::Change;
 
 mod context_menu;
 mod editing;
@@ -99,6 +100,28 @@ pub enum Key {
     Menu,
 }
 
+/// Whether `key`, held down, acts again and again: what moves, erases or steps back
+/// does; what turns something on or off, plays, opens or takes away acts once.
+pub fn repeats(key: Key, mods: Mods) -> bool {
+    match key {
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Tab | Key::Backspace => true,
+        Key::Other(k) => matches!(k, HotKey::PageUp | HotKey::PageDown),
+        Key::Letter(c) => mods.ctrl && matches!(c, 'Z' | 'Y'),
+        _ => false,
+    }
+}
+
+/// The letter of a key: the one its layout prints on it (`printed`), else, where
+/// that is of another script, the one at its place on a US keyboard. A key that prints
+/// a sign has none: a French comma, where M is on a US one, is a comma.
+pub fn letter(printed: Option<&str>, place: Option<char>) -> Option<char> {
+    let mut chars = printed.unwrap_or_default().chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii() => c.is_ascii_alphabetic().then(|| c.to_ascii_uppercase()),
+        _ => place,
+    }
+}
+
 /// Modifier keys.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Mods {
@@ -170,11 +193,16 @@ pub enum Msg {
     Image(String, Option<Picture>),
     /// The service answered a request the app made.
     Answer(Response),
+    /// Changed settings could not be written, and what the settings are without them.
+    Unwritten(Vec<Change>, Box<Config>),
     /// A touchpad scrolled: `dy` logical px, positive down; the page follows it.
     Scroll(f64),
     /// The wheel turned by notches: `dy` logical px, positive down; the page glides
     /// there.
     Wheel(f64),
+    /// Scrolled sideways, by a wheel or a touchpad: logical px, positive to the
+    /// right.
+    Sideways(f64),
     /// Text was typed (what the keys made, in the keyboard's layout).
     Text(String),
     /// The library index, from the service.
@@ -197,16 +225,30 @@ pub enum Msg {
     Film(std::path::PathBuf, u64, Picture),
     /// A moment of a clip for Clips' hover scrub, at a time in it (µs).
     Moment(glint_core::library::ClipId, u64, Picture),
-    /// The service answered an export request.
-    ExportAnswer(Response),
+    /// The service answered a request to export this clip.
+    ExportAnswer(glint_core::library::ClipId, Response),
     /// `presets.toml` as read (the seed when it is missing or unusable).
     Presets(Box<glint_core::presets::Presets>),
     /// Whether a webhook address is stored.
     Webhook(bool),
-    /// A finished render went on the clipboard, or not.
-    Copied(bool),
-    /// The webhook took a render, or not.
-    Sent(bool),
+    /// This file went on the clipboard, or not.
+    Copied(std::path::PathBuf, bool),
+    /// A clip's edits were kept beside it, or could not be.
+    EditsSaved {
+        /// The clip.
+        id: glint_core::library::ClipId,
+        /// Kept.
+        saved: bool,
+    },
+    /// A render's trip to the webhook ended ([`Cmd::Send`]).
+    Sent {
+        /// The clip it is of.
+        clip: glint_core::library::ClipId,
+        /// Its file.
+        path: std::path::PathBuf,
+        /// The webhook took it.
+        sent: bool,
+    },
     /// The program picker closed with a file, or without.
     ExePicked(Pick, Option<String>),
     /// Whether Glint starts with Windows, as the registry says (`None`: not known).
@@ -217,6 +259,13 @@ pub enum Msg {
     Pasted(bool),
     /// The window gained or lost the keyboard focus.
     Focused(bool),
+    /// The GPU the window drew on went, and the open clip's player with it: nothing
+    /// shows or sounds until there is one again.
+    GpuGone,
+    /// There is a GPU to draw on again.
+    GpuBack,
+    /// The window is asked to close, by the taskbar, its keys or the service.
+    Closing,
     /// The window's shape, as Windows has it now: maximized, full screen.
     Shape {
         /// Maximized.
@@ -288,6 +337,25 @@ pub enum Setup {
     Panel,
     /// The export page.
     Page,
+}
+
+/// What makes two presses a double click: how soon, and how near.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DoubleClick {
+    /// The longest between the two presses.
+    pub time: Duration,
+    /// The furthest the second is from the first, across and down, logical px.
+    pub reach: (f64, f64),
+}
+
+impl Default for DoubleClick {
+    /// Windows' own defaults: half a second, within 4 px square.
+    fn default() -> Self {
+        Self {
+            time: Duration::from_millis(500),
+            reach: (2.0, 2.0),
+        }
+    }
 }
 
 /// What is full screen.
@@ -398,8 +466,13 @@ pub enum Cmd {
     CopyFile(std::path::PathBuf),
     /// Show a file in Explorer.
     Reveal(std::path::PathBuf),
-    /// Send a file to the stored webhook ([`Msg::Sent`]).
-    Send(std::path::PathBuf),
+    /// Send a clip's render to the stored webhook ([`Msg::Sent`]).
+    Send {
+        /// The clip it is of.
+        clip: glint_core::library::ClipId,
+        /// Its file.
+        path: std::path::PathBuf,
+    },
     /// Write a section of the config.
     SetSection(Box<Section>),
     /// Open the program picker ([`Msg::ExePicked`]).
@@ -408,6 +481,8 @@ pub enum Cmd {
     SetStartup(bool),
     /// Open the releases page.
     OpenRelease,
+    /// Take the clipboard's text into what is being typed ([`Msg::Text`]).
+    PasteText,
     /// Take a webhook address from the clipboard and store it ([`Msg::Pasted`]).
     PasteWebhook,
     /// Forget the stored webhook address ([`Msg::Webhook`]).
@@ -443,6 +518,18 @@ pub enum FirstRun {
     Hotkey,
     /// Keep or pick the clips folder.
     Folder,
+    /// Start with Windows, or not.
+    Startup,
+}
+
+/// Studio's chooser: the games it offers to edit, in order, and the rows a line
+/// is drawn above, parting the groups.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chooser {
+    /// The games, the default profile (an empty exe) last.
+    pub games: Vec<glint_core::profiles::Seen>,
+    /// The rows a line parts from the one before.
+    pub lines: Vec<usize>,
 }
 
 /// What Studio's open popover holds: what is chosen once and
@@ -457,6 +544,11 @@ pub enum Popover {
     Windows,
     /// The video capture devices that can be added.
     Devices,
+    /// The displays that can be added, from Add's Display while there is more
+    /// than one to choose from.
+    Displays,
+    /// What the selected source can capture, from its lens.
+    Captures,
     /// The apps with sound open that can be recorded, from Add's
     /// Sound.
     Sounds,
@@ -479,6 +571,17 @@ pub enum Popover {
     Scene,
     /// The selected source's transform as numbers, from the lens.
     Transform,
+}
+
+/// What the window shows now that the service is asked for again and again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wishes {
+    /// Studio's live preview, and how.
+    pub previews: Option<crate::studio::PreviewPlan>,
+    /// The mixer's levels.
+    pub levels: bool,
+    /// The sources there are to add: Studio's pickers and System's names read them.
+    pub sources: bool,
 }
 
 /// A tab switch in progress.
@@ -505,7 +608,7 @@ pub struct App {
     pub tab: Tab,
     /// The tab switch under way.
     pub wipe: Option<Wipe>,
-    /// Reachable now.
+    /// The service is there and answers: what it last said still holds.
     pub connected: bool,
     /// The service's last state (first paint comes from the cache).
     pub status: Option<Status>,
@@ -575,8 +678,8 @@ pub struct App {
     pub maximized: bool,
     /// What is full screen, if anything.
     pub full: Option<Full>,
-    /// How frosted Studio's canvas is, 0 to 1: over while Glint is away, cleared as
-    /// it comes back. `None`: clear, and never moved.
+    /// How frosted Studio's canvas is, 0 to 1: over while its picture is not live
+    /// (Glint or its service away), cleared as it is again. `None`: clear, and never moved.
     pub frost: Option<glint_ui::motion::Tween>,
     /// A value being typed into a field.
     pub typing: Option<crate::field::Typing>,
@@ -588,10 +691,28 @@ pub struct App {
     pub playback: Playback,
     /// The open clip's newest frame, when the player shell has one.
     pub player_frame: Option<Picture>,
+    /// When the open clip's first picture came; it comes over the thumbnail from
+    /// then on.
+    pub pictured: Option<Timestamp>,
+    /// The open clip stands at its start, its first picture on its way
+    /// ([`crate::opening`]).
+    pub opening: bool,
+    /// The clip over the library closed: what the hand is over now is not yet found.
+    uncovered: bool,
+    /// The controls over a clip full screen.
+    pub controls: crate::theatre::Controls,
     /// The crossing piece's frame, in a dissolve.
     pub other_frame: Option<Picture>,
     /// The open clip's editor.
     pub editor: Option<Editor>,
+    /// An export still running whose clip was closed: heard to its end, and found
+    /// again when the clip is opened.
+    pub away: Option<(glint_core::library::ClipId, crate::editor::Export)>,
+    /// The renders on their way to the webhook, and those the open clip's button shows
+    /// how they went.
+    pub trips: Vec<crate::editor::Trip>,
+    /// Edits on their way to the files beside their clips.
+    saving: std::collections::BTreeMap<glint_core::library::ClipId, editing::Saving>,
     /// Where a clip can be shared, as `presets.toml` last said.
     pub presets: glint_core::presets::Presets,
     /// Where the editor's render button sends a clip: `None` for an export as
@@ -602,6 +723,8 @@ pub struct App {
     pub output: glint_core::presets::Output,
     /// A webhook address is stored, so a render can be sent.
     pub webhook: bool,
+    /// A copy was pressed for, and the clipboard does not have it yet.
+    copying: bool,
     /// The pointer, logical px.
     pub pointer: (f64, f64),
     /// The pointer as a light on the glass: it comes and goes with it.
@@ -613,6 +736,9 @@ pub struct App {
     pub hover: Target,
     /// What the pointer is over, whether it can act or not: its tip names it.
     under: Target,
+    /// The page and how far it was scrolled when the hover was last looked for
+    /// under a scroll.
+    scroll_seen: Option<(Tab, f64)>,
     /// What the main button went down on.
     pub pressed: Option<Target>,
     /// Keyboard focus, shown with a ring.
@@ -630,11 +756,23 @@ pub struct App {
     /// The game Studio edits, when one was chosen (empty: the default profile);
     /// `None` follows the captured game, else the one last seen.
     pub chosen: Option<String>,
+    /// What Studio stays on though its capture ended (empty: the default profile),
+    /// until one is chosen, a game starts or Studio is opened again: nothing the
+    /// user is editing changes to another game's under their hand.
+    stays: Option<String>,
+    /// The service said its state itself: before, it is what the last run kept.
+    told: bool,
     /// How far Studio's list is scrolled, px.
     pub studio_scroll: f64,
     /// Studio's open popover: the games, the sources to add, the game's
     /// video, or a mixer strip's settings.
     pub popover: Option<Popover>,
+    /// What is typed with the chooser open: it narrows the games to those whose
+    /// name holds it or whose program starts with it. Empty when the chooser is
+    /// closed.
+    pub game_filter: String,
+    /// What the keyboard opened Studio's popover from: it goes back there.
+    opened_from: Option<Target>,
     /// The Clips tab's arrangement popover.
     pub arranger: crate::arrange::Arranger,
     /// The wall clock at one instant of the app's clock, ms since 1970 UTC: the
@@ -673,6 +811,9 @@ pub struct App {
     /// The picture the sky last read in Clips, by its key: another one is read at
     /// once.
     pub glow_from: Option<u64>,
+    /// The color picked last and the saturation it was given: black keeps none to read
+    /// back.
+    pub(crate) shade: Option<(String, f32)>,
     /// The hues Studio's canvas lends the sky's lights.
     pub glow: crate::glow::Glow,
     /// The light the picture in view casts round it: Studio's canvas,
@@ -680,11 +821,16 @@ pub struct App {
     pub backlight: crate::glow::Backlight,
     /// Clips' cards lifting toward the hand.
     pub lift: crate::keyed::Springs<String>,
+    /// The light of Clips' one lit card, coming and going.
+    pub lit: crate::keyed::Springs<String>,
     /// Clips' chosen card's edge coming and going.
     pub marked: crate::keyed::Springs<String>,
     /// Clips' chosen card's lens coming and going, while no other card under the
     /// hand has it.
     pub chosen_lens: crate::keyed::Springs<String>,
+    /// The hand's card's lens, on the lift's spring: it comes with the lift, but on a
+    /// card that came under a still hand, where it waits for the hand to move.
+    pub(crate) hand_lens: crate::keyed::Springs<String>,
     /// Every control answering the hand: pressed in, lifted, its wash.
     pub touch: crate::touch::Touch,
     /// What comes and goes, both ways: menus and popovers growing from
@@ -693,10 +839,16 @@ pub struct App {
     pub presence: crate::presence::Presence,
     /// Each switch's thumb, gliding when its setting turns.
     pub flips: crate::keyed::Springs<Target>,
+    /// An open menu's lit line, its light coming and going.
+    pub lines: crate::keyed::Springs<Target>,
     /// The export panel's rows that come and go.
     pub grows: crate::keyed::Grows,
     /// Each slider's bar, grown to the hand.
     pub grips: crate::keyed::Springs<Target>,
+    /// What makes two presses a double click, as Windows has it.
+    pub double_click: DoubleClick,
+    /// The last press on the window's top strip: when and where.
+    strip_press: Option<(Timestamp, (f64, f64))>,
     /// The keyboard's ring, gliding from control to control.
     pub ring: crate::ring::Ring,
     /// Pages gliding where the wheel sent them.
@@ -852,17 +1004,26 @@ impl App {
             games: crate::identities::Identities::default(),
             playback: Playback::default(),
             player_frame: None,
+            pictured: None,
+            opening: false,
+            uncovered: false,
+            controls: crate::theatre::Controls::default(),
             other_frame: None,
             editor: None,
+            away: None,
+            trips: Vec::new(),
+            saving: std::collections::BTreeMap::new(),
             presets: glint_core::presets::Presets::default(),
             render_to: None,
             output: glint_core::presets::Output::of(None),
             webhook: false,
+            copying: false,
             pointer: (0.0, 0.0),
             hand: glint_ui::hand::Hand::default(),
             held: Mods::default(),
             hover: Target::None,
             under: Target::None,
+            scroll_seen: None,
             pressed: None,
             focus: None,
             glint: Glint::default(),
@@ -871,8 +1032,12 @@ impl App {
             guides: crate::keyed::Springs::default(),
             reduced: false,
             chosen: None,
+            stays: None,
+            told: false,
             studio_scroll: 0.0,
             popover: None,
+            game_filter: String::new(),
+            opened_from: None,
             arranger: crate::arrange::Arranger::default(),
             wall: None,
             seek: crate::reveal::Reveal::default(),
@@ -889,16 +1054,22 @@ impl App {
             palette: crate::palette::Palette::default(),
             pointed: None,
             glow_from: None,
+            shade: None,
             glow: crate::glow::Glow::default(),
             backlight: crate::glow::Backlight::default(),
             lift: crate::keyed::Springs::default(),
+            lit: crate::keyed::Springs::default(),
             marked: crate::keyed::Springs::default(),
             chosen_lens: crate::keyed::Springs::default(),
+            hand_lens: crate::keyed::Springs::default(),
             touch: crate::touch::Touch::default(),
             presence: crate::presence::Presence::default(),
             flips: crate::keyed::Springs::default(),
+            lines: crate::keyed::Springs::default(),
             grows: crate::keyed::Grows::default(),
             grips: crate::keyed::Springs::default(),
+            double_click: DoubleClick::default(),
+            strip_press: None,
             ring: crate::ring::Ring::default(),
             coasts: crate::coast::Coasts::default(),
             sky: 0.0,
@@ -922,7 +1093,7 @@ impl App {
         if let Some(save) = status
             .hotkeys
             .iter()
-            .find(|h| h.action == glint_core::ipc::HotkeyAction::Save)
+            .find(|h| h.action == HotkeyAction::Save)
             && self.first_run.is_none()
             && self.system.binding.is_none()
         {
@@ -943,9 +1114,42 @@ impl App {
         self.status = Some(status);
     }
 
+    /// The keys for `action` that another program holds, as the service last said.
+    pub(crate) fn taken(&self, action: HotkeyAction) -> Option<&str> {
+        let status = self.status.as_ref()?;
+        let keys = status.hotkeys.iter().find(|h| h.action == action)?;
+        (!keys.registered && !keys.combo.is_empty()).then_some(keys.combo.as_str())
+    }
+
+    /// Whether another program holds the save keys the welcome shows: with them no
+    /// clip would be saved, so it does not go on.
+    pub(crate) fn save_keys_taken(&self) -> bool {
+        self.taken(HotkeyAction::Save) == Some(self.hotkey.as_str())
+    }
+
     fn take_profiles(&mut self, profiles: Profiles) {
         // Stored first: which game is edited may depend on the games seen.
         self.profiles = Some(profiles);
+        self.show_profile();
+    }
+
+    /// Studio is on the profile it edits, as the service has it. Not while a slider of
+    /// Studio's is held: what it moved is here alone until it is let go, as with a
+    /// source dragged, and goes to the profile it was moved in.
+    pub(crate) fn show_profile(&mut self) {
+        let held = matches!(
+            self.pressed,
+            Some(
+                Target::Opacity(_)
+                    | Target::Shade(..)
+                    | Target::Hue(_)
+                    | Target::Fader(..)
+                    | Target::Balance(_)
+            )
+        );
+        if held {
+            return;
+        }
         let (exe, name) = (self.editing_exe(), self.editing_name());
         let Some(profiles) = &self.profiles else {
             return;
@@ -955,6 +1159,7 @@ impl App {
             // The game follows the default until its first edit makes it its own.
             profile = Profile::for_game(exe, name, &profile);
         }
+        self.type_on(&mut profile);
         self.studio.replace(profile);
     }
 
@@ -970,15 +1175,28 @@ impl App {
         }
     }
 
+    /// What is being typed, wherever that is, is kept, as a press elsewhere keeps it.
+    fn keep_typed(&mut self, now: Timestamp) -> Vec<Cmd> {
+        let mut out = self.commit_typing(now);
+        out.extend(self.commit_words(now));
+        out.extend(self.commit_name(now));
+        out.extend(self.commit_title(now));
+        let dos = self.clips.commit();
+        out.extend(self.run(dos));
+        out
+    }
+
     fn switch(&mut self, tab: Tab, keyboard: bool, now: Timestamp, tokens: &Tokens) -> Vec<Cmd> {
         if tab == self.tab {
             // The place shown, chosen again: the Island closes, nothing more.
             self.island.set_open(false, now, tokens, self.reduced);
             return Vec::new();
         }
-        // What was typed is kept; a menu or a popover closes; the Island sends its
-        // comet round.
-        let mut out = self.commit_typing(now);
+        // A drag ends here, as if let go: out of sight nothing follows the hand. What
+        // was typed is kept; a menu or a popover closes; the Island sends its comet
+        // round.
+        let mut out = self.end_held(now);
+        out.extend(self.keep_typed(now));
         self.menu = None;
         self.popover = None;
         self.context = None;
@@ -1009,6 +1227,10 @@ impl App {
         });
         self.tab = tab;
         out.push(Cmd::Cue(cue::SELECT));
+        // Opened again, Studio is on what is captured now, or was last.
+        if tab == Tab::Studio && self.stays.take().is_some() {
+            out.extend(self.follow());
+        }
         out
     }
 
@@ -1051,6 +1273,21 @@ impl App {
         self.sources.value(shown, now)
     }
 
+    /// What the service is asked for now: nothing for a window that is `hidden`
+    /// (minimized), however the canvas and the meters are set to run.
+    pub fn wishes(&self, layout: &Layout, hidden: bool) -> Wishes {
+        if hidden {
+            return Wishes::default();
+        }
+        // Away with the canvas frosted, no preview is asked for.
+        let canvas = self.tab == Tab::Studio && self.first_run.is_none() && self.canvas_runs();
+        Wishes {
+            previews: canvas.then(|| self.preview_plan()),
+            levels: self.wants_levels(layout),
+            sources: matches!(self.tab, Tab::Studio | Tab::System),
+        }
+    }
+
     /// Whether the service should measure levels now: while Studio
     /// shows a sound to meter and someone is here to see it. Alt-tabbed away, nothing
     /// is measured, sent or drawn for the meters.
@@ -1071,13 +1308,7 @@ impl App {
     /// Whether an open clip is on screen: the Clips tab with one open, and not on
     /// its way out.
     fn clip_shown(&self) -> bool {
-        self.tab == Tab::Clips
-            && self.first_run.is_none()
-            && self
-                .clips
-                .opened
-                .as_ref()
-                .is_some_and(|o| o.closing.is_none())
+        self.tab == Tab::Clips && self.first_run.is_none() && self.clips.showing().is_some()
     }
 
     /// Whether the window shows no chrome: the clip full screen fills it.
@@ -1089,6 +1320,17 @@ impl App {
     /// state changes.
     pub(crate) fn set_full(&mut self, full: Option<Full>) -> Vec<Cmd> {
         let was = self.full.is_some();
+        // Its controls are there as it begins, and what is not shown there closes.
+        if full == Some(Full::Clip) && self.full != full {
+            self.controls = crate::theatre::Controls::entering();
+            self.menu = None;
+            self.focus = self.focus.filter(|f| *f == Target::FullScreen);
+            if let Some(e) = self.editor.as_mut() {
+                e.panel = false;
+                e.panel_motion = crate::reveal::Reveal::default();
+                e.knob = None;
+            }
+        }
         self.full = full;
         if was == full.is_some() {
             Vec::new()
@@ -1097,12 +1339,56 @@ impl App {
         }
     }
 
+    /// Whether the export page is open over the clip.
+    fn exporting(&self) -> bool {
+        self.editor.as_ref().is_some_and(|e| e.page)
+    }
+
+    /// Whether the hand is on the controls over a clip full screen.
+    fn controls_held(&self) -> bool {
+        self.pressed.is_some() || self.menu.is_some() || self.hover != Target::None
+    }
+
+    /// The hand's press was the second of a double click.
+    fn second_press(&mut self, now: Timestamp) -> bool {
+        let ((x, y), d) = (self.pointer, self.double_click);
+        let twice = self.strip_press.take().is_some_and(|(at, (px, py))| {
+            now.saturating_since(at) <= d.time
+                && (x - px).abs() <= d.reach.0
+                && (y - py).abs() <= d.reach.1
+        });
+        if !twice {
+            self.strip_press = Some((now, self.pointer));
+        }
+        twice
+    }
+
+    /// A press on the open clip's picture, on none of its controls: twice, as a double
+    /// click, it goes full screen and back.
+    fn picture_pressed(&mut self, now: Timestamp, layout: &Layout) -> Vec<Cmd> {
+        let (x, y) = self.pointer;
+        let on = |p: &crate::clips_view::PlayerLayout| {
+            let r = if p.theatre.is_some() {
+                p.area
+            } else {
+                p.picture
+            };
+            layout.hit(x, y) == Target::None
+                && r.holds(&glint_ui::scene::Rect::new(x, y, 0.0, 0.0), 0.0)
+        };
+        let shown = self.clip_shown() && !self.exporting();
+        if shown && layout.clips.player.as_ref().is_some_and(on) && self.second_press(now) {
+            return self.toggle_full();
+        }
+        Vec::new()
+    }
+
     /// F11: out of full screen if in it; else the open clip's, or the
     /// window's.
     fn toggle_full(&mut self) -> Vec<Cmd> {
         let to = match self.full {
             Some(_) => None,
-            None if self.clip_shown() => Some(Full::Clip),
+            None if self.clip_shown() && !self.exporting() => Some(Full::Clip),
             None => Some(Full::Window),
         };
         self.set_full(to)
@@ -1115,12 +1401,22 @@ impl App {
         self.focused || self.config.studio.canvas == glint_core::config::Runs::Always
     }
 
+    /// Whether what the canvas shows is an old picture, so it is frosted: the preview
+    /// rests while the window is away, and stops when the service is gone. Where no
+    /// picture of the service's shows there is none to frost.
+    fn stale(&self) -> bool {
+        let pictured = self.game_frame.is_some()
+            || self.webcam_frame.is_some()
+            || !self.capture_frames.is_empty();
+        !self.canvas_runs() || !self.connected && pictured
+    }
+
     /// The canvas frosts over (`frosted`) or clears, from wherever it is:
     /// in over `studio.frost_in_beats` on the standard curve; out over the longer
     /// `studio.frost_out_beats` on the exit curve, which holds the frost at first and
     /// lets it go at the end, so the canvas sharpens gradually rather than at once.
     /// A fade, so reduced motion keeps it.
-    pub(crate) fn frost_to(&mut self, frosted: bool, now: Timestamp, tokens: &Tokens) {
+    fn frost_to(&mut self, frosted: bool, now: Timestamp, tokens: &Tokens) {
         let to = f64::from(u8::from(frosted));
         if self.frost.map_or(0.0, |t| t.target()) == to {
             return;
@@ -1149,17 +1445,32 @@ impl App {
         self.focused && !self.reduced
     }
 
+    /// How often the window redraws while nothing a hand started moves: at the
+    /// meters' own rate while Studio's still show a level, else the sky's. A meter
+    /// falling reads as smooth well under a fast display's rate, and drawing the
+    /// window at that for the meters alone keeps the graphics card from the game.
+    pub fn quiet_rate(&self, now: Timestamp, tokens: &Tokens) -> Option<f64> {
+        // The meters only while the user is here, unless they run in the background
+        // too: otherwise, alt-tabbed away, they are neither asked for nor drawn.
+        if self.tab == Tab::Studio && self.meters_run() && self.meters_moving(now, tokens) {
+            Some(tokens.look.meter_fps)
+        } else {
+            self.ambient_frames(now, tokens)
+                .then_some(tokens.sky.ambient_fps)
+        }
+    }
+
     /// Whether the shell redraws at the ambient rate: while the sky drifts, and while
     /// its lights change color with someone here (reduced motion keeps
     /// that fade, as it keeps every fade).
-    pub fn ambient_frames(&self, now: Timestamp, tokens: &Tokens) -> bool {
+    fn ambient_frames(&self, now: Timestamp, tokens: &Tokens) -> bool {
         self.ambient()
             || self.focused && (self.glow.moving(now, tokens) || self.backlight.moving(now, tokens))
     }
 
     /// The sky's lights take the hues of the picture in view:
-    /// Studio's canvas, the overlay page's, the clip playing, or the card
-    /// under the pointer or selected. It is read once in a while with someone here,
+    /// Studio's canvas, the overlay page's, the clip playing, or the lit
+    /// card. It is read once in a while with someone here,
     /// at once when another picture takes over in Clips, and the lights are given
     /// back when none shows.
     fn glow_frame(&mut self, now: Timestamp, tokens: &Tokens) {
@@ -1174,7 +1485,8 @@ impl App {
             return;
         }
         let from = self.lit_picture().map(|p| p.key);
-        let other = self.tab == Tab::Clips && self.clips.opened.is_none() && from != self.glow_from;
+        let other =
+            self.tab == Tab::Clips && self.clips.showing().is_none() && from != self.glow_from;
         if self.focused && (other || self.glow.due(now, tokens)) {
             // The light round the picture is read with the sky's.
             let read = self.lit_by(now).map(|(seen, frame)| {
@@ -1194,10 +1506,17 @@ impl App {
     /// The clip whose card the hand is on in the library, its lens's buttons
     /// included.
     fn card_under_hand(&self) -> Option<String> {
-        if self.tab != Tab::Clips || self.clips.opened.is_some() {
+        if self.tab != Tab::Clips || self.clips.showing().is_some() {
             return None;
         }
-        self.clip_of(self.hover)
+        self.clip_of(self.hover).or_else(|| self.naming())
+    }
+
+    /// The clip whose title is typed on its card, with the hand on what is typed:
+    /// the hand is on that card.
+    fn naming(&self) -> Option<String> {
+        let on = self.hover == Target::Title && self.library_shown();
+        on.then(|| self.clips.titled()).flatten()
     }
 
     /// The clip a card's control is for, if it is one.
@@ -1267,6 +1586,56 @@ impl App {
         }
     }
 
+    /// The control a drag holds, from its press to its release: what the hand
+    /// passes on the way is not its own.
+    fn held_control(&self) -> Option<Target> {
+        let pressed = self.pressed?;
+        match pressed {
+            // A row carried to another layer, a title past another's start: what is
+            // held is wherever it is among them now.
+            Target::Source(_) => self.studio.selected.map(Target::Source),
+            Target::TitleBar(_) => {
+                let title = self.editor.as_ref().and_then(Editor::title_selection);
+                title.map(Target::TitleBar)
+            }
+            Target::Canvas => self.studio.dragging().then_some(pressed),
+            Target::Scrub(_)
+            | Target::Trim(_)
+            | Target::TitleBox(_)
+            | Target::Crop
+            | Target::Shade(..)
+            | Target::Hue(_) => Some(pressed),
+            _ => pressed.is_slider().then_some(pressed),
+        }
+    }
+
+    /// What is dragged is called off: a source, a piece, an edge, a title, the crop
+    /// or a track's volume is back as it was taken, still selected, and the rest of
+    /// the hand's press does nothing. The playhead stays where it was brought.
+    /// `None` when nothing is.
+    fn call_off(&mut self, now: Timestamp, tokens: &Tokens) -> Option<Vec<Cmd>> {
+        let pressed = self.pressed?;
+        let mut out = Vec::new();
+        if self.tab == Tab::Studio && (self.studio.dragging() || self.studio.lifting()) {
+            if let Some((index, at, home)) = self.studio.call_off() {
+                self.magnet
+                    .home(index, (at, home), now, tokens, self.reduced);
+            }
+        } else if self.tab == Tab::Clips
+            && let Some(e) = self.editor.as_mut()
+            && (e.drag.is_some() || matches!(pressed, Target::Scrub(_)))
+        {
+            if e.call_off() {
+                out = self.edits_changed(now);
+            }
+        } else {
+            return None;
+        }
+        self.pressed = None;
+        self.touch.up(now);
+        Some(out)
+    }
+
     /// The pointer is over `under`: it lights and lifts if it can act, and its tip
     /// waits a beat either way.
     fn point_at(&mut self, under: Target, now: Timestamp, tokens: &Tokens) {
@@ -1278,30 +1647,92 @@ impl App {
     }
 
     /// The list moved under a still hand (a save, a delete, an undo, another order,
-    /// a search: cards set off gliding at `now`): what the hand is over is what is
+    /// a search, the clip over it closed: cards set off gliding at `now`): what the hand is over is what is
     /// under it now, so that card lifts and lights and the one that left settles.
     /// Its beads wait for the hand to move, so a second press where a
     /// delete was never deletes the card that took its place.
     fn rehover(&mut self, now: Timestamp, size: (f64, f64), tokens: &Tokens) {
         let moved = |g: &crate::clips::Glide| g.at == now;
         if self.tab != Tab::Clips
-            || self.clips.opened.is_some()
+            || self.clips.showing().is_some()
             || self.pressed.is_some()
             || !self.hand.inside()
-            || !(self.clips.glides.values().any(moved)
+            || !(std::mem::take(&mut self.uncovered)
+                || self.clips.glides.values().any(moved)
                 || self.clips.heading_glides.values().any(moved))
         {
             return;
         }
         let (x, y) = self.pointer;
         let under = Layout::new(self, size, tokens).hit(x, y);
-        let on = self.clip_of(under);
-        if on != self.clips.lensed {
+        self.point_at(under, now, tokens);
+        self.came_under(under, now, tokens);
+    }
+
+    /// The page shown scrolled since the last frame, under a still hand: what is
+    /// under it now lights and what left settles, so what is lit is what a click
+    /// takes. Beads and tips wait for the hand to move. True when it looked again:
+    /// the layout and the pointer's shape may be others. The shell calls it each
+    /// frame, once motion has stepped.
+    pub fn scrolled_under_hand(
+        &mut self,
+        now: Timestamp,
+        size: (f64, f64),
+        tokens: &Tokens,
+    ) -> bool {
+        let at = match self.tab {
+            Tab::Clips => self.clips.scroll,
+            Tab::System => self.system.scroll,
+            Tab::Studio => self.studio_scroll,
+        };
+        let seen = self.scroll_seen.replace((self.tab, at));
+        let moved = seen.is_some_and(|(tab, was)| tab == self.tab && was != at);
+        if !moved || self.pressed.is_some() || !self.hand.inside() || self.intro.is_some() {
+            return false;
+        }
+        let layout = Layout::new(self, size, tokens);
+        let under = layout.hit(self.pointer.0, self.pointer.1);
+        self.under = under;
+        self.hover = self.hoverable(under);
+        self.touch.point(self.hover, now, tokens);
+        self.came_under(under, now, tokens);
+        self.pointed = self.point_source(&layout, tokens);
+        true
+    }
+
+    /// `under` came under a still hand: its card lifts, and the beads of the card
+    /// that left go.
+    fn came_under(&mut self, under: Target, now: Timestamp, tokens: &Tokens) {
+        if self.clip_of(under) != self.clips.lensed {
             self.clips.lensed = None;
         }
-        self.point_at(under, now, tokens);
         let card = self.card_under_hand();
         crate::keyed::lift(&mut self.lift, card.as_deref(), now, tokens, self.reduced);
+        self.lens_with_hand(now, tokens);
+        self.light_card(now, tokens);
+    }
+
+    /// The one card lit: the hand's, its lens included, else the one the keys chose.
+    /// One a press chose keeps its edge alone once the hand has gone.
+    fn lit_card(&self) -> Option<String> {
+        if !self.library_shown() {
+            return None;
+        }
+        self.card_under_hand()
+            .or_else(|| self.clips.lensed.clone())
+            .or_else(|| self.clips.selected.clone().filter(|_| self.clips.keyed))
+    }
+
+    /// Its light comes, and any other's goes.
+    fn light_card(&mut self, now: Timestamp, tokens: &Tokens) {
+        let card = self.lit_card();
+        crate::keyed::glow(&mut self.lit, card.as_deref(), now, tokens);
+    }
+
+    /// The beads of the card the hand came to by itself come, and any other's go.
+    fn lens_with_hand(&mut self, now: Timestamp, tokens: &Tokens) {
+        let on = self.clips.lensed.as_deref();
+        crate::keyed::lift(&mut self.hand_lens, on, now, tokens, self.reduced);
     }
 
     /// A control that turned disabled under a still hand lets go of its hover, and
@@ -1319,7 +1750,7 @@ impl App {
     }
 
     /// Whether a picture that lights the sky shows: Studio's canvas, the overlay
-    /// page's, or in Clips the clip playing, under the pointer or selected.
+    /// page's, or in Clips the clip playing or the lit card.
     fn lit_here(&self) -> bool {
         if self.first_run.is_some() || self.intro.is_some() {
             return false;
@@ -1332,9 +1763,9 @@ impl App {
     }
 
     /// The one picture that lights the sky outside Studio: the overlay page's
-    /// backdrop; in Clips the open clip's newest frame (its thumbnail until it has
-    /// one, as the player shows it), else the thumbnail of the card under the
-    /// pointer, else the selected one's.
+    /// backdrop; in Clips the open clip's newest frame, or its thumbnail while that
+    /// has no pixels here (the player's live on the GPU), else the thumbnail of the
+    /// lit card.
     fn lit_picture(&self) -> Option<&Picture> {
         match self.tab {
             Tab::Studio => None,
@@ -1346,20 +1777,14 @@ impl App {
                         .and_then(|path| self.clips.thumbs.get(path))
                         .and_then(Option::as_ref)
                 };
-                if let Some(opened) = &self.clips.opened {
+                if let Some(opened) = self.clips.showing() {
                     return self
                         .player_frame
                         .as_ref()
+                        .filter(|frame| !frame.bgra.is_empty())
                         .or_else(|| thumb(self.clips.entry(&opened.id)));
                 }
-                let hovered = match self.hover {
-                    Target::Card(i) => thumb(self.clips.index.entries.get(i)),
-                    _ => None,
-                };
-                hovered.or_else(|| {
-                    let id = self.clips.selected.as_ref()?;
-                    thumb(self.clips.index.get(id))
-                })
+                thumb(self.clips.index.get(&self.lit_card()?))
             }
         }
     }
@@ -1430,11 +1855,13 @@ impl App {
             || self.studio.dragging()
             || self.scene_pill.moving(tokens, now)
             || self.tab == Tab::System && self.page_pill.moving(tokens, now)
-            || self.tab == Tab::Clips && self.lift.moving(now)
+            || self.tab == Tab::Clips && (self.lift.moving(now) || self.hand_lens.moving(now))
+            || self.tab == Tab::Clips && self.lit.moving(now)
             || self.tab == Tab::Clips && (self.marked.moving(now) || self.chosen_lens.moving(now))
             || self.touch.moving(now)
             || self.presence.moving(now, tokens)
             || self.flips.moving(now)
+            || self.lines.moving(now)
             || self.grows.moving(now)
             || self.grips.moving(now)
             || self.ring.moving(now)
@@ -1443,6 +1870,11 @@ impl App {
             || self.tab == Tab::System && self.segmented.moving(tokens, now)
             || self.clips.animating()
             || self.playback.transport.playing
+            || self.opening
+            // Until they have gone.
+            || self.bare() && (self.controls.moving(now) || self.controls.on() && !self.controls_held())
+            || self.pictured.is_some()
+                && crate::opening::shown(self.pictured, now, tokens) < 1.0
             || self.editor_animating(tokens, now)
             || self.intro.is_some()
             || self.hand.moving(now, tokens)
@@ -1455,10 +1887,6 @@ impl App {
             || self.tooltip.animating(now, tokens)
             || self.tab == Tab::Studio && self.sources.moving(now)
             || self.slides_fading(now)
-            // The meters only while the user is here, unless they run
-            // in the background too: otherwise, alt-tabbed away, they are
-            // neither asked for nor drawn.
-            || self.tab == Tab::Studio && self.meters_run() && self.meters_moving(now, tokens)
             || self.tab == Tab::Studio && self.frost.is_some_and(|t| !t.is_done(now))
     }
 
@@ -1491,11 +1919,14 @@ impl App {
         self.palette.tick(now, tokens);
         self.seek.tick(now);
         self.glow_frame(now, tokens);
+        out.extend(self.set_off(now, tokens));
+        self.controls.step(self.controls_held(), now, tokens);
         let was = self.playback.transport.playing;
         self.playback.transport.tick(now);
         let (glide, land, undo) = crate::clips_view::durations(tokens);
         let open = self.clips.opened.is_some();
-        self.clips.settle(now, glide, land, undo);
+        let close = tokens.beats(tokens.motion.card_to_player.close_beats);
+        self.clips.settle(now, glide, close, land, undo);
         if was && !self.playback.transport.playing {
             out.push(self.sync(now));
         }
@@ -1505,7 +1936,7 @@ impl App {
             out.push(Cmd::Player(Playing::Close));
         }
         if self.clips.opened.is_none() {
-            self.editor = None;
+            self.drop_editor();
         }
         // What time closed (the toast) goes, and what has gone is let go.
         self.watch_presence(now, tokens, false);
@@ -1576,7 +2007,10 @@ impl App {
         let mut out = Vec::new();
         for (key, (px, caption)) in wanted {
             let drawn = self.text_pictures.get(&key).map(|(at, _)| *at);
-            if drawn == Some(px) || self.captions_asked.get(&key) == Some(&px) {
+            // A corner still dragged: its drawing shows scaled, and is made anew at
+            // the size it is let go at, not at each on the way.
+            let resizing = drawn.is_some() && self.studio.dragging();
+            if resizing || drawn == Some(px) || self.captions_asked.get(&key) == Some(&px) {
                 continue;
             }
             self.captions_asked.insert(key.clone(), px);
@@ -1613,6 +2047,19 @@ impl App {
         }
     }
 
+    /// A clip's file put on the clipboard (`CardCopy`, `ClipCopy`), its cue coming
+    /// once it is there, or shown in Explorer; nothing without a file.
+    fn file_cmds(&mut self, target: Target, path: Option<std::path::PathBuf>) -> Vec<Cmd> {
+        let Some(path) = path else {
+            return Vec::new();
+        };
+        if matches!(target, Target::CardCopy(_) | Target::ClipCopy) {
+            self.copying = true;
+            return vec![Cmd::CopyFile(path)];
+        }
+        vec![Cmd::Reveal(path), Cmd::Cue(cue::SELECT)]
+    }
+
     /// Carries out what the Clips tab asked for.
     fn run(&self, dos: Vec<Do>) -> Vec<Cmd> {
         let root = std::path::PathBuf::from(&self.clips.index.root);
@@ -1630,6 +2077,7 @@ impl App {
     fn sync(&mut self, now: Timestamp) -> Cmd {
         let t = &self.playback.transport;
         let at = t.position(now);
+        let runs = t.playing && !self.opening;
         let (position, playing, piece) = match self.editor.as_mut() {
             Some(e) => {
                 let feed = e.feed(at);
@@ -1640,9 +2088,9 @@ impl App {
                     }
                     _ => None,
                 };
-                (feed.source(), t.playing && piece.is_some(), piece)
+                (feed.source(), runs && piece.is_some(), piece)
             }
-            None => (at, t.playing, None),
+            None => (at, runs, None),
         };
         // A piece's own speed rides on the transport's.
         let pct = piece.map_or(100, |p| p.speed()) as f32 / 100.0;
@@ -1680,6 +2128,28 @@ impl App {
         at * at
     }
 
+    /// The clip opening sets off once it can be seen, and then its film is read, so
+    /// nothing slows its first picture.
+    fn set_off(&mut self, now: Timestamp, tokens: &Tokens) -> Vec<Cmd> {
+        if self.player_frame.is_none() {
+            self.pictured = None;
+        } else if self.pictured.is_none() {
+            self.pictured = Some(now);
+        }
+        let Some(opened) = self.clips.opened.as_ref().filter(|_| self.opening) else {
+            return Vec::new();
+        };
+        let since = now.saturating_since(opened.at);
+        if !crate::opening::sets_off(since, self.pictured.is_some(), tokens) {
+            return Vec::new();
+        }
+        self.opening = false;
+        self.playback.transport.let_go(now);
+        let film = self.editor.as_ref().and_then(|e| e.film_from.clone());
+        let film = film.map(|video| Cmd::LoadFilm { video });
+        [self.sync(now)].into_iter().chain(film).collect()
+    }
+
     /// Opens entry `i` in the player, growing from its card at `from`, and plays.
     fn open_clip(
         &mut self,
@@ -1695,13 +2165,25 @@ impl App {
         let mut out = self.run(dos);
         // Opened in the player: its opening is kept.
         out.extend(self.viewed(&entry.id, now));
-        let editor = Editor::new(&entry);
-        self.playback = Playback::new(editor.duration(), entry.tracks.len());
+        self.drop_editor();
+        let mut editor = Editor::new(&entry);
+        editor.export = self.running_export(&entry.id);
+        editor.made = self.on_its_way(&entry.id);
+        if let Some(saving) = self.saving.get(&entry.id) {
+            editor.newer = Some(saving.edits.clone());
+            editor.unsaved = (saving.asked == 0).then_some(now);
+        }
+        self.playback = self.playback.next(editor.duration(), entry.tracks.len());
         for (mix, track) in self.playback.mix.tracks.iter_mut().zip(&entry.tracks) {
             mix.derived = track.derived;
         }
         self.editor = Some(editor);
         self.player_frame = None;
+        self.other_frame = None;
+        self.pictured = None;
+        // Its light is its own: none of the last clip's is left round it.
+        self.backlight = crate::glow::Backlight::default();
+        self.glow.look_again();
         if let Some(path) = path_of(std::path::Path::new(&self.clips.index.root), &entry.id) {
             out.extend(self.open_editor(&path));
             out.push(Cmd::Player(Playing::Open {
@@ -1721,7 +2203,10 @@ impl App {
                     .transport
                     .seek(std::time::Duration::from_micros(*at), now);
             }
+            // It stands there until its first picture shows.
             self.playback.transport.play(now);
+            self.playback.transport.hold(now);
+            self.opening = true;
             out.push(self.gains());
             out.push(self.sync(now));
         }
@@ -1741,6 +2226,8 @@ impl App {
             e.knob = None;
         }
         self.playback.transport.pause(now);
+        self.opening = false;
+        self.uncovered = true;
         let dos = self.clips.close(now);
         let mut out = self.run(dos);
         out.push(self.sync(now));
@@ -1763,13 +2250,14 @@ impl App {
     /// the pointer is on the lens.
     fn lens_follows(&mut self, x: f64, y: f64, layout: &Layout) -> bool {
         if self.tab != Tab::Clips {
+            self.clips.lensed = None;
             return false;
         }
         let on_lens = layout.clips.lens.is_some_and(|l| {
             x >= l.rect.x && x <= l.rect.x + l.rect.w && y >= l.rect.y && y <= l.rect.y + l.rect.h
         });
         // A bead taken within its reach, off the lens's strip, keeps the lens too.
-        self.clips.lensed = match self.clip_of(self.hover) {
+        self.clips.lensed = match self.clip_of(self.hover).or_else(|| self.naming()) {
             Some(id) => Some(id),
             None if on_lens => self.clips.lensed.clone(),
             None => None,
@@ -1827,13 +2315,13 @@ impl App {
                 (&field, target),
                 (Some(Field::Search), Target::Search | Target::SearchClear)
                     | (Some(Field::Title), Target::Title)
-                    | (Some(Field::Tag), Target::AddTag)
+                    | (Some(Field::Tag), Target::AddTag | Target::TagDraft)
             )
         {
             let dos = self.clips.commit();
             out.extend(self.run(dos));
         }
-        if self.clips.opened.is_some()
+        if self.clips.showing().is_some()
             && let Some(cmds) = self.editor_target(target, now, layout, tokens)
         {
             out.extend(cmds);
@@ -1881,12 +2369,12 @@ impl App {
                     .entries
                     .get(i)
                     .and_then(|e| self.clip_path(&e.id));
-                out.extend(file_cmds(target, path));
+                out.extend(self.file_cmds(target, path));
                 Vec::new()
             }
             Target::ClipCopy | Target::ClipReveal => {
                 let path = self.opened_entry().and_then(|e| self.clip_path(&e.id));
-                out.extend(file_cmds(target, path));
+                out.extend(self.file_cmds(target, path));
                 Vec::new()
             }
             Target::CardTrash(i) => match self.clips.index.entries.get(i).map(|e| e.id.clone()) {
@@ -1945,6 +2433,10 @@ impl App {
                 out.push(self.gains());
                 Vec::new()
             }
+            Target::Seek(at) => {
+                out.push(self.seek_along(at, now));
+                Vec::new()
+            }
             Target::Scrub(at) => {
                 let to = self.playback.transport.duration.mul_f32(at);
                 self.playback.transport.seek(to, now);
@@ -1952,16 +2444,22 @@ impl App {
                 Vec::new()
             }
             Target::Speed => {
-                self.playback.transport.cycle_speed(now);
-                out.push(self.sync(now));
+                out.extend(self.toggle_menu(crate::field::Field::Speed));
                 Vec::new()
             }
+            // Pressed while typed in, what is typed goes on, from its end.
             Target::Title => {
-                self.clips.type_in(Field::Title);
+                if field == Some(Field::Title) {
+                    self.clips.draft_fresh = false;
+                } else {
+                    self.clips.type_in(Field::Title);
+                }
                 Vec::new()
             }
             Target::AddTag => {
-                self.clips.type_in(Field::Tag);
+                if field != Some(Field::Tag) {
+                    self.clips.type_in(Field::Tag);
+                }
                 Vec::new()
             }
             Target::ClipStar => match self.opened_entry() {
@@ -1992,7 +2490,7 @@ impl App {
                     self.playback.transport.pause(now);
                     out.push(Cmd::Player(Playing::Close));
                     self.player_frame = None;
-                    self.editor = None;
+                    self.drop_editor();
                     self.clips.delete(&e.id, None, now)
                 }
                 None => Vec::new(),
@@ -2042,8 +2540,9 @@ impl App {
         }
         // Enter presses the control the keyboard is on; a slider, the timeline and a
         // title's bar take the arrows, not a press at their start. A
-        // disabled one refuses it.
-        if key == Key::Enter
+        // disabled one refuses it. Space does too, but over the open clip, where it
+        // plays.
+        if (key == Key::Enter || key == Key::Space && self.clips.showing().is_none())
             && let Some(focus) = self.focus
             && !focus.keyed_only()
         {
@@ -2052,8 +2551,10 @@ impl App {
             }
             return self.clips_target(focus, now, layout, tokens);
         }
-        if self.clips.opened.is_some() {
-            if let Some(cmds) = self.editor_key(key, mods, now) {
+        if self.clips.showing().is_some() {
+            if !self.bare()
+                && let Some(cmds) = self.editor_key(key, mods, now)
+            {
                 return cmds;
             }
             // On a trim handle the arrows move its edge a frame; its drag is the
@@ -2109,7 +2610,20 @@ impl App {
                 _ => false,
             };
             if seek {
+                // Paused, the timeline comes along as it does while playing.
+                let at = us(self.playback.transport.position(now));
+                if let Some(e) = self.editor.as_mut() {
+                    e.follow(at);
+                }
                 return vec![self.sync(now)];
+            }
+            // Full screen, only what plays it: nothing of the clip changes unseen.
+            if self.bare() {
+                return if key == Key::Escape {
+                    self.set_full(None)
+                } else {
+                    Vec::new()
+                };
             }
             return match key {
                 Key::Digit(n @ 1..=9) => {
@@ -2119,13 +2633,16 @@ impl App {
                 Key::Letter('F') => self.clips_target(Target::ClipStar, now, layout, tokens),
                 Key::F(2) => self.clips_target(Target::Title, now, layout, tokens),
                 Key::Letter('T') => self.clips_target(Target::AddTag, now, layout, tokens),
-                // Escape leaves the clip's full screen first, then closes it.
-                Key::Escape if self.full == Some(Full::Clip) => self.set_full(None),
                 Key::Escape => self.close_clip(now),
                 _ => Vec::new(),
             };
         }
-        let columns = layout.clips.columns.max(1) as isize;
+        // A game's name stays at the list's top: a page is what shows under it.
+        let (top, bottom) = layout.clips.clear;
+        let along = (bottom - top, layout.clips.max_scroll());
+        if self.page_key(key, Scroller::Clips, along, now, tokens) {
+            return Vec::new();
+        }
         let selected = self
             .clips
             .selected
@@ -2133,13 +2650,13 @@ impl App {
             .and_then(|s| self.clips.index.entries.iter().position(|e| e.id == *s));
         let dos = match key {
             Key::Left | Key::Right | Key::Up | Key::Down => {
-                let by = match key {
-                    Key::Left => -1,
-                    Key::Right => 1,
-                    Key::Up => -columns,
-                    _ => columns,
+                let way = match key {
+                    Key::Left => Way::Left,
+                    Key::Right => Way::Right,
+                    Key::Up => Way::Up,
+                    _ => Way::Down,
                 };
-                let dos = self.clips.select_by(by);
+                let dos = self.clips.select_toward(way, layout.clips.columns);
                 // The keyboard's ring on a card goes with the selection, so the
                 // card it rings is the one F, Delete and F2 act on.
                 if matches!(self.focus, Some(Target::Card(_)))
@@ -2180,6 +2697,8 @@ impl App {
                 Some(i) => return self.clips_target(Target::CardRename(i), now, layout, tokens),
                 None => Vec::new(),
             },
+            // Pressed again as a clip leaves, it was meant for the clip.
+            Key::Escape if self.clips.opened.is_some() => Vec::new(),
             Key::Escape => {
                 if self.clips.query.text.is_empty() {
                     self.clips.selected = None;
@@ -2213,13 +2732,44 @@ impl App {
                 self.focus.and_then(|f| self.clip_of(f).map(|id| (f, id))),
             ]
         };
+        let dragged = self.held_control().is_some();
+        let on_balance = |app: &Self| matches!(app.pressed, Some(Target::Balance(_)));
+        let balance = on_balance(self).then(|| self.selected_strip()).flatten();
         let mut cmds = self.handle(msg, now, layout, tokens);
+        // A balance still held as its popover closed (Escape, a scroll) is written
+        // where it is: let go later, there is no strip to write.
+        if let Some((_, source, _)) = balance
+            && on_balance(self)
+            && self.selected_strip().is_none()
+        {
+            self.pressed = None;
+            cmds.extend(self.write_strip(&source, now));
+        }
+        // Let go, the hand is on what is under it.
+        if dragged && self.pressed.is_none() && self.hand.inside() {
+            self.point_at(layout.hit(self.pointer.0, self.pointer.1), now, tokens);
+        }
+        // The speed's menu is the open clip's: it goes with the clip, however that
+        // closes (deleted with its menu open, say), and never waits unseen.
+        if self
+            .menu
+            .is_some_and(|m| m.field == crate::field::Field::Speed)
+            && self.clips.showing().is_none()
+        {
+            self.menu = None;
+        }
         // A lens's popover is its source's: let go of the source any way (a scene
         // stepped, the service's copy without it), and the popover and its menu go
         // with the lens rather than wait for the next one.
         let lensed = matches!(
             self.popover,
-            Some(Popover::Color { .. } | Popover::Words | Popover::Slides | Popover::Transform)
+            Some(
+                Popover::Color { .. }
+                    | Popover::Words
+                    | Popover::Slides
+                    | Popover::Captures
+                    | Popover::Transform
+            )
         );
         if lensed && self.studio.selected.is_none() {
             self.popover = None;
@@ -2233,6 +2783,7 @@ impl App {
             self.rehover(now, layout.size, tokens);
         }
         self.rehover_able(now, tokens);
+        self.frost_to(self.stale(), now, tokens);
         // The clip's full screen ends with the clip on screen, however it goes.
         if self.full == Some(Full::Clip) && !self.clip_shown() {
             cmds.extend(self.set_full(None));
@@ -2241,6 +2792,10 @@ impl App {
         // what was typed is kept.
         if self.words.is_some() && self.popover != Some(Popover::Words) {
             cmds.extend(self.commit_words(now));
+        }
+        // What narrowed the chooser goes with it, however it closes.
+        if self.popover != Some(Popover::Games) && !self.game_filter.is_empty() {
+            self.game_filter.clear();
         }
         // So is a scene's name.
         if self.scene_name.is_some() && self.popover != Some(Popover::Scene) {
@@ -2252,7 +2807,7 @@ impl App {
         }
         self.sync_colors();
         // The arrangement popover belongs to the library shown.
-        if self.tab != Tab::Clips || self.clips.opened.is_some() || self.first_run.is_some() {
+        if self.tab != Tab::Clips || self.clips.showing().is_some() || self.first_run.is_some() {
             self.close_arranger(now, tokens);
         }
         // The Island grows into the library's search, or back, as it is typed in
@@ -2280,6 +2835,8 @@ impl App {
             tokens,
             self.reduced,
         );
+        let line = self.lit_line();
+        crate::keyed::line(&mut self.lines, line, now, tokens, keys);
         // What opened comes, what closed goes.
         self.watch_presence(now, tokens, keys);
         let chosen = self.clips.selected.as_deref();
@@ -2291,9 +2848,14 @@ impl App {
             .filter(|c| lensed.is_none_or(|l| l == *c))
             .filter(|_| self.clips.keyed);
         crate::keyed::choose(&mut self.chosen_lens, lens, now, tokens, keys, self.reduced);
+        self.lens_with_hand(now, tokens);
+        self.light_card(now, tokens);
         cmds.extend(self.want_slides(now));
         // A switch's setting turned, however: its thumb glides.
-        if self.tab == Tab::System {
+        if self.first_run == Some(FirstRun::Startup) {
+            let (target, on) = (Target::Startup, self.system.startup == Some(true));
+            crate::keyed::flip(&mut self.flips, target, on, now, tokens, self.reduced);
+        } else if self.tab == Tab::System {
             for (target, _) in &layout.system.switches {
                 let on = crate::system_view::switched(self, *target);
                 crate::keyed::flip(&mut self.flips, *target, on, now, tokens, self.reduced);
@@ -2337,7 +2899,8 @@ impl App {
         // the panel closed they are simply there or not.
         if let Some(e) = &self.editor {
             use crate::keyed::Row;
-            let at_once = self.reduced || e.panel_open(now) <= 0.0;
+            let shows = e.panel_open(now).max(e.page_open(now));
+            let at_once = self.reduced || shows <= 0.0;
             let caps = self.destination().filter(|i| {
                 self.presets
                     .presets
@@ -2348,6 +2911,8 @@ impl App {
             self.grows
                 .watch(Row::Caps, caps.is_some(), now, tokens, at_once);
             self.grows.watch(Row::Made, made, now, tokens, at_once);
+            let outs = self.outs_shown();
+            self.grows.watch_outs(outs, now, tokens, at_once);
             if caps.is_some() {
                 self.grows.caps_of = caps;
             }
@@ -2366,7 +2931,7 @@ impl App {
         }
         // The card the pointer rests on, for the hover scrub.
         let card = match self.hover {
-            Target::Card(i) if self.tab == Tab::Clips && self.clips.opened.is_none() => self
+            Target::Card(i) if self.tab == Tab::Clips && self.clips.showing().is_none() => self
                 .clips
                 .index
                 .entries
@@ -2375,7 +2940,9 @@ impl App {
                 .map(|(e, s)| (e.id.as_str(), (s.rect.w, s.rect.h))),
             _ => None,
         };
+        cmds.extend(self.edits_due(now));
         self.scrub.rest(card, now);
+        self.edits_sent(&cmds);
         cmds
     }
 
@@ -2385,12 +2952,14 @@ impl App {
         let mut out = Vec::new();
         if let Some((_, _, strip)) = self.selected_strip() {
             out.push((Target::Mono, strip.mono));
+            out.push((Target::DesktopSound, self.config.audio.desktop));
         }
         if let Some(source) = self
             .studio
             .selected
             .and_then(|i| self.studio.profile.sources().get(i))
         {
+            out.push((Target::SeparateFile, self.config.webcam.separate));
             out.push((Target::Shuffle, source.slides.shuffle));
             out.push((Target::Lock, source.transform.locked));
             out.push((Target::Look(Look::Bold), source.text.bold));
@@ -2413,6 +2982,26 @@ impl App {
                 Target::Fader(i, _) => Some(i),
                 _ => None,
             })
+    }
+
+    /// The lit line of the menu open over everything: the last the hand or the keys
+    /// came to, and what Enter takes.
+    fn lit_line(&self) -> Option<Target> {
+        if let Some(menu) = &self.context {
+            return menu.lit.map(Target::Entry);
+        }
+        if let Some(menu) = &self.menu {
+            return Some(Target::Pick(menu.field, menu.at));
+        }
+        self.arranger
+            .open
+            .then_some(Target::Sorted(self.arranger.at))
+    }
+
+    /// How lit an open menu's line `target` is at `now`, 0 to 1.
+    pub fn line_light(&self, target: Target, now: Timestamp) -> f64 {
+        let lit = f64::from(u8::from(self.lit_line() == Some(target)));
+        self.lines.at(&target, now).unwrap_or(lit).clamp(0.0, 1.0)
     }
 
     /// Everything open that comes and goes: over the window, a
@@ -2489,10 +3078,15 @@ impl App {
         }
         match msg {
             Msg::Pointer(x, y) => {
+                if self.pointer != (x, y) {
+                    self.controls.wake(now, tokens);
+                }
                 self.pointer = (x, y);
                 self.hand.enter(now, tokens);
-                // An icon-only control under it: its tip waits a beat.
-                self.point_at(layout.hit(x, y), now, tokens);
+                // An icon-only control under it: its tip waits a beat. A drag keeps
+                // the hand, whatever it passes.
+                let under = self.held_control().unwrap_or_else(|| layout.hit(x, y));
+                self.point_at(under, now, tokens);
                 // On the lens, between its beads too, its card stays lifted and its
                 // beads whole.
                 let on_lens = self.lens_follows(x, y, layout);
@@ -2503,7 +3097,8 @@ impl App {
                 self.search_pointer(now, tokens);
                 self.pointed = self.point_source(layout, tokens);
                 if self.first_run.is_none() && !self.palette.open {
-                    let over = layout.chrome.over(x, y);
+                    // What is dragged onto it opens nothing: the hand is its own.
+                    let over = self.held_control().is_none() && layout.chrome.over(x, y);
                     self.island.pointer(over, self.config.window.island, now);
                 }
                 let near = layout.chrome.nearness(x, y, tokens.island.reach);
@@ -2517,6 +3112,9 @@ impl App {
                 if let (Some(menu), Target::Entry(i)) = (&mut self.context, self.hover) {
                     menu.lit = Some(i);
                 }
+                if let (true, Target::Sorted(i)) = (self.arranger.open, self.hover) {
+                    self.arranger.at = i;
+                }
                 if self.tab == Tab::Clips
                     && let Some(pressed) = self.pressed
                     && let Some(cmds) = self.editor_pointer(pressed, now, layout, tokens)
@@ -2529,6 +3127,10 @@ impl App {
                         let to = self.playback.transport.duration.mul_f32(at);
                         self.playback.transport.seek(to, now);
                         return vec![self.sync(now)];
+                    }
+                    Some(Target::Seek(_)) => {
+                        let at = layout.clips.seek_value(x);
+                        return vec![self.seek_along(at, now)];
                     }
                     Some(Target::Volume(i, _)) => {
                         self.playback
@@ -2581,6 +3183,11 @@ impl App {
                     && self.studio.lifting()
                 {
                     self.studio_lift_to(y, layout);
+                    // Lit where its layer went.
+                    if let Some(held) = self.held_control() {
+                        (self.hover, self.under) = (held, held);
+                        self.pointed = self.studio.selected;
+                    }
                 }
                 if self.studio.dragging() {
                     let p = layout.to_frame(x, y);
@@ -2595,7 +3202,17 @@ impl App {
             }
             Msg::Press => {
                 self.tooltip.hush(now, tokens);
-                self.press(now, layout, tokens)
+                // The release before it never came (another window took the mouse): what
+                // was held ends first.
+                let mut out = self.end_held(now);
+                self.controls.wake(now, tokens);
+                let open = self.menu.is_some() || self.context.is_some();
+                out.extend(self.press(now, layout, tokens));
+                // The press that closes a menu is no part of a double click.
+                if !open {
+                    out.extend(self.picture_pressed(now, layout));
+                }
+                out
             }
             Msg::Context => {
                 self.tooltip.hush(now, tokens);
@@ -2615,12 +3232,12 @@ impl App {
                 self.context = None;
                 self.close_arranger(now, tokens);
                 if self.tab == Tab::Clips
-                    && self.clips.opened.is_some()
+                    && self.clips.showing().is_some()
                     && let Some(cmds) = self.editor_scroll(dy, now, layout, tokens)
                 {
                     return cmds;
                 }
-                if self.tab == Tab::Clips && self.clips.opened.is_none() {
+                if self.tab == Tab::Clips && self.clips.showing().is_none() {
                     // One turn moves less than a screen, so nothing is skipped.
                     let view = layout.clips.list.h;
                     let step = dy.clamp(-view * SCROLL_MAX_SHARE, view * SCROLL_MAX_SHARE);
@@ -2644,12 +3261,23 @@ impl App {
                 }
                 Vec::new()
             }
+            // Only the timeline goes sideways.
+            Msg::Sideways(dx) => {
+                if self.clip_shown() {
+                    self.tooltip.hush(now, tokens);
+                    self.editor_pan(dx, layout);
+                }
+                Vec::new()
+            }
             Msg::Captioned { key, px, picture } => {
                 self.captioned(key, px, picture);
                 Vec::new()
             }
             Msg::Text(text) => {
                 if self.search_typed(&text, tokens) {
+                    return Vec::new();
+                }
+                if self.game_typed(&text) {
                     return Vec::new();
                 }
                 if self.words_typed(&text) || self.name_typed(&text) || self.title_typed(&text) {
@@ -2666,9 +3294,13 @@ impl App {
             Msg::Library(index) => {
                 let (cards, names) = self.shown(layout);
                 self.clips.take_index(*index, now, &cards);
+                self.keep_measured();
                 self.clips.glide_from(&[], &names, now);
                 let games = self.games.ask(&self.clips.index);
-                games.map(Cmd::Identify).into_iter().collect()
+                let mut out: Vec<Cmd> = games.map(Cmd::Identify).into_iter().collect();
+                // Read anew, its drive may be back.
+                out.extend(self.read_again());
+                out
             }
             Msg::Thumb(key, picture) => {
                 self.clips.take_thumb(key, picture);
@@ -2698,7 +3330,7 @@ impl App {
                 self.scrub.take(&id, at_us, picture);
                 Vec::new()
             }
-            Msg::ExportAnswer(answer) => self.export_answer(&answer, now),
+            Msg::ExportAnswer(id, answer) => self.export_answer(&id, &answer, now),
             Msg::Presets(presets) => {
                 self.presets = *presets;
                 Vec::new()
@@ -2707,14 +3339,9 @@ impl App {
                 self.webhook = stored;
                 Vec::new()
             }
-            Msg::Copied(copied) => {
-                if copied {
-                    Vec::new()
-                } else {
-                    vec![Cmd::Cue(cue::FAILED)]
-                }
-            }
-            Msg::Sent(sent) => self.sent(sent, now),
+            Msg::Copied(path, done) => self.copied(&path, done, now),
+            Msg::EditsSaved { id, saved } => self.edits_saved(&id, saved, now),
+            Msg::Sent { clip, path, sent } => self.sent(&clip, &path, sent, now),
             Msg::ExePicked(pick, path) => self.exe_picked(pick, path.as_deref()),
             Msg::Startup(on) => {
                 self.system.startup = on;
@@ -2737,14 +3364,23 @@ impl App {
                 }
                 Vec::new()
             }
+            // The clip holds its place rather than run on unseen and unheard.
+            Msg::GpuGone => {
+                self.playback.transport.hold(now);
+                self.opening = false;
+                Vec::new()
+            }
+            Msg::GpuBack => self.play_anew(now),
+            Msg::Closing => self.closing(now),
             Msg::Focused(focused) => {
                 self.focused = focused;
-                // A right-click's menu goes with the focus, as Windows' do.
-                if !focused {
-                    self.context = None;
+                if focused {
+                    return Vec::new();
                 }
-                self.frost_to(!self.canvas_runs(), now, tokens);
-                Vec::new()
+                // A right-click's menu goes with the focus, as Windows' do. So does
+                // what is held: the window that takes it may take the release too.
+                self.context = None;
+                self.released(now)
             }
             Msg::Held(mods) => {
                 let was = self.held;
@@ -2759,56 +3395,17 @@ impl App {
                 self.touch.point(Target::None, now, tokens);
                 crate::keyed::lift(&mut self.lift, None, now, tokens, self.reduced);
                 self.pointed = None;
+                self.controls.leave(now, tokens);
                 self.hand.leave(now, tokens);
                 self.island.pointer(false, self.config.window.island, now);
                 self.island.nearness(0.0, now, tokens, self.reduced);
                 self.tooltip.point(None, now, tokens);
                 Vec::new()
             }
-            Msg::Release => {
-                self.touch.up(now);
-                let slider = matches!(
-                    self.pressed,
-                    Some(Target::Opacity(_) | Target::Shade(..) | Target::Hue(_))
-                );
-                // An overlay slider is written once, where it was let go.
-                if let Some(Target::Knob(..)) = self.pressed {
-                    self.pressed = None;
-                    return self.overlay_changed();
-                }
-                // So is the listening level.
-                if let Some(Target::Listen(_)) = self.pressed {
-                    self.pressed = None;
-                    let sound = self.config.sound.clone();
-                    return system::write(vec![Section::Sound(sound)], cue::SELECT);
-                }
-                // So is a System slider.
-                if let Some(Target::Dial(dial, _)) = self.pressed {
-                    self.pressed = None;
-                    return self.dial_released(dial);
-                }
-                // And a mixer strip's fader or balance.
-                let strip = match self.pressed {
-                    Some(Target::Fader(i, _)) => self.strips().into_iter().nth(i),
-                    Some(Target::Balance(_)) => self.selected_strip().map(|(_, s, t)| (s, t)),
-                    _ => None,
-                };
-                if let Some((source, _)) = strip {
-                    self.pressed = None;
-                    return self.write_strip(&source, now);
-                }
-                self.pressed = None;
-                if self.tab == Tab::Clips {
-                    return self.editor_release(now);
-                }
-                let mut edit = self.studio.release();
-                if slider {
-                    edit = Edit::Scene;
-                }
-                self.send_profile(edit, now)
-            }
+            Msg::Release => self.released(now),
             Msg::Key(key, mods) => {
                 self.tooltip.hush(now, tokens);
+                self.controls.wake(now, tokens);
                 let was = self.focus;
                 let out = self.key(key, mods, now, tokens, layout);
                 // The keyboard come to rest on an icon-only control, or on a setting
@@ -2825,6 +3422,10 @@ impl App {
             Msg::Connected(up) => {
                 self.connected = up;
                 if up {
+                    self.edits_again(now);
+                    // One started anew counts from the start: its library may be
+                    // another under the number last seen.
+                    self.clips.asked = None;
                     vec![
                         Cmd::Ask(Request::Profiles),
                         Cmd::Ask(Request::Status { sources: false }),
@@ -2836,16 +3437,23 @@ impl App {
             }
             Msg::Status(status) => {
                 let revision = status.library_revision;
-                let before = self.target_exe();
+                let before = self.captured_exe().map(str::to_owned);
+                let edited = self.editing_exe();
                 let mut out = self.export_news(&status, now);
                 self.take_status(*status);
-                let after = self.target_exe();
-                // A game that starts takes Studio over, so its live picture shows.
-                if !after.is_empty() && !after.eq_ignore_ascii_case(&before) {
-                    self.chosen = None;
+                out.extend(self.capture_moved(before.as_deref(), edited));
+                self.told = true;
+                // The welcome's keys were refused once they were chosen: it is back
+                // at them.
+                let past = self.first_run.is_some_and(|s| s != FirstRun::Hotkey);
+                if past && self.save_keys_taken() {
+                    self.first_run = Some(FirstRun::Hotkey);
+                    self.step_at = now;
+                    out.push(Cmd::Cue(cue::FAILED));
                 }
                 let dos = self.clips.revision(revision);
                 out.extend(self.run(dos));
+                out.extend(self.keep_drafts(now));
                 out.extend(self.follow());
                 out
             }
@@ -2854,9 +3462,19 @@ impl App {
                     self.studio.profile.exe.clone(),
                     self.studio.profile.shown_index(),
                 );
-                self.take_profiles(*profiles);
+                self.profiles = Some(*profiles);
+                let mut out = self.keep_drafts(now);
+                self.show_profile();
                 self.scene_stepped(&exe, was, now, tokens);
-                self.follow()
+                out.extend(self.follow());
+                // The chooser shows the games captured by name and icon.
+                let known = self
+                    .profiles
+                    .as_ref()
+                    .map(Profiles::known)
+                    .unwrap_or_default();
+                out.extend(self.games.ask_seen(&known).map(Cmd::Identify));
+                out
             }
             Msg::ImagePicked(path) => {
                 let Some(path) = path else {
@@ -2942,13 +3560,15 @@ impl App {
             }
             Msg::FolderPicked(folder) => {
                 let mut out = Vec::new();
+                // Closed without a choice, first run waits where it was.
+                let picked = folder.is_some();
                 if let Some(folder) = folder {
                     self.folder.clone_from(&folder);
                     out.push(Cmd::SetClipsFolder(folder));
                     out.push(Cmd::Cue(cue::CONFIRM));
                 }
-                if self.first_run == Some(FirstRun::Folder) {
-                    out.extend(self.finish_first_run(now));
+                if picked && self.first_run == Some(FirstRun::Folder) {
+                    out.extend(self.step_on(now));
                 }
                 out
             }
@@ -2956,8 +3576,72 @@ impl App {
                 self.glint.trigger(now, GlintKind::Full, self.reduced);
                 vec![Cmd::Cue(cue::CONFIRM)]
             }
+            // What the service could not keep is not shown as if it were: Studio is on
+            // what it last said again.
+            Msg::Answer(Response::Failed(_)) => {
+                self.show_profile();
+                vec![Cmd::Cue(cue::FAILED)]
+            }
             Msg::Answer(_) => Vec::new(),
+            Msg::Unwritten(changes, had) => self.unwritten(&changes, &had),
         }
+    }
+
+    /// What the hand still holds ends where it is, as if let go.
+    fn end_held(&mut self, now: Timestamp) -> Vec<Cmd> {
+        let dragged = self.studio.dragging()
+            || self.studio.lifting()
+            || self.editor.as_ref().is_some_and(|e| e.drag.is_some());
+        if dragged || self.held_control().is_some() {
+            self.released(now)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The main button came up: what it held ends where it is, and what that changed is
+    /// written once.
+    fn released(&mut self, now: Timestamp) -> Vec<Cmd> {
+        self.touch.up(now);
+        let slider = matches!(
+            self.pressed,
+            Some(Target::Opacity(_) | Target::Shade(..) | Target::Hue(_))
+        );
+        // An overlay slider is written once, where it was let go.
+        if let Some(Target::Knob(..)) = self.pressed {
+            self.pressed = None;
+            return self.overlay_changed();
+        }
+        // So is the listening level.
+        if let Some(Target::Listen(_)) = self.pressed {
+            self.pressed = None;
+            let sound = self.config.sound.clone();
+            return system::write(vec![Section::Sound(sound)], cue::SELECT);
+        }
+        // So is a System slider.
+        if let Some(Target::Dial(dial, _)) = self.pressed {
+            self.pressed = None;
+            return self.dial_released(dial);
+        }
+        // And a mixer strip's fader or balance.
+        let strip = match self.pressed {
+            Some(Target::Fader(i, _)) => self.strips().into_iter().nth(i),
+            Some(Target::Balance(_)) => self.selected_strip().map(|(_, s, t)| (s, t)),
+            _ => None,
+        };
+        if let Some((source, _)) = strip {
+            self.pressed = None;
+            return self.write_strip(&source, now);
+        }
+        self.pressed = None;
+        if self.tab == Tab::Clips {
+            return self.editor_release(now);
+        }
+        let mut edit = self.studio.release();
+        if slider {
+            edit = Edit::Scene;
+        }
+        self.send_profile(edit, now)
     }
 
     /// Asks for the first frame of every image source not yet asked for.
@@ -2980,10 +3664,34 @@ impl App {
             .collect()
     }
 
-    fn finish_first_run(&mut self, now: Timestamp) -> Vec<Cmd> {
-        self.first_run = None;
+    /// The welcome's steps, in order. Starting with Windows is offered where Windows
+    /// says that Glint does not.
+    pub(crate) fn steps(&self) -> &'static [FirstRun] {
+        const STEPS: [FirstRun; 3] = [FirstRun::Hotkey, FirstRun::Folder, FirstRun::Startup];
+        let offered =
+            self.first_run == Some(FirstRun::Startup) || self.system.startup == Some(false);
+        if offered { &STEPS } else { &STEPS[..2] }
+    }
+
+    /// The welcome goes on to its next step, or is over.
+    fn step_on(&mut self, now: Timestamp) -> Vec<Cmd> {
+        let steps = self.steps().iter().copied();
+        self.first_run = steps.skip_while(|s| Some(*s) != self.first_run).nth(1);
         self.step_at = now;
-        vec![Cmd::FirstRunDone]
+        if self.first_run.is_none() {
+            vec![Cmd::FirstRunDone]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The welcome's folder is kept as it shows.
+    fn keep_folder(&mut self, now: Timestamp) -> Vec<Cmd> {
+        let mut out = self.step_on(now);
+        if self.first_run.is_some() {
+            out.push(Cmd::Cue(cue::CONFIRM));
+        }
+        out
     }
 
     fn press(&mut self, now: Timestamp, layout: &Layout, tokens: &Tokens) -> Vec<Cmd> {
@@ -3068,6 +3776,7 @@ impl App {
         }
         self.pressed = Some(target);
         self.focus = None;
+        self.opened_from = None;
         // A press anywhere else leaves a hotkey being set as it was.
         if let Some((i, _)) = self.system.binding
             && target != Target::Bind(i)
@@ -3159,6 +3868,30 @@ impl App {
         }
     }
 
+    /// Page Up and Page Down go `view` px along `scroller`, less what the edge of
+    /// one screen shows of the next; Home and End to its ends: it glides there as a
+    /// wheel's notch does. Whether `key` is one of them.
+    fn page_key(
+        &mut self,
+        key: Key,
+        scroller: Scroller,
+        (view, max): (f64, f64),
+        now: Timestamp,
+        tokens: &Tokens,
+    ) -> bool {
+        use glint_core::hotkey::Key as H;
+        let page = (view - tokens.layout.edge).max(tokens.layout.row);
+        let by = match key {
+            Key::Other(H::PageUp) => -page,
+            Key::Other(H::PageDown) => page,
+            Key::Other(H::Home) => f64::NEG_INFINITY,
+            Key::Other(H::End) => f64::INFINITY,
+            _ => return false,
+        };
+        self.scroll_to(scroller, by, max, true, now, tokens);
+        true
+    }
+
     /// Brings the place `r` of `scroller` (laid out as the page is shown now) whole
     /// within `band`, the page reaching `max`. Moved by the keys (`glide` at that
     /// time), the page glides there as a wheel's notch does, from where it is going;
@@ -3209,6 +3942,9 @@ impl App {
     /// same setting pressed some other way (Studio's handle shows the sources as a
     /// System switch does) keeps its own cue.
     fn switch_state(&self, target: Target, layout: &Layout) -> Option<bool> {
+        if self.first_run.is_some() {
+            return (target == Target::Startup).then(|| crate::system_view::switched(self, target));
+        }
         match self.tab {
             Tab::System if layout.system.switches.iter().any(|(t, _)| *t == target) => {
                 Some(crate::system_view::switched(self, target))
@@ -3274,7 +4010,7 @@ impl App {
                 }
                 // Seconds 0: the save hotkey's own length.
                 Target::Ring => vec![Cmd::Ask(Request::Save { seconds: 0 })],
-                _ => vec![Cmd::DragWindow],
+                _ => self.strip_pressed(now),
             });
             return out;
         }
@@ -3303,6 +4039,12 @@ impl App {
             && self.tab == Tab::System
         {
             return self.system_reset(i, now, layout, tokens);
+        }
+        if let Target::AddGame(list) = target
+            && self.tab == Tab::System
+            && self.first_run.is_none()
+        {
+            return self.add_game_pressed(list, now, layout, tokens);
         }
         if self.tab == Tab::System
             && self.first_run.is_none()
@@ -3356,11 +4098,32 @@ impl App {
             Target::Folder => vec![Cmd::PickFolder],
             Target::Confirm => match self.first_run {
                 Some(FirstRun::Hotkey) => self.confirm_hotkey(now),
-                Some(FirstRun::Folder) => self.finish_first_run(now),
+                Some(FirstRun::Folder) => self.keep_folder(now),
+                Some(FirstRun::Startup) => self.step_on(now),
                 None => Vec::new(),
             },
+            Target::Startup => system::turn_startup(self.system.startup),
             _ => Vec::new(),
         }
+    }
+
+    /// The window moved: the press that moves it is the first of no double click.
+    pub fn window_moved(&mut self) {
+        self.strip_press = None;
+    }
+
+    /// The strip along the window's top, pressed: the window moves with the hand;
+    /// twice, as a double click, it is maximized or restored, as by any title bar.
+    /// Full screen, it stays on its screen.
+    fn strip_pressed(&mut self, now: Timestamp) -> Vec<Cmd> {
+        if self.full.is_some() {
+            self.strip_press = None;
+            return Vec::new();
+        }
+        if self.second_press(now) {
+            return vec![Cmd::Maximize];
+        }
+        vec![Cmd::DragWindow]
     }
 
     fn confirm_hotkey(&mut self, now: Timestamp) -> Vec<Cmd> {
@@ -3370,10 +4133,8 @@ impl App {
             Cmd::Cue(cue::CONFIRM),
         ];
         if self.first_run == Some(FirstRun::Hotkey) {
-            self.first_run = Some(FirstRun::Folder);
-            self.step_at = now;
+            out.extend(self.step_on(now));
         }
-        out.shrink_to_fit();
         out
     }
 
@@ -3411,6 +4172,10 @@ impl App {
         layout: &Layout,
         tokens: &Tokens,
     ) -> Vec<Cmd> {
+        let along = (layout.system.view.h, layout.system.max_scroll());
+        if self.page_key(key, Scroller::System, along, now, tokens) {
+            return Vec::new();
+        }
         // A control that turned disabled under the keyboard refuses what would
         // change it.
         let refused = self.focus.is_some_and(|f| !crate::able::can(self, f));
@@ -3424,10 +4189,10 @@ impl App {
                 self.focus = None;
                 Vec::new()
             }
-            Key::Enter | Key::Left | Key::Right | Key::Up | Key::Down if refused => {
+            Key::Enter | Key::Space | Key::Left | Key::Right | Key::Up | Key::Down if refused => {
                 vec![Cmd::Cue(cue::FAILED)]
             }
-            Key::Enter => match self.focus {
+            Key::Enter | Key::Space => match self.focus {
                 Some(target) if !target.keyed_only() => {
                     self.touch.tap(target, now, tokens);
                     self.activate(target, now, layout, tokens)
@@ -3489,6 +4254,9 @@ impl App {
         {
             self.focus = None;
         }
+        let dragging = |app: &Self| app.editor.as_ref().is_some_and(|e| e.drag.is_some());
+        let dragged = dragging(self);
+        let popover = self.popover.clone();
         // Tab leaves a field keeping what was typed, and closes a menu, then moves on.
         let out = if key == Key::Tab && (self.typing.is_some() || self.menu.is_some()) {
             self.menu = None;
@@ -3498,12 +4266,20 @@ impl App {
         } else {
             self.key_on(key, mods, now, tokens, layout)
         };
-        // A drag is the hand's, from its press to its release: no key leaves one
-        // begun for a later press to carry out.
+        // A key that changed the edits ended the drag it came in: the hand does
+        // nothing more until it presses again.
+        if dragged && !dragging(self) {
+            self.pressed = None;
+        }
+        if self.tab == Tab::Studio {
+            self.follow_popover(popover.as_ref(), layout, tokens);
+        }
+        // A drag is the hand's, from its press to its release, and so is the view it
+        // moves: no key leaves one begun for a later press to carry out.
         if self.pressed.is_none()
             && let Some(e) = self.editor.as_mut()
         {
-            e.drag = None;
+            (e.drag, e.pan) = (None, None);
         }
         out
     }
@@ -3518,6 +4294,16 @@ impl App {
     ) -> Vec<Cmd> {
         // Setting a hotkey takes every key, before any shortcut.
         if let Some(cmds) = self.binding_key(key, mods) {
+            return cmds;
+        }
+        // Escape calls off what is dragged, before it closes anything.
+        if key == Key::Escape
+            && let Some(cmds) = self.call_off(now, tokens)
+        {
+            return cmds;
+        }
+        // Wherever text is typed, the keys that edit any of it.
+        if let Some(cmds) = self.draft_key(key, mods, now, layout, tokens) {
             return cmds;
         }
         // The search, open, takes every key.
@@ -3558,7 +4344,9 @@ impl App {
         {
             return cmds;
         }
-        if let Some(cmds) = self.export_panel_key(key, mods, now, tokens, layout) {
+        if !self.bare()
+            && let Some(cmds) = self.export_panel_key(key, mods, now, tokens, layout)
+        {
             return cmds;
         }
         // F11: full screen, and out of it.
@@ -3577,13 +4365,11 @@ impl App {
         // Then an open popover: Escape closes it, and Studio's own keys wait, so
         // nothing under it moves or goes.
         if self.tab == Tab::Studio && self.popover.is_some() && !mods.ctrl {
-            if key == Key::Escape {
-                self.popover = None;
-            }
-            return Vec::new();
+            return self.popover_key(key, mods, now, layout, tokens);
         }
         if self.first_run == Some(FirstRun::Hotkey) {
             match key {
+                Key::Enter if self.save_keys_taken() => return vec![Cmd::Cue(cue::FAILED)],
                 Key::Enter => return self.confirm_hotkey(now),
                 Key::Escape => return Vec::new(),
                 _ => {
@@ -3597,13 +4383,20 @@ impl App {
         }
         if self.first_run == Some(FirstRun::Folder) {
             return match key {
-                Key::Enter => self.finish_first_run(now),
+                Key::Enter => self.keep_folder(now),
                 Key::Letter('O') if mods.ctrl => vec![Cmd::PickFolder],
                 _ => Vec::new(),
             };
         }
+        if self.first_run == Some(FirstRun::Startup) {
+            return match key {
+                Key::Enter => self.step_on(now),
+                Key::Space => self.activate(Target::Startup, now, layout, tokens),
+                _ => Vec::new(),
+            };
+        }
         if self.tab == Tab::Clips && mods.ctrl && self.clips.field.is_none() {
-            if self.clips.opened.is_some()
+            if self.clips.showing().is_some()
                 && let Some(cmds) = self.editor_key(key, mods, now)
             {
                 return cmds;
@@ -3617,19 +4410,18 @@ impl App {
             }
         }
         if mods.ctrl {
+            // Studio's undo and layers are Studio's: elsewhere they wait, so a key
+            // never changes a scene out of sight.
+            let studio = self.tab == Tab::Studio && self.first_run.is_none();
             return match key {
                 Key::Digit(n @ 1..=3) => {
                     self.switch(Tab::ALL[usize::from(n - 1)], true, now, tokens)
                 }
-                Key::Letter('Z') if mods.shift => {
-                    let edit = self.studio.redo();
-                    self.send_profile(edit, now)
-                }
-                Key::Letter('Z') => {
+                Key::Letter('Z') if studio && !mods.shift => {
                     let edit = self.studio.undo();
                     self.send_profile(edit, now)
                 }
-                Key::Letter('Y') => {
+                Key::Letter('Z' | 'Y') if studio => {
                     let edit = self.studio.redo();
                     self.send_profile(edit, now)
                 }
@@ -3639,7 +4431,7 @@ impl App {
                 }
                 // The selected layer forward or back, as its row's arrows (up the
                 // layers panel is forward).
-                Key::Up | Key::Down if self.tab == Tab::Studio && self.first_run.is_none() => {
+                Key::Up | Key::Down if studio => {
                     let edit = self.studio.reorder(key == Key::Up);
                     self.send_profile(edit, now)
                 }
@@ -3794,17 +4586,5 @@ pub fn corner_of(right: bool, bottom: bool) -> Corner {
         (true, false) => Corner::TopRight,
         (false, true) => Corner::BottomLeft,
         (true, true) => Corner::BottomRight,
-    }
-}
-
-/// A clip's file on the clipboard (`CardCopy`, `ClipCopy`) or shown in Explorer,
-/// with its cue, as an export's are; nothing without a file.
-fn file_cmds(target: Target, path: Option<std::path::PathBuf>) -> Vec<Cmd> {
-    let Some(path) = path else {
-        return Vec::new();
-    };
-    match target {
-        Target::CardCopy(_) | Target::ClipCopy => vec![Cmd::CopyFile(path), Cmd::Cue(cue::CONFIRM)],
-        _ => vec![Cmd::Reveal(path), Cmd::Cue(cue::SELECT)],
     }
 }

@@ -9,17 +9,18 @@
 #![expect(unsafe_code, reason = "FFI: each unsafe block states its invariant")]
 
 use windows::Win32::Media::MediaFoundation::{
-    CLSID_MSAACDecMFT, IMFSample, IMFSourceReader, IMFTransform, MF_E_NOTACCEPTING,
-    MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION,
+    CLSID_MSAACDecMFT, IMFSample, IMFSourceReader, IMFSourceReaderEx, IMFTransform,
+    MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION,
     MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_NUM_CHANNELS,
     MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
     MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_USER_DATA,
-    MFAudioFormat_AAC, MFAudioFormat_Float, MFCreateMediaType, MFCreateMemoryBuffer,
-    MFCreateSample, MFMediaType_Audio, MFMediaType_Video, MFT_MESSAGE_COMMAND_FLUSH,
-    MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES,
-    MFVideoArea, MFVideoFormat_ARGB32,
+    MF_XVP_DISABLE_FRC, MFAudioFormat_AAC, MFAudioFormat_Float, MFCreateMediaType,
+    MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio, MFMediaType_Video,
+    MFT_CATEGORY_VIDEO_PROCESSOR, MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoArea, MFVideoFormat_ARGB32,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::core::{GUID, Interface};
 
 /// Media Foundation's AAC decoder, raw AAC frames in, float out.
 pub struct AacDecoder {
@@ -236,7 +237,7 @@ fn bgra_at(
     // SAFETY: plain media type queries and construction on a live reader. The
     // aperture blob is read into an `MFVideoArea`, exactly its size, which outlives
     // the call.
-    unsafe {
+    let shown = unsafe {
         let native = reader.GetNativeMediaType(stream, 0)?;
         let coded = native.GetUINT64(&MF_MT_FRAME_SIZE)?;
         let mut shown = ((coded >> 32) as u32, coded as u32);
@@ -269,8 +270,35 @@ fn bgra_at(
             media_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, ((num / g) << 32) | (den / g))?;
         }
         reader.SetCurrentMediaType(stream, None, &media_type)?;
-        Ok(shown)
+        shown
+    };
+    if let Err(error) = each_picture_as_it_is(reader, stream) {
+        tracing::warn!(%error, "pictures may come at an even rate");
     }
+    Ok(shown)
+}
+
+/// Has every picture of `reader`'s video `stream` come, at its own time. Windows'
+/// video processor, which turns them to BGRA, evens their rate out by itself: of a clip
+/// with frames missing, some pictures never came and the others had other times.
+fn each_picture_as_it_is(reader: &IMFSourceReader, stream: u32) -> windows::core::Result<()> {
+    let reader: IMFSourceReaderEx = reader.cast()?;
+    for i in 0.. {
+        let mut kind = GUID::zeroed();
+        let mut transform = None;
+        // SAFETY: both out parameters outlive the call; past the last transform it is an
+        // error.
+        let there =
+            unsafe { reader.GetTransformForStream(stream, i, Some(&mut kind), &mut transform) };
+        let Some(transform) = there.ok().and(transform) else {
+            break;
+        };
+        if kind == MFT_CATEGORY_VIDEO_PROCESSOR {
+            // SAFETY: a documented attribute of the video processor, a number.
+            unsafe { transform.GetAttributes()?.SetUINT32(&MF_XVP_DISABLE_FRC, 1) }?;
+        }
+    }
+    Ok(())
 }
 
 fn gcd(a: u64, b: u64) -> u64 {

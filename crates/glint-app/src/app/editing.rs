@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use glint_core::clock::Timestamp;
 use glint_core::edits::{Aspect, Blend, EditList, Grid, Look, TITLE_US, Title, Transition};
-use glint_core::ipc::{ExportState, Response, Status};
+use glint_core::ipc::{Failure, Request, Response, Status};
 use glint_core::layout::ClipPaths;
-use glint_core::library::path_of;
+use glint_core::library::{ClipId, path_of};
 use glint_core::media::Codec;
 use glint_core::presets::{Output, Preset};
 use glint_core::tokens::Tokens;
@@ -20,11 +20,13 @@ use glint_ui::motions::EXPORT_CUE;
 use glint_ui::scene::Picture;
 
 use super::{App, Cmd, Key, Mods, Playing, Setup, Tab, cue};
-use crate::editor::{Drag, Editor, Feed, Loaded, Sending, TitleDraft, Tool, ZOOM_STEP};
+use crate::editor::{
+    Drag, Editor, Export, Feed, Heard, Loaded, Sending, TitleDraft, Tool, Trip, ZOOM_STEP,
+};
 use crate::view::{Layout, Target};
 
 /// Rows of scroll one wheel notch makes (the shell turns a notch into this many).
-pub const WHEEL_ROWS: f64 = 1.5;
+pub const WHEEL_ROWS: f64 = 3.0;
 
 /// How far ahead of a dissolve the second decoder is sent to where it starts, µs:
 /// enough for a seek and its first pictures.
@@ -32,6 +34,22 @@ const OTHER_PREROLL_US: u64 = 1_000_000;
 
 /// The least change in a fade worth telling the player: half a percent.
 const FADE_STEP: f32 = 0.005;
+
+/// Edits that could not be written are sent again after this long, then after twice as
+/// long each time.
+const AGAIN_FIRST: Duration = Duration::from_secs(1);
+/// And at least this often: their drive may be back any time.
+const AGAIN_MOST: Duration = Duration::from_secs(60);
+
+/// A clip's edits on their way to the file beside it, the newest.
+#[derive(Clone, Debug)]
+pub(super) struct Saving {
+    /// Sent, their answer not back yet.
+    pub(super) asked: u32,
+    pub(super) edits: EditList,
+    /// They could not be written: when they are sent again, and how long that waited.
+    again: Option<(Timestamp, Duration)>,
+}
 
 /// A duration in µs.
 pub fn us(d: Duration) -> u64 {
@@ -71,23 +89,80 @@ impl App {
                 id: e.id.clone(),
                 video: video.to_path_buf(),
             },
-            Cmd::LoadFilm {
-                video: video.to_path_buf(),
-            },
             // Read each time, so an edit to the file shows without a restart.
             Cmd::LoadPresets,
         ]
     }
 
-    /// What the shell read for the open clip.
+    /// The open clip's edits could not be read, its drive away perhaps: they are read
+    /// once more. Nothing is asked for while they are on their way.
+    pub(super) fn read_again(&mut self) -> Option<Cmd> {
+        let e = self.editor.as_ref().filter(|e| e.locked && !e.reading)?;
+        let video = self.clip_path(&e.id)?;
+        let e = self.editor.as_mut()?;
+        e.reading = true;
+        let id = e.id.clone();
+        Some(Cmd::LoadEditor { id, video })
+    }
+
+    /// What the shell read for the open clip. Only the first that could be read counts:
+    /// the same clip opened twice in a row is read twice, and it may be edited by the
+    /// second. The tools used meanwhile then act.
     pub(super) fn take_loaded(&mut self, loaded: Loaded, now: Timestamp) -> Vec<Cmd> {
-        let Some(e) = self.editor.as_mut().filter(|e| e.id == loaded.id) else {
+        let shown = self.clip_shown();
+        let Some(e) = self
+            .editor
+            .as_mut()
+            .filter(|e| e.id == loaded.id && (!e.loaded || e.locked))
+        else {
             return Vec::new();
         };
+        e.reading = false;
+        if e.locked && loaded.edits.is_err() {
+            return Vec::new();
+        }
         e.peaks = loaded.peaks;
         e.webcam_frame = loaded.webcam;
-        e.take_saved(loaded.edits);
-        self.edits_changed(now)
+        // The library knew no length, so nothing could play: it does from here, while
+        // it is on screen.
+        if let Some(entry) = loaded.measured.filter(|_| e.source_us == 0) {
+            e.measure(entry);
+            let tracks = e.measured.as_ref().map_or(&[][..], |m| &m.tracks);
+            self.playback = self.playback.next(e.duration(), tracks.len());
+            for (mix, track) in self.playback.mix.tracks.iter_mut().zip(tracks) {
+                mix.derived = track.derived;
+            }
+            if shown {
+                self.playback.transport.play(now);
+                if self.opening {
+                    self.playback.transport.hold(now);
+                }
+            }
+        }
+        let saved = e.newer.take().map_or(loaded.edits, |newer| Ok(Some(newer)));
+        e.take_saved(saved);
+        let early = std::mem::take(&mut e.early);
+        self.keep_measured();
+        let mut out = self.edits_changed(now);
+        for (tool, t) in early {
+            out.extend(self.tool_at(tool, t, now));
+        }
+        out
+    }
+
+    /// The open clip's entry has what its own file said of it, where the library, as
+    /// just read, knows no length.
+    pub(super) fn keep_measured(&mut self) {
+        let Some(m) = self.editor.as_ref().and_then(|e| e.measured.as_ref()) else {
+            return;
+        };
+        let bare = |x: &&mut glint_core::library::Entry| x.id == m.id && x.duration_ms == 0;
+        if let Some(entry) = self.clips.index.entries.iter_mut().find(bare) {
+            entry.duration_ms = m.duration_ms;
+            entry.codec = m.codec;
+            (entry.width, entry.height, entry.fps) = (m.width, m.height, m.fps);
+            entry.tracks.clone_from(&m.tracks);
+        }
     }
 
     /// A filmstrip picture of `from` (a video file) at `at_us` in it.
@@ -142,17 +217,63 @@ impl App {
                 if let Some(e) = self.editor.as_mut() {
                     e.film.clear();
                     e.film_from = Some(pictures.clone());
+                    // Both decoders open again: a dissolve's second is sent to its
+                    // place again.
+                    e.other_synced = None;
+                }
+                self.other_frame = None;
+                // One still opening waits for these pictures, not the clip's own.
+                if self.opening {
+                    self.player_frame = None;
                 }
                 out.push(Cmd::Player(Playing::Open {
                     path: video,
                     tracks,
                     pictures: webcam.then(|| pictures.clone()),
                 }));
-                out.push(Cmd::LoadFilm { video: pictures });
+                // One still opening has its film read as it sets off.
+                if !self.opening {
+                    out.push(Cmd::LoadFilm { video: pictures });
+                }
             }
         }
         out.push(self.gains());
         out.push(self.sync(now));
+        out
+    }
+
+    /// The open clip in a new player, the one before gone: at the same place, as
+    /// loud, playing on if it was. Its thumbnail shows until the first picture.
+    pub(super) fn play_anew(&mut self, now: Timestamp) -> Vec<Cmd> {
+        // One still opening goes on standing at its start until it can be seen.
+        if !self.opening {
+            self.playback.transport.let_go(now);
+        }
+        self.player_frame = None;
+        self.other_frame = None;
+        let Some(e) = self.editor.as_mut() else {
+            return Vec::new();
+        };
+        // The new one has been told nothing.
+        e.synced = None;
+        e.other_synced = None;
+        e.faded = (1.0, 0.0);
+        let (id, webcam) = (e.id.clone(), e.showing_webcam);
+        // Its film was read with the GPU too, and may have been cut short.
+        let film = e.film_from.clone().filter(|_| !self.opening);
+        let film = film.map(|video| Cmd::LoadFilm { video });
+        let Some(path) = self.clip_path(&id) else {
+            return Vec::new();
+        };
+        let pictures = webcam.then(|| ClipPaths::for_video(&path).webcam);
+        let tracks = self.playback.mix.tracks.len();
+        let open = Playing::Open {
+            path,
+            tracks,
+            pictures,
+        };
+        let mut out = vec![Cmd::Player(open), self.gains(), self.sync(now)];
+        out.extend(film);
         out
     }
 
@@ -171,11 +292,22 @@ impl App {
         out
     }
 
+    /// The playhead goes to `at` along the whole clip, 0 to 1.
+    pub(super) fn seek_along(&mut self, at: f32, now: Timestamp) -> Cmd {
+        let to = self.playback.transport.duration.mul_f32(at);
+        self.playhead_to(us(to), now)
+    }
+
     /// Moves the playhead to timeline `t` and tells the player.
     fn playhead_to(&mut self, t: u64, now: Timestamp) -> Cmd {
         self.playback.transport.seek(Duration::from_micros(t), now);
+        let held = self.pressed.is_some();
         if let Some(e) = self.editor.as_mut() {
             e.at_us = t;
+            // The hand brings its own way; the keys bring the view along.
+            if !held {
+                e.follow(t);
+            }
         }
         self.sync(now)
     }
@@ -186,11 +318,27 @@ impl App {
         Some(e.grid.snap(us(self.playback.transport.position(now))))
     }
 
-    /// A tool, from its key or its button.
+    /// A tool, from its key or its button, at the playhead.
     pub(super) fn tool(&mut self, tool: Tool, now: Timestamp) -> Vec<Cmd> {
-        let Some(t) = self.playhead(now) else {
-            return Vec::new();
-        };
+        self.playhead(now)
+            .map_or_else(Vec::new, |t| self.tool_at(tool, t, now))
+    }
+
+    /// A tool at timeline `t`. While the clip's saved edits are still being read it
+    /// waits for them; over ones that cannot be read, the failed cue, and they are
+    /// read again for the next.
+    fn tool_at(&mut self, tool: Tool, t: u64, now: Timestamp) -> Vec<Cmd> {
+        if let Some(e) = self.editor.as_mut().filter(|_| tool != Tool::Snap) {
+            if e.locked {
+                let mut out = vec![Cmd::Cue(cue::FAILED)];
+                out.extend(self.read_again());
+                return out;
+            }
+            if !e.loaded {
+                e.early.push((tool, t));
+                return Vec::new();
+            }
+        }
         match tool {
             Tool::Undo | Tool::Redo => {
                 let Some(e) = self.editor.as_mut() else {
@@ -724,14 +872,14 @@ impl App {
 
     /// A press on the filmstrip, on the selected piece: near an edge it trims,
     /// elsewhere on it it is carried. `None` anywhere else: the press
-    /// scrubs.
+    /// scrubs; so does one while the edits cannot change.
     fn film_press(&mut self, layout: &Layout, tokens: &Tokens) -> Option<Vec<Cmd>> {
         let film = layout.clips.player.as_ref()?.film;
         let (x, y) = self.pointer;
         if y < film.y || y >= film.y + film.h {
             return None;
         }
-        let e = self.editor.as_mut()?;
+        let e = self.editor.as_mut().filter(|e| e.editable())?;
         let i = e.selection()?;
         let span = *e.edits().spans().get(i)?;
         let reach = tokens.layout.handle;
@@ -1032,8 +1180,12 @@ impl App {
     }
 
     /// The render button (and Ctrl+E): renders the edits to where they go, or
-    /// stops the render running, wherever it was going.
+    /// stops the render running, wherever it was going. Before the clip's saved edits
+    /// are read, the failed cue: the file would be without them.
     pub(super) fn render(&mut self) -> Vec<Cmd> {
+        if self.editor.as_ref().is_some_and(|e| !e.loaded) {
+            return vec![Cmd::Cue(cue::FAILED)];
+        }
         let running = self
             .editor
             .as_ref()
@@ -1100,6 +1252,18 @@ impl App {
         self.destination()
             .and_then(|i| self.presets.presets.get(i))
             .is_some_and(|p| p.size_mb > 0.0)
+    }
+
+    /// How many of the settings of how the picture is encoded matter for what is
+    /// chosen: none for a copy in the clip's own format, and not the last where a
+    /// place's one cap decides it.
+    pub fn outs_shown(&self) -> usize {
+        use crate::clips_view::{OUTS, offered_caps};
+        match self.output.codec {
+            None => 0,
+            Some(_) if self.capped() && offered_caps(self).is_empty() => OUTS - 1,
+            Some(_) => OUTS,
+        }
     }
 
     /// The export page's format chosen: the clip's own keeps its size
@@ -1374,7 +1538,7 @@ impl App {
         tokens: &Tokens,
         layout: &Layout,
     ) -> Option<Vec<Cmd>> {
-        if self.tab != Tab::Clips || self.clips.opened.is_none() || self.clips.field.is_some() {
+        if self.tab != Tab::Clips || self.clips.showing().is_none() || self.clips.field.is_some() {
             return None;
         }
         let (panel, page) = self.editor.as_ref().map(|e| (e.panel, e.page))?;
@@ -1473,100 +1637,292 @@ impl App {
         self.clip_path(made)
     }
 
+    /// The open clip's last render's trip to the webhook, if it was sent.
+    pub fn sending(&self) -> Option<Sending> {
+        let e = self.editor.as_ref()?;
+        let made = e.made.as_ref()?;
+        let trip = self
+            .trips
+            .iter()
+            .find(|t| t.clip == e.id && t.made == *made);
+        trip.map(|t| t.state)
+    }
+
+    /// Clip `id`'s render on its way to the webhook, as the clip opens: the newest.
+    pub(super) fn on_its_way(&self, id: &str) -> Option<ClipId> {
+        let on = |t: &&Trip| t.clip == id && t.state == Sending::Running;
+        self.trips.iter().rfind(on).map(|t| t.made.clone())
+    }
+
     /// Sends the last render to the webhook, unless it is on its way.
     fn send(&mut self) -> Vec<Cmd> {
-        let Some(path) = self.made_path().filter(|_| self.webhook) else {
-            return Vec::new();
-        };
-        let Some(e) = self.editor.as_mut() else {
-            return Vec::new();
-        };
-        if e.sending == Some(Sending::Running) {
+        if !self.webhook || self.sending() == Some(Sending::Running) {
             return Vec::new();
         }
-        e.sending = Some(Sending::Running);
-        vec![Cmd::Send(path), Cmd::Cue(cue::CONFIRM)]
+        let made = |e: &Editor| Some((e.id.clone(), e.made.clone()?));
+        let Some((clip, made)) = self.editor.as_ref().and_then(made) else {
+            return Vec::new();
+        };
+        let Some(path) = self.clip_path(&made) else {
+            return Vec::new();
+        };
+        self.trips.retain(|t| t.state == Sending::Running);
+        self.trips.push(Trip {
+            clip: clip.clone(),
+            made,
+            path: path.clone(),
+            state: Sending::Running,
+        });
+        vec![Cmd::Send { clip, path }, Cmd::Cue(cue::CONFIRM)]
     }
 
-    /// The webhook took the render, or not.
-    pub(super) fn sent(&mut self, sent: bool, now: Timestamp) -> Vec<Cmd> {
-        let reduced = self.reduced;
-        let Some(e) = self.editor.as_mut() else {
+    /// The webhook took clip `clip`'s render at `path`, or not. It is heard wherever the
+    /// user is by now; the render's own button shows it.
+    pub(super) fn sent(&mut self, clip: &str, path: &Path, sent: bool, now: Timestamp) -> Vec<Cmd> {
+        let its = |t: &Trip| t.state == Sending::Running && t.clip == clip && t.path == path;
+        let Some(i) = self.trips.iter().position(its) else {
             return Vec::new();
         };
-        if e.sending != Some(Sending::Running) {
-            return Vec::new();
-        }
-        if sent {
-            e.sending = Some(Sending::Sent(now));
-            self.glint.trigger(now, GlintKind::Full, reduced);
-            vec![Cmd::Cue(EXPORT_CUE)]
+        self.trips[i].state = if sent {
+            Sending::Sent(now)
         } else {
-            e.sending = None;
-            vec![Cmd::Cue(cue::FAILED)]
+            Sending::Failed(now)
+        };
+        if sent && self.sending() == Some(Sending::Sent(now)) {
+            self.glint.trigger(now, GlintKind::Full, self.reduced);
+        }
+        vec![Cmd::Cue(if sent { EXPORT_CUE } else { cue::FAILED })]
+    }
+
+    /// The editor goes with its clip. An export of it still running is kept.
+    pub(super) fn drop_editor(&mut self) {
+        let Some(e) = self.editor.take() else {
+            return;
+        };
+        // One only asked for, while another runs, is about to be refused.
+        if e.exporting()
+            && let Some(x) = e.export
+            && (x.job.is_some() || self.away.is_none())
+        {
+            self.away = Some((e.id, x));
         }
     }
 
-    /// The service's answer to the export request: refused (one runs, or the clip
-    /// is gone) ends it here.
-    pub(super) fn export_answer(&mut self, answer: &Response, now: Timestamp) -> Vec<Cmd> {
-        let Some(e) = self.editor.as_mut() else {
+    /// Clip `id`'s export still running, as it opens: the one asked for before it was
+    /// closed, or one the status shows (asked for before this app started).
+    pub(super) fn running_export(&mut self, id: &str) -> Option<Export> {
+        if let Some((_, x)) = self.away.take_if(|(clip, _)| clip == id) {
+            return Some(x);
+        }
+        let news = self.status.as_ref()?.export.as_ref()?;
+        let presets = &self.presets.presets;
+        let preset = presets.iter().position(|p| p.name == news.preset);
+        Export::found(news, preset).filter(|_| news.clip == id)
+    }
+
+    /// The file at `path`, asked for or a finished share's own, went on the clipboard,
+    /// or did not. What was asked for is said once it is done; a share's cue has
+    /// sounded as it finished. Copy shows the check while the last render is what
+    /// was copied last: not another clip's share that finished meanwhile.
+    pub(super) fn copied(&mut self, path: &Path, done: bool, now: Timestamp) -> Vec<Cmd> {
+        let asked = std::mem::take(&mut self.copying);
+        if !done {
+            return vec![Cmd::Cue(cue::FAILED)];
+        }
+        let copied = self.made_path().is_some_and(|made| made == path);
+        if let Some(e) = self.editor.as_mut() {
+            e.copied = copied;
+        }
+        if !asked {
+            return Vec::new();
+        }
+        self.glint.trigger(now, GlintKind::Full, self.reduced);
+        vec![Cmd::Cue(cue::CONFIRM)]
+    }
+
+    /// Edits among `cmds` go to the service, which may be away or wait for a disk:
+    /// until it answers, they are newer than the file beside their clip.
+    pub(super) fn edits_sent(&mut self, cmds: &[Cmd]) {
+        for cmd in cmds {
+            if let Cmd::Ask(Request::SaveEdits { id, edits }) = cmd {
+                let before = self.saving.remove(id);
+                let asked = before.as_ref().map_or(0, |s| s.asked) + 1;
+                let edits = (**edits).clone();
+                // The same once more waits longer; a change starts over.
+                let same = before.filter(|s| s.edits == edits);
+                let again = same.and_then(|s| s.again);
+                let saving = Saving {
+                    asked,
+                    edits,
+                    again,
+                };
+                self.saving.insert(id.clone(), saving);
+            }
+        }
+    }
+
+    /// Whether a render is still on its way to the webhook.
+    pub fn sends_waiting(&self) -> bool {
+        self.trips.iter().any(|t| t.state == Sending::Running)
+    }
+
+    /// Whether edits wait to be written beside their clips.
+    pub fn edits_waiting(&self) -> bool {
+        !self.saving.is_empty()
+    }
+
+    /// The edits that could not be written and are due again at `now`.
+    pub(super) fn edits_due(&self, now: Timestamp) -> Vec<Cmd> {
+        let due = |s: &Saving| s.asked == 0 && s.again.is_none_or(|(at, _)| now >= at);
+        let due = self.saving.iter().filter(|(_, s)| due(s));
+        due.map(|(id, s)| {
+            Cmd::Ask(Request::SaveEdits {
+                id: id.clone(),
+                edits: Box::new(s.edits.clone()),
+            })
+        })
+        .collect()
+    }
+
+    /// What kept edits from being written may be over: they are due at `now`.
+    pub(super) fn edits_again(&mut self, now: Timestamp) {
+        for again in self.saving.values_mut().filter_map(|s| s.again.as_mut()) {
+            *again = (now, AGAIN_FIRST);
+        }
+    }
+
+    /// The window closes: a drag ends as if let go, what is being typed is kept, what
+    /// plays stops, and edits that could not be written are sent once more.
+    pub(super) fn closing(&mut self, now: Timestamp) -> Vec<Cmd> {
+        let mut out = self.end_held(now);
+        out.extend(self.keep_typed(now));
+        if self.playback.transport.playing {
+            self.playback.transport.pause(now);
+            out.push(self.sync(now));
+        }
+        self.edits_again(now);
+        out
+    }
+
+    /// Clip `id`'s edits were kept beside it, or could not be.
+    pub(super) fn edits_saved(&mut self, id: &str, saved: bool, now: Timestamp) -> Vec<Cmd> {
+        // The last sent are in the file. Those that could not be kept stay here, and
+        // only their first try is heard to fail.
+        let mut heard = true;
+        if let Some(s) = self.saving.get_mut(id) {
+            if !saved {
+                heard = s.asked == 0 || s.again.is_none();
+                let wait = s
+                    .again
+                    .map_or(AGAIN_FIRST, |(_, waited)| (waited * 2).min(AGAIN_MOST));
+                s.again = Some((now + wait, wait));
+            }
+            s.asked = s.asked.saturating_sub(1);
+            if saved && s.asked == 0 {
+                self.saving.remove(id);
+            }
+        }
+        let e = self.editor.as_mut().filter(|e| e.id == id);
+        if saved {
+            if let Some(e) = e {
+                e.unsaved = None;
+            }
+            return Vec::new();
+        }
+        if let Some(e) = e {
+            e.unsaved.get_or_insert(now);
+        }
+        heard.then_some(Cmd::Cue(cue::FAILED)).into_iter().collect()
+    }
+
+    /// The service's answer to the request to export clip `id`: refused (one runs, or
+    /// the clip is gone) ends it here.
+    pub(super) fn export_answer(
+        &mut self,
+        id: &str,
+        answer: &Response,
+        now: Timestamp,
+    ) -> Vec<Cmd> {
+        let Response::Failed(why) = answer else {
             return Vec::new();
         };
-        if matches!(answer, Response::Failed(_)) && e.exporting() {
+        let open = self.editor.as_mut().filter(|e| e.id == id);
+        if let Some(e) = open.filter(|e| e.exporting()) {
             e.export = None;
             e.ember = Some(now);
+            e.disk_full = *why == Failure::DiskFull;
+            return vec![Cmd::Cue(cue::FAILED)];
+        }
+        // Closed before the answer came.
+        let closed = self.away.take_if(|(clip, x)| clip == id && x.job.is_none());
+        if closed.is_some() {
             return vec![Cmd::Cue(cue::FAILED)];
         }
         Vec::new()
     }
 
-    /// The service's status says how our export is going.
+    /// The service's status says how our export is going: the open clip's, or one
+    /// whose clip was closed since, which is heard and copied all the same.
     pub(super) fn export_news(&mut self, status: &Status, now: Timestamp) -> Vec<Cmd> {
-        let reduced = self.reduced;
-        let Some(e) = self.editor.as_mut() else {
-            return Vec::new();
-        };
-        let (Some(x), Some(news)) = (e.export.as_mut(), status.export.as_ref()) else {
-            return Vec::new();
-        };
-        let ours = news.clip == e.id
-            && news.job > x.after.unwrap_or(0)
-            && x.job.is_none_or(|j| j == news.job);
-        if !ours || x.done_at.is_some() {
-            return Vec::new();
+        let news = status.export.as_ref();
+        let before = self.status.as_ref().map_or(0, |s| s.uptime_ms);
+        if status.uptime_ms < before {
+            let open = self.editor.as_mut().and_then(|e| e.export.as_mut());
+            let closed = self.away.as_mut().map(|(_, x)| x);
+            open.into_iter().chain(closed).for_each(Export::restarted);
         }
-        x.job = Some(news.job);
-        match &news.state {
-            ExportState::Running(share) => {
-                x.share = *share;
-                x.attempt = news.attempt;
-                Vec::new()
+        let mut out = Vec::new();
+        if let Some((clip, x)) = self.away.as_mut() {
+            let shared = x.preset.is_some();
+            match x.hear(clip, news, now) {
+                Heard::Nothing => {}
+                Heard::Done(made) => {
+                    self.away = None;
+                    out.extend(self.export_made(&made, shared));
+                }
+                Heard::Failed { .. } => {
+                    self.away = None;
+                    out.push(Cmd::Cue(cue::FAILED));
+                }
+                Heard::Stopped => self.away = None,
             }
-            ExportState::Done(made) => {
-                x.share = 1.0;
-                x.done_at = Some(now);
+        }
+        let Some(e) = self.editor.as_mut() else {
+            return out;
+        };
+        let Some(x) = e.export.as_mut() else {
+            return out;
+        };
+        match x.hear(&e.id, news, now) {
+            Heard::Nothing => {}
+            Heard::Done(made) => {
                 let shared = x.preset.is_some();
                 e.made = Some(made.clone());
-                e.sending = None;
-                self.glint.trigger(now, GlintKind::Full, reduced);
-                let mut out = vec![Cmd::Cue(EXPORT_CUE)];
-                // A share goes straight on the clipboard, ready to paste.
-                if shared && let Some(path) = self.clip_path(made) {
-                    out.push(Cmd::CopyFile(path));
-                }
-                out
+                // A render under a name one sent before had is not that one.
+                self.trips.retain(|t| t.state == Sending::Running);
+                e.copied = false;
+                self.glint.trigger(now, GlintKind::Full, self.reduced);
+                out.extend(self.export_made(&made, shared));
             }
-            ExportState::Failed(_) => {
+            Heard::Failed { disk_full } => {
                 e.export = None;
                 e.ember = Some(now);
-                vec![Cmd::Cue(cue::FAILED)]
+                e.disk_full = disk_full;
+                out.push(Cmd::Cue(cue::FAILED));
             }
-            ExportState::Cancelled => {
-                e.export = None;
-                Vec::new()
-            }
+            Heard::Stopped => e.export = None,
         }
+        out
+    }
+
+    /// An export is made: its cue, and a share goes straight on the clipboard, ready
+    /// to paste.
+    fn export_made(&self, made: &str, shared: bool) -> Vec<Cmd> {
+        let mut out = vec![Cmd::Cue(EXPORT_CUE)];
+        if shared && let Some(path) = self.clip_path(made) {
+            out.push(Cmd::CopyFile(path));
+        }
+        out
     }
 
     /// A click (or Enter) on one of the editor's targets; `None` for others.
@@ -1577,8 +1933,9 @@ impl App {
         layout: &Layout,
         tokens: &Tokens,
     ) -> Option<Vec<Cmd>> {
-        self.editor.as_ref()?;
+        let fixed = !self.editor.as_ref()?.editable();
         Some(match target {
+            Target::Mute(_) | Target::Volume(..) if fixed => vec![Cmd::Cue(cue::FAILED)],
             Target::Scrub(at) => {
                 if let Some(cmds) = self.film_press(layout, tokens) {
                     return Some(cmds);
@@ -1593,6 +1950,7 @@ impl App {
                 }
                 out
             }
+            Target::Seek(at) => vec![self.seek_along(at, now)],
             Target::Tool(tool) => self.tool(tool, now),
             // The selected piece's trim handle: its edge follows the hand.
             Target::Trim(tail) => {
@@ -1644,10 +2002,11 @@ impl App {
             Target::OutSize(size) => self.out_step(Some(size), None),
             Target::OutRate(rate) => self.out_step(None, Some(rate)),
             Target::OutQuality(place) => self.out_quality(place),
-            Target::Copy => match self.made_path() {
-                Some(path) => vec![Cmd::CopyFile(path), Cmd::Cue(cue::CONFIRM)],
-                None => Vec::new(),
-            },
+            Target::Copy => {
+                let path = self.made_path()?;
+                self.copying = true;
+                vec![Cmd::CopyFile(path)]
+            }
             Target::Reveal => match self.made_path() {
                 Some(path) => vec![Cmd::Reveal(path), Cmd::Cue(cue::SELECT)],
                 None => Vec::new(),
@@ -1727,7 +2086,7 @@ impl App {
 
     /// A track's volume follows the pointer: the drag's one undo step, heard now.
     fn drag_volume(&mut self, i: usize, v: f32) -> Vec<Cmd> {
-        let Some(e) = self.editor.as_mut() else {
+        let Some(e) = self.editor.as_mut().filter(|e| e.drag.is_some()) else {
             return Vec::new();
         };
         e.drag_to(|l| {
@@ -1750,6 +2109,12 @@ impl App {
     ) -> Option<Vec<Cmd>> {
         self.editor.as_ref()?;
         let (x, _) = self.pointer;
+        if matches!(
+            pressed,
+            Target::Scrub(_) | Target::Trim(_) | Target::TitleBar(_)
+        ) {
+            self.pan_from(x, now, layout, tokens);
+        }
         Some(match pressed {
             Target::Scrub(_) | Target::Trim(_) if self.piece_drag().is_some() => {
                 self.drag_piece(x, now, layout, tokens)
@@ -1779,9 +2144,65 @@ impl App {
         })
     }
 
+    /// How fast the view moves with a drag held at `x`, past an end of the timeline
+    /// shown: faster the further past, whole `layout.edge` from it.
+    fn pan_from(&mut self, x: f64, now: Timestamp, layout: &Layout, tokens: &Tokens) {
+        let Some(film) = layout.clips.player.as_ref().map(|p| p.film) else {
+            return;
+        };
+        let past = (x - film.x - film.w).max(0.0) - (film.x - x).max(0.0);
+        let rate = (past / tokens.layout.edge).clamp(-1.0, 1.0) * tokens.motion.touch.pan;
+        if let Some(e) = self.editor.as_mut() {
+            let since = e.pan.map_or(now, |(_, at)| at);
+            e.pan = (rate != 0.0).then_some((rate, since));
+        }
+    }
+
+    /// A drag held past an end of the timeline shown carries on into what is out of
+    /// view: the view moves as long as it is held there, and what is dragged with
+    /// it. The shell calls it each frame.
+    pub fn pan_held(&mut self, now: Timestamp, layout: &Layout, tokens: &Tokens) -> Vec<Cmd> {
+        let Some((pressed, e)) = self.pressed.zip(self.editor.as_mut()) else {
+            return Vec::new();
+        };
+        let Some((rate, since)) = e.pan else {
+            return Vec::new();
+        };
+        // One frame's worth at most the constant tier, so a long pause never jumps.
+        let most = tokens.beats(tokens.tiers.constant.max_beats);
+        let took = now.saturating_since(since).min(most);
+        let beats = took.as_secs_f64() / tokens.beats(1.0).as_secs_f64();
+        let moved = e.pan_by(rate * beats);
+        e.pan = (moved || beats == 0.0).then_some((rate, now));
+        if !moved {
+            return Vec::new();
+        }
+        let out = self.editor_pointer(pressed, now, layout, tokens);
+        out.unwrap_or_default()
+    }
+
+    /// The timeline's view moves by `dx` logical px (positive on, to what comes
+    /// later) while the pointer is over it.
+    pub(super) fn editor_pan(&mut self, dx: f64, layout: &Layout) {
+        let Some(player) = layout.clips.player.as_ref() else {
+            return;
+        };
+        let at = glint_ui::scene::Rect::new(self.pointer.0, self.pointer.1, 0.0, 0.0);
+        if let Some(e) = self
+            .editor
+            .as_mut()
+            .filter(|_| player.scrub.holds(&at, 0.0))
+        {
+            e.pan_by(dx / player.film.w.max(1.0));
+        }
+    }
+
     /// The button came up: a drag's change is saved. A carried piece lands in
     /// its place; one pressed and let go where it was puts the playhead there.
     pub(super) fn editor_release(&mut self, now: Timestamp) -> Vec<Cmd> {
+        if let Some(e) = self.editor.as_mut() {
+            e.pan = None;
+        }
         if let Some(Drag::Move {
             piece,
             press_us,
@@ -1831,7 +2252,16 @@ impl App {
         tokens: &Tokens,
     ) -> Option<Vec<Cmd>> {
         let player = layout.clips.player.as_ref()?;
+        // Full screen, only the clip plays: nothing of the edit moves unseen.
+        if self.bare() {
+            return Some(Vec::new());
+        }
         let notches = -dy / (tokens.layout.row * WHEEL_ROWS).max(1.0);
+        // Shift: along the timeline, as everywhere.
+        if self.held.shift && self.editor.is_some() {
+            self.editor_pan(dy, layout);
+            return Some(Vec::new());
+        }
         let (x, y) = self.pointer;
         let inside =
             |r: glint_ui::scene::Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
@@ -1843,8 +2273,13 @@ impl App {
             return Some(Vec::new());
         }
         if inside(player.picture) {
-            let save = self.editor.as_mut()?.zoom_crop(notches)?;
-            let mut out = vec![Cmd::Ask(save)];
+            let e = self.editor.as_mut()?;
+            let before = e.edits().crop();
+            let save = e.zoom_crop(notches);
+            if e.edits().crop() == before {
+                return None;
+            }
+            let mut out: Vec<Cmd> = save.map(Cmd::Ask).into_iter().collect();
             out.extend(self.edits_changed(now));
             return Some(out);
         }
@@ -1888,7 +2323,10 @@ impl App {
         if !playing {
             return out;
         }
-        e.follow(us(at));
+        // Held, the view is the hand's.
+        if self.pressed.is_none() {
+            e.follow(us(at));
+        }
         if e.synced == Some(e.feed(at).stretch()) {
             return out;
         }
@@ -1958,6 +2396,10 @@ impl App {
                 self.other_frame = None;
             }
             out.push(Cmd::Player(order.unwrap_or(Playing::OtherOff)));
+            // It may only open now, after the volumes were sent.
+            if was.is_none() {
+                out.push(self.gains());
+            }
         }
         let Some(e) = self.editor.as_mut() else {
             return out;
@@ -1984,13 +2426,7 @@ impl App {
     /// Whether the export panel can be drawn: its clip open on Clips
     /// and not closing. Whether it shows is its own spring's.
     pub(crate) fn export_panel_live(&self) -> bool {
-        self.tab == Tab::Clips
-            && self.editor.is_some()
-            && self
-                .clips
-                .opened
-                .as_ref()
-                .is_some_and(|o| o.closing.is_none())
+        self.tab == Tab::Clips && self.editor.is_some() && self.clips.showing().is_some()
     }
 
     /// Whether something on the timeline is dragged that its readout follows:
@@ -2046,11 +2482,17 @@ impl App {
         let Some(e) = self.editor.as_ref() else {
             return false;
         };
+        let failed = match self.sending() {
+            Some(Sending::Failed(at)) => Some(at),
+            _ => None,
+        };
         e.panel_motion.moving(now)
             || e.page_motion.moving(now)
-            || e.ember.is_some_and(|at| {
-                now.saturating_since(at) < tokens.beats(tokens.motion.export.ember_beats)
-            })
+            || e.pan.is_some()
+            || [e.ember, e.unsaved, failed]
+                .into_iter()
+                .flatten()
+                .any(|at| now.saturating_since(at) < tokens.beats(tokens.motion.export.ember_beats))
             || e.export.and_then(|x| x.done_at).is_some_and(|at| {
                 now.saturating_since(at) < glint_ui::motions::export_settle::length(tokens)
             })

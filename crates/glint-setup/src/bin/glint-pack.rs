@@ -1,7 +1,8 @@
 //! `glint-pack`: `cargo xtask package`'s helper, never shipped.
 //!
 //! - `glint-pack pack <payload>`: packs the shipped programs found beside it (the
-//!   release folder) into one block and compresses it to `<payload>`.
+//!   release folder), the shader compiler and FFmpeg's pinned libraries into one
+//!   block and compresses it to `<payload>`.
 //! - `glint-pack finish <setup>`: copies the setup built beside it (now carrying the
 //!   payload) to `<setup>`.
 //! - `glint-pack icon <file>`: writes the icon the setup installs, to look at.
@@ -39,6 +40,8 @@ fn run(args: &[String]) -> Result<String, String> {
         [cmd, out] if cmd == "pack" => pack(&here, std::path::Path::new(out)),
         [cmd, out] if cmd == "finish" => {
             let setup = here.join(format!("glint-setup{}", std::env::consts::EXE_SUFFIX));
+            let bytes = std::fs::read(&setup).map_err(|e| format!("{}: {e}", setup.display()))?;
+            starts_anywhere("glint-setup", &bytes)?;
             std::fs::copy(&setup, out).map_err(|e| format!("{}: {e}", setup.display()))?;
             Ok(out.clone())
         }
@@ -52,18 +55,51 @@ fn run(args: &[String]) -> Result<String, String> {
     }
 }
 
+/// Refuses a program or library that a freshly installed Windows cannot start.
+fn starts_anywhere(name: &str, bytes: &[u8]) -> Result<(), String> {
+    let needs = glint_setup::imports::at_start(bytes).ok_or(format!("{name}: no program"))?;
+    match needs
+        .iter()
+        .find(|dll| glint_setup::imports::is_missing_somewhere(dll))
+    {
+        Some(dll) => Err(format!(
+            "{name} needs {dll} to start, which not every Windows has"
+        )),
+        None => Ok(()),
+    }
+}
+
 #[cfg(windows)]
 fn pack(here: &std::path::Path, out: &std::path::Path) -> Result<String, String> {
     use glint_setup::payload::{File, pack};
-    use glint_setup::plan::{DXC_DLL, SHIPPED};
+    use glint_setup::plan::{DXC_DLL, FFMPEG, FFMPEG_NOTICE, SHIPPED};
     let mut files = Vec::new();
     for name in SHIPPED {
-        let path = if name == DXC_DLL {
-            dxc()?
+        let bytes = if name == FFMPEG_NOTICE {
+            NOTICE.to_vec()
         } else {
-            here.join(name)
+            let pinned = FFMPEG
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, hash)| *hash);
+            let path = match pinned {
+                Some(_) => ffmpeg()?.join(name),
+                None if name == DXC_DLL => dxc()?,
+                None => here.join(name),
+            };
+            let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            starts_anywhere(name, &bytes)?;
+            if let Some(hash) = pinned {
+                let got = glint_setup::win::sha256(&bytes)?;
+                if got != hash {
+                    return Err(format!(
+                        "{} is not the pinned build: SHA-256 {got}, not {hash}",
+                        path.display()
+                    ));
+                }
+            }
+            bytes
         };
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         files.push(File {
             name: name.to_owned(),
             bytes,
@@ -87,6 +123,21 @@ fn pack(here: &std::path::Path, out: &std::path::Path) -> Result<String, String>
         block.len() / 1_000_000,
         small.len() / 1_000_000
     ))
+}
+
+/// FFmpeg's license and the source it names, shipped beside its libraries.
+#[cfg(windows)]
+const NOTICE: &[u8] = include_bytes!("../../ffmpeg/FFmpeg.txt");
+
+/// The folder of FFmpeg's libraries to ship: `GLINT_FFMPEG`, the `bin` folder
+/// `ffmpeg/build.sh` made.
+#[cfg(windows)]
+fn ffmpeg() -> Result<std::path::PathBuf, String> {
+    std::env::var_os("GLINT_FFMPEG")
+        .map(Into::into)
+        .ok_or_else(|| {
+            "set GLINT_FFMPEG to the bin folder crates/glint-setup/ffmpeg/build.sh made".to_owned()
+        })
 }
 
 /// The shader compiler to ship: `GLINT_DXC`, else the Windows SDK's

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use glint_capture::camera::Camera;
-use glint_capture::{CaptureError, CaptureSource, Frame};
+use glint_capture::{CaptureError, CaptureSource, Frame, Reading};
 use glint_core::clock::Clock;
 use glint_core::media::Bgra;
 use windows::Win32::Graphics::Direct3D11::{
@@ -167,7 +167,8 @@ fn read(
         },
         Err(error) => error,
     };
-    tracing::warn!(device = name, %stopped, "video capture device stopped");
+    // The compositor tells of it, once: it is tried again every few seconds.
+    tracing::debug!(device = name, %stopped, "video capture device stopped");
     if let Ok(mut slot) = slot.lock() {
         slot.stopped = Some(stopped);
     }
@@ -204,7 +205,7 @@ impl CaptureSource for Device {
         }))
     }
 
-    fn thumbnail(&mut self, image: &ID3D11Texture2D) -> Option<Bgra> {
+    fn thumbnail(&mut self, image: &ID3D11Texture2D) -> Option<Reading> {
         glint_capture::d3d::thumbnail(&self.device, &self.context, image)
     }
 }

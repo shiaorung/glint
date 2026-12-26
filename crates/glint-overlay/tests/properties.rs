@@ -8,6 +8,7 @@ use glint_core::events::{Hud, OverlayEvent};
 use glint_core::ipc::Failure;
 use glint_core::tokens::Tokens;
 use glint_overlay::board::{Board, SAVE_TIMEOUT};
+use glint_ui::scene::{Item, Light, Scene};
 use glint_ui::text::Fonts;
 use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, RngSeed};
@@ -63,6 +64,8 @@ enum Step {
     Hold,
     Release,
     Point(Option<(f64, f64)>),
+    /// A click on one of the places that take it, if any does.
+    Click(usize),
     Wait(u64),
 }
 
@@ -74,8 +77,57 @@ fn step(events: bool) -> impl Strategy<Value = Step> {
         1 => Just(Step::Hold),
         1 => Just(Step::Release),
         1 => prop::option::of((0.0f64..800.0, 0.0f64..800.0)).prop_map(Step::Point),
+        1 => (0usize..8).prop_map(Step::Click),
         4 => (1u64..3000).prop_map(Step::Wait),
     ]
+}
+
+/// `s` happens to `board` at `now`; a wait does nothing to it.
+fn happen(
+    board: &mut Board,
+    s: &Step,
+    now: Timestamp,
+    reduced: bool,
+    settings: &Overlay,
+    fonts: &mut Fonts,
+) {
+    let tokens = Tokens::builtin();
+    match s {
+        Step::Event(i) => board.push(event(*i), None, now, &tokens, settings, reduced),
+        Step::Hud(reading) => {
+            let hud = reading.map(|trouble| if trouble { Hud::Trouble } else { Hud::Live });
+            board.hud(hud, now, reduced);
+        }
+        Step::Hold => board.hold(now, &tokens),
+        Step::Release => board.release(now, &tokens),
+        Step::Point(p) => board.point(*p, now, &tokens, settings, fonts),
+        Step::Click(n) => {
+            let places = board.regions(now, &tokens, settings, fonts);
+            if let Some((place, hit)) = places.get(n % places.len().max(1)) {
+                board.point(Some(place.center()), now, &tokens, settings, fonts);
+                board.act(*hit, now);
+            }
+        }
+        Step::Wait(_) => {}
+    }
+}
+
+/// What can be seen of `scene`: what comes in, or a sweep of light, has no strength at
+/// its very first moment.
+fn visible(scene: Option<Scene>) -> Option<Scene> {
+    let mut scene = scene?;
+    scene.items.retain(|item| item.opacity() > 0.0);
+    for item in &mut scene.items {
+        if let Item::Light {
+            light: Light::Plate { glint, .. },
+            ..
+        } = item
+            && glint.is_some_and(|g| g.intensity <= 0.0)
+        {
+            *glint = None;
+        }
+    }
+    Some(scene)
 }
 
 /// Plays `steps`, calling `check` after each with the board and the time.
@@ -91,16 +143,9 @@ fn play(
     let mut ms = 1_000u64;
     for s in steps {
         let now = Timestamp::from_nanos(ms * 1_000_000);
-        match s {
-            Step::Event(i) => board.push(event(*i), None, now, &tokens, &settings, reduced),
-            Step::Hud(reading) => {
-                let hud = reading.map(|trouble| if trouble { Hud::Trouble } else { Hud::Live });
-                board.hud(hud, now, reduced);
-            }
-            Step::Hold => board.hold(now, &tokens),
-            Step::Release => board.release(now, &tokens),
-            Step::Point(p) => board.point(*p, now, &tokens, &settings, &mut fonts),
-            Step::Wait(d) => ms += d,
+        happen(&mut board, s, now, reduced, &settings, &mut fonts);
+        if let Step::Wait(d) = s {
+            ms += d;
         }
         let now = Timestamp::from_nanos(ms * 1_000_000);
         board.prune(now, &tokens);
@@ -148,6 +193,53 @@ proptest! {
         })?;
     }
 
+    /// A window that sleeps until the board next changes always shows it as it is,
+    /// whatever happens to the board and whenever it is looked at.
+    #[test]
+    fn a_window_asleep_never_shows_an_old_picture(
+        steps in prop::collection::vec(step(true), 1..30),
+        reduced in any::<bool>(),
+        hud in any::<bool>(),
+        style in 0u8..3,
+    ) {
+        let tokens = Tokens::builtin();
+        let settings = Overlay {
+            hud,
+            orbit: style == 0,
+            convergence: style != 2,
+            ..Overlay::default()
+        };
+        let mut fonts = Fonts::embedded();
+        let mut board = Board::new();
+        let (mut seen, mut revision, mut shown) = (Timestamp::ZERO, 0, None);
+        let mut ns = 1_000_000_000u64;
+        for s in &steps {
+            happen(&mut board, s, Timestamp::from_nanos(ns), reduced, &settings, &mut fonts);
+            let (looks, apart) = match s {
+                Step::Wait(ms) => (16, ms * 1_000_000 / 15),
+                Step::Event(_)
+                | Step::Hud(_)
+                | Step::Hold
+                | Step::Release
+                | Step::Point(_)
+                | Step::Click(_) => (1, 0),
+            };
+            for look in 0..looks {
+                ns += if look > 0 { apart } else { 0 };
+                let now = Timestamp::from_nanos(ns);
+                let heard = board.revision() != revision;
+                if heard || board.next_change(seen, &tokens).is_some_and(|at| at <= now) {
+                    if heard || board.changed(seen, now, &tokens) {
+                        shown = visible(board.scene(now, &tokens, &settings, 1.0, &mut fonts));
+                    }
+                    (seen, revision) = (now, board.revision());
+                }
+                let fresh = visible(board.scene(now, &tokens, &settings, 1.0, &mut fonts));
+                prop_assert!(shown == fresh, "an old picture at {now:?} after {s:?}");
+            }
+        }
+    }
+
     /// Everything shown leaves on its own: once the keys are up and the HUD is
     /// off, the board falls idle and still within the longest stay, so the
     /// overlay stops drawing over the game.
@@ -167,6 +259,6 @@ proptest! {
             + std::time::Duration::from_secs(10);
         board.prune(later, &tokens);
         prop_assert!(board.idle(later, &tokens), "still shown at {:?}", later);
-        prop_assert!(!board.animating(later, &tokens), "still moving at {:?}", later);
+        prop_assert!(board.next_change(later, &tokens).is_none(), "still moving at {:?}", later);
     }
 }

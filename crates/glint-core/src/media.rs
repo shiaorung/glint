@@ -269,6 +269,15 @@ pub struct Bgra {
     pub data: Arc<[u8]>,
 }
 
+/// A `size` scaled to fit within `most`, aspect kept, at least a pixel each way. Never
+/// scales up.
+pub fn fitted(size: (u32, u32), most: (u32, u32)) -> (u32, u32) {
+    let (w, h) = (f64::from(size.0.max(1)), f64::from(size.1.max(1)));
+    let scale = (f64::from(most.0) / w).min(f64::from(most.1) / h).min(1.0);
+    let to = |v: f64| ((v * scale).round() as u32).max(1);
+    (to(w), to(h))
+}
+
 impl Bgra {
     /// The pixel at `(x, y)` as `[b, g, r, a]`, or black outside the frame.
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
@@ -287,11 +296,7 @@ impl Bgra {
         if self.width == 0 || self.height == 0 {
             return self.clone();
         }
-        let scale = (f64::from(max_w) / f64::from(self.width))
-            .min(f64::from(max_h) / f64::from(self.height))
-            .min(1.0);
-        let w = ((f64::from(self.width) * scale).round() as u32).max(1);
-        let h = ((f64::from(self.height) * scale).round() as u32).max(1);
+        let (w, h) = fitted((self.width, self.height), (max_w, max_h));
         self.resized(w, h)
     }
 

@@ -25,7 +25,7 @@ use super::catch::CatchResult;
 use super::convergence::{self, Anchor, Meeting, ramp, smooth};
 use super::orbit::{self, GONE};
 use super::{CueMark, NamedMotion, TierName, at, cue_impact, uniform};
-use crate::motion::{Rest, Spring, Tween};
+use crate::motion::{Changes, Rest, Spring, Tween};
 use crate::scene::{Item, Light, Picture, Rect, Scene, Tone, WHOLE};
 
 /// How a save's clips show.
@@ -88,11 +88,13 @@ struct Pending {
     failed: Option<Timestamp>,
     /// When the clip began to unfold out of the star.
     born: Option<Timestamp>,
+    /// Its answer came and is not to show.
+    unshown: bool,
 }
 
 impl Pending {
     fn answered(self) -> bool {
-        self.failed.is_some() || self.born.is_some()
+        self.failed.is_some() || self.born.is_some() || self.unshown
     }
 }
 
@@ -236,6 +238,35 @@ impl Moment {
         self.going_at().map(|u| u + self.leave(tokens))
     }
 
+    /// When it changes: the streaks and the star they form, its answer, its clips moving
+    /// back, its presence and its way out. While it waits or stays it stands still.
+    pub fn changes(&self, tokens: &Tokens, out: &mut Changes) {
+        let fade = tokens.beats(tokens.motion.reduced.fade_beats);
+        if let Some(p) = &self.pending {
+            out.over(
+                p.press,
+                self.formed_at(tokens, p.press).saturating_since(p.press),
+            );
+            if let Some(failed) = p.failed {
+                out.over(failed, tokens.beats(tokens.motion.catch.fail_beats));
+            }
+        }
+        out.tween(&self.grow);
+        if let Some(goes) = self.going_at() {
+            out.over(goes, self.leave(tokens));
+        }
+        for c in &self.clips {
+            if let Some(born) = c.born {
+                out.over(born, self.unfold_length(tokens));
+            }
+            if !self.reduced {
+                out.spring(&c.slot);
+            } else if (c.from - c.slot.target()).abs() > 1e-9 {
+                out.over(c.moved, fade);
+            }
+        }
+    }
+
     /// The newest clip, while it shows in front.
     pub fn front(&self) -> Option<&Saved> {
         self.clips
@@ -305,6 +336,7 @@ impl Moment {
             over,
             failed: None,
             born: None,
+            unshown: false,
         });
         self.started = now;
         self.until = None;
@@ -365,6 +397,19 @@ impl Moment {
             p.failed = Some(shows);
         }
         self.until = Some(shows + hold);
+    }
+
+    /// The waiting press was answered at `now`, by an answer that is not to show: it
+    /// goes, once the star has formed.
+    pub fn unshown(&mut self, tokens: &Tokens, now: Timestamp) {
+        let Some(pending) = self.pending.filter(|p| !p.answered()) else {
+            return;
+        };
+        self.pending = Some(Pending {
+            unshown: true,
+            ..pending
+        });
+        self.until = Some(now.max(self.formed_at(tokens, pending.press)));
     }
 
     /// How far a failure has turned the star gold at `now`, 0 to 1.

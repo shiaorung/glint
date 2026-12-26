@@ -13,6 +13,8 @@
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+use crate::config::finite_in;
+
 /// What a source shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -189,15 +191,18 @@ impl Placement {
         let h = self.height.clamp(HEIGHT_RANGE.0, HEIGHT_RANGE.1) * fh;
         let w = h * aspect.max(0.01);
         let (sh, sv) = self.anchor.sides();
+        // A damaged profile's far-off source draws out of sight, not at infinity.
+        let offset = |v: f32| finite_in(v, (-OFFSET_MAX, OFFSET_MAX), 0.0) * fh;
+        let (dx, dy) = (offset(self.x), offset(self.y));
         let x = match sh {
-            -1 => self.x * fh,
-            1 => fw - w - self.x * fh,
-            _ => (fw - w) / 2.0 + self.x * fh,
+            -1 => dx,
+            1 => fw - w - dx,
+            _ => (fw - w) / 2.0 + dx,
         };
         let y = match sv {
-            -1 => self.y * fh,
-            1 => fh - h - self.y * fh,
-            _ => (fh - h) / 2.0 + self.y * fh,
+            -1 => dy,
+            1 => fh - h - dy,
+            _ => (fh - h) / 2.0 + dy,
         };
         PxRect::new(x, y, w, h)
     }
@@ -228,12 +233,16 @@ impl Placement {
             1 => fh - rect.bottom(),
             _ => rect.center().1 - fh / 2.0,
         } / fh;
+        // A rect from a far-off placement (a damaged file's) can be infinite:
+        // what is kept stays finite, so the profile it is saved in loads again,
+        // and a source with nowhere to be comes back to its anchor.
+        let offset = |v: f32| finite_in(v, (-OFFSET_MAX, OFFSET_MAX), 0.0);
         Self {
             anchor,
-            x,
-            y,
-            height: rect.h / fh,
-            width: rect.w / fh,
+            x: offset(x),
+            y: offset(y),
+            height: finite_in(rect.h / fh, HEIGHT_RANGE, 1.0),
+            width: finite_in(rect.w / fh, (0.0, WIDTH_MAX), 0.0),
         }
     }
 
@@ -257,6 +266,10 @@ impl Placement {
 
 /// Widest a bounding box gets, in frame heights: a 32:9 frame and a little over.
 pub const WIDTH_MAX: f32 = 8.0;
+
+/// Farthest a source sits from its anchor, in frame heights: past the widest
+/// frame by the widest source, out of sight.
+const OFFSET_MAX: f32 = 2.0 * WIDTH_MAX;
 
 /// How a picture fills its box.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -619,6 +632,25 @@ impl Default for Source {
 }
 
 impl Source {
+    /// Each of its numbers that is not finite takes its default: no file holds
+    /// one and loads again.
+    pub(crate) fn make_finite(&mut self) {
+        let d = Source::default();
+        let fix = |v: &mut f32, default: f32| *v = finite_in(*v, (f32::MIN, f32::MAX), default);
+        fix(&mut self.opacity, d.opacity);
+        fix(&mut self.placement.x, d.placement.x);
+        fix(&mut self.placement.y, d.placement.y);
+        fix(&mut self.placement.height, d.placement.height);
+        fix(&mut self.placement.width, d.placement.width);
+        fix(&mut self.crop.left, d.crop.left);
+        fix(&mut self.crop.top, d.crop.top);
+        fix(&mut self.crop.right, d.crop.right);
+        fix(&mut self.crop.bottom, d.crop.bottom);
+        fix(&mut self.mask.radius, d.mask.radius);
+        fix(&mut self.border.width, d.border.width);
+        fix(&mut self.transform.rotation, d.transform.rotation);
+    }
+
     /// The game, filling the frame.
     pub fn game() -> Self {
         Self {
@@ -1147,6 +1179,14 @@ pub fn captures_shown(sources: &[Source]) -> std::collections::BTreeSet<String> 
         .collect()
 }
 
+/// Whether `sources` show a display: one visible Display source is enough for
+/// the scene to be worth capturing with no game running.
+pub fn shows_display(sources: &[Source]) -> bool {
+    sources
+        .iter()
+        .any(|s| s.kind == Kind::Display && s.visible && s.opacity > 0.0)
+}
+
 /// A capture key's kind and target, as [`Source::capture_key`] made it.
 pub fn capture_of(key: &str) -> Option<(Kind, &str)> {
     if let Some(target) = key.strip_prefix("display:") {
@@ -1206,6 +1246,29 @@ mod tests {
     const FHD: (u32, u32) = (1920, 1080);
     const QHD: (u32, u32) = (2560, 1440);
     const CAM: (u32, u32) = (1280, 720);
+
+    #[test]
+    fn a_far_off_source_draws_out_of_sight_not_at_infinity() {
+        let frame = (1920.0, 1080.0);
+        for anchor in Anchor::ALL {
+            for (x, y) in [(f32::MAX, -f32::MAX), (f32::NAN, 1e30), (0.1, 0.2)] {
+                let p = Placement {
+                    anchor,
+                    x,
+                    y,
+                    ..Placement::default()
+                };
+                let r = p.rect(frame, 16.0 / 9.0);
+                let reach = (OFFSET_MAX + 1.0) * frame.1 + frame.0;
+                assert!(
+                    [r.x, r.y, r.w, r.h]
+                        .iter()
+                        .all(|v| v.is_finite() && v.abs() <= reach),
+                    "{p:?}: {r:?}"
+                );
+            }
+        }
+    }
 
     fn sizes(game: (u32, u32)) -> impl Fn(usize, &Source) -> Option<(u32, u32)> {
         move |_, s| match s.kind {

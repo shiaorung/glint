@@ -6,4 +6,4 @@ pub mod synth;
 pub mod wav;
 
 pub use checks::{CueReport, Report, check_all};
-pub use synth::{Rendered, render};
+pub use synth::{Rendered, render, render_all};

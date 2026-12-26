@@ -21,6 +21,38 @@ impl Drop for Instance {
     }
 }
 
+/// The work area of the display with handle `monitor`: all of it but the taskbar,
+/// in the desktop's pixels. `None` when that display is gone.
+#[cfg(windows)]
+pub fn work_area(monitor: isize) -> Option<glint_ui::scene::Rect> {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    // SAFETY: fills a plain struct whose size is set; a handle no longer valid is
+    // refused.
+    let known = unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut info) }.as_bool();
+    let r = info.rcWork;
+    known.then(|| {
+        glint_ui::scene::Rect::new(
+            f64::from(r.left),
+            f64::from(r.top),
+            f64::from(r.right - r.left),
+            f64::from(r.bottom - r.top),
+        )
+    })
+}
+
+/// Whether Windows has the window maximized.
+#[cfg(windows)]
+pub fn zoomed(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::IsZoomed;
+    // SAFETY: a plain query; a handle no longer valid is not maximized.
+    unsafe { IsZoomed(HWND(hwnd as *mut _)) }.as_bool()
+}
+
 /// Claims the app's single instance, or `None` when another app window runs.
 #[cfg(windows)]
 pub fn claim() -> Option<Instance> {
@@ -89,6 +121,34 @@ pub fn reduced_motion() -> bool {
         )
     };
     ok.is_ok() && !on.as_bool()
+}
+
+/// What Windows takes for a double click, as its mouse settings have it.
+#[cfg(windows)]
+pub fn double_click() -> crate::app::DoubleClick {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK,
+    };
+    // SAFETY: plain reads of the system's settings.
+    let (ms, w, h) = unsafe {
+        (
+            GetDoubleClickTime(),
+            GetSystemMetrics(SM_CXDOUBLECLK),
+            GetSystemMetrics(SM_CYDOUBLECLK),
+        )
+    };
+    crate::app::DoubleClick {
+        time: std::time::Duration::from_millis(u64::from(ms)),
+        // The first press is in the middle of the square the second has to be in.
+        reach: (f64::from(w) / 2.0, f64::from(h) / 2.0),
+    }
+}
+
+/// Windows' own defaults, off Windows.
+#[cfg(not(windows))]
+pub fn double_click() -> crate::app::DoubleClick {
+    crate::app::DoubleClick::default()
 }
 
 /// Whether reduced motion is asked for (never, off Windows).
@@ -207,40 +267,7 @@ pub fn pick_image(_hwnd: isize) -> Option<String> {
 /// when closed without a choice (for app tracks and game lists).
 #[cfg(windows)]
 pub fn pick_program(hwnd: isize) -> Option<String> {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        CoTaskMemFree,
-    };
-    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-    use windows::Win32::UI::Shell::{
-        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
-    };
-    use windows::core::{HSTRING, PCWSTR};
-    let name = HSTRING::from(glint_ui::strings::PROGRAMS);
-    let spec = HSTRING::from("*.exe");
-    // SAFETY: COM on this (the window's) thread; the filter strings outlive the
-    // dialog; the result string is freed with CoTaskMemFree after copying.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let dialog: IFileOpenDialog =
-            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let options = dialog.GetOptions().ok()?;
-        dialog
-            .SetOptions(options | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)
-            .ok()?;
-        let filters = [COMDLG_FILTERSPEC {
-            pszName: PCWSTR(name.as_ptr()),
-            pszSpec: PCWSTR(spec.as_ptr()),
-        }];
-        dialog.SetFileTypes(&filters).ok()?;
-        dialog.Show(Some(HWND(hwnd as *mut _))).ok()?;
-        let item = dialog.GetResult().ok()?;
-        let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let text = path.to_string().ok();
-        CoTaskMemFree(Some(path.0.cast()));
-        text
-    }
+    pick_file(hwnd, glint_ui::strings::PROGRAMS, "*.exe")
 }
 
 /// No program picker off Windows.
@@ -459,6 +486,31 @@ fn show_message() -> u32 {
     *ID.get_or_init(|| unsafe { RegisterWindowMessageW(SHOW_MESSAGE) })
 }
 
+/// Keeps the window off the screen while it counts as shown and is drawn to (`on`), or
+/// puts it there once what was drawn last has reached the desktop.
+#[cfg(windows)]
+pub fn cloak(hwnd: isize, on: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmFlush, DwmSetWindowAttribute};
+    use windows::core::BOOL;
+    let value = BOOL::from(on);
+    // SAFETY: our own window's handle; the attribute is a BOOL of the size given.
+    let done = unsafe {
+        if !on && let Err(error) = DwmFlush() {
+            tracing::debug!(%error, "the desktop was not waited for");
+        }
+        DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_CLOAK,
+            std::ptr::from_ref(&value).cast(),
+            size_of::<BOOL>() as u32,
+        )
+    };
+    if let Err(error) = done {
+        tracing::warn!(%error, on, "the window's cloak");
+    }
+}
+
 /// Calls `heard` on the window's thread each time Windows says a system setting
 /// changed, or another start of the app hands it a place, for as long as the
 /// window lives. False when the window could not be watched.
@@ -579,8 +631,39 @@ pub fn sizable_edges(hwnd: isize, grip: f64) -> bool {
     unsafe { SetWindowSubclass(HWND(hwnd as *mut _), Some(edges), EDGES, grip_milli) }.as_bool()
 }
 
-/// The subclass: answers which part of the window a point is on, and gives the
-/// press back once a move ends.
+/// The sides of the display `on` is on that a taskbar hides at: left, top, right,
+/// bottom.
+#[cfg(windows)]
+fn hidden_taskbars(on: &windows::Win32::Foundation::RECT) -> [bool; 4] {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+    };
+    use windows::Win32::UI::Shell::{
+        ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA, SHAppBarMessage,
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    // SAFETY: plain queries into a local whose size is set.
+    let known = unsafe {
+        let monitor = MonitorFromRect(on, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(monitor, &mut info)
+    };
+    [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM].map(|side| {
+        let mut asked = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            uEdge: side,
+            rc: info.rcMonitor,
+            ..APPBARDATA::default()
+        };
+        // SAFETY: a query of the shell with a local whose size is set.
+        known.as_bool() && unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut asked) } != 0
+    })
+}
+
+/// The subclass: answers which part of the window a point is on, gives the press
+/// back once a move ends, and keeps a maximized window clear of a hidden taskbar.
 #[cfg(windows)]
 unsafe extern "system" fn edges(
     hwnd: windows::Win32::Foundation::HWND,
@@ -598,7 +681,8 @@ unsafe extern "system" fn edges(
     use windows::Win32::UI::Shell::DefSubclassProc;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCLIENT, HTLEFT, HTRIGHT, HTTOP,
-        HTTOPLEFT, HTTOPRIGHT, IsZoomed, PostMessageW, WM_EXITSIZEMOVE, WM_LBUTTONUP, WM_NCHITTEST,
+        HTTOPLEFT, HTTOPRIGHT, IsZoomed, NCCALCSIZE_PARAMS, PostMessageW, WM_EXITSIZEMOVE,
+        WM_LBUTTONUP, WM_NCCALCSIZE, WM_NCHITTEST,
     };
     // SAFETY: Windows calls this for this window's messages, on its thread; the
     // next procedure (winit's) answers first.
@@ -609,6 +693,19 @@ unsafe extern "system" fn edges(
     if msg == WM_EXITSIZEMOVE && MOVING.swap(false, Ordering::Relaxed) {
         // SAFETY: posting to this thread's own window.
         let _ = unsafe { PostMessageW(Some(hwnd), WM_LBUTTONUP, WPARAM(0), LPARAM(0)) };
+        return answer;
+    }
+    if msg == WM_NCCALCSIZE && wparam.0 != 0 && !FULL.load(Ordering::Relaxed) {
+        // SAFETY: a plain query of this window.
+        if unsafe { IsZoomed(hwnd) }.as_bool() {
+            // SAFETY: with a wParam, this message's lParam points to its parameters
+            // for as long as it is handled; the first rect is the window's own area,
+            // which winit has just set to the display's work area.
+            let own = unsafe { &mut (*(lparam.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0] };
+            let rect = [own.left, own.top, own.right, own.bottom];
+            [own.left, own.top, own.right, own.bottom] =
+                crate::chrome::clear_of_taskbars(rect, hidden_taskbars(own));
+        }
         return answer;
     }
     if msg != WM_NCHITTEST || answer.0 != HTCLIENT as isize {

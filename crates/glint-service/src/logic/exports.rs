@@ -77,17 +77,18 @@ impl Exports {
         )
     }
 
-    /// Writes `edits` beside clip `id`, if the library holds it.
+    /// Writes `edits` beside clip `id`, if the library holds it. Not read yet (`None`),
+    /// it cannot say: the write looks for the clip itself.
     pub fn save_edits(
         &mut self,
         request: RequestId,
-        index: &Index,
+        index: Option<&Index>,
         root: PathBuf,
         id: ClipId,
         edits: EditList,
         out: &mut Vec<Effect>,
     ) {
-        if index.get(&id).is_none() {
+        if index.is_some_and(|i| i.get(&id).is_none()) {
             out.push(Effect::Reply(request, no_such_clip()));
             return;
         }
@@ -266,7 +267,7 @@ mod tests {
         let edits = EditList::new("a.mp4", 1_000_000, 1);
         e.save_edits(
             1,
-            &index(),
+            Some(&index()),
             "root".into(),
             "Clips/Halo/a.mp4".into(),
             edits.clone(),
@@ -276,7 +277,7 @@ mod tests {
         out.clear();
         e.save_edits(
             2,
-            &index(),
+            Some(&index()),
             "root".into(),
             "Clips/Halo/b.mp4".into(),
             edits,

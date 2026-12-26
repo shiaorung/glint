@@ -2,10 +2,12 @@
 //!
 //! - `list`: every encoder maker Windows offers, and its codecs. Reads Windows'
 //!   lists only: no GPU work.
-//! - `encode [frames] [WxH]`: opens each offer for each of its codecs on this
+//! - `encode [frames] [WxH] [kbps]`: opens each offer for each of its codecs on this
 //!   machine's GPU, encodes a gradient, and reports packets, keyframes, bytes, time,
-//!   and whether every keyframe carries its parameter sets. GPU work: run it only
-//!   when the machine is free.
+//!   and whether every keyframe carries its parameter sets. With `kbps`, encodes noise
+//!   that changes each frame at that constant bitrate, as a share held to a small size
+//!   would, and reports the frames left out. GPU work: run it only when the machine is
+//!   free.
 //!
 //! `cargo run -p glint-encode --example mf_check -- list`
 #![expect(
@@ -76,11 +78,19 @@ fn main() -> std::process::ExitCode {
         // SAFETY: turns on the device's lock, as the service's device has it.
         let _ = unsafe { multithread.SetMultithreadProtected(true) };
     }
-    let mut pixels = vec![0u8; (w * h * 4) as usize];
-    for (i, px) in pixels.chunks_mut(4).enumerate() {
+    let kbps: Option<u32> = args.get(3).and_then(|k| k.parse().ok());
+    let gradient = |i: usize| {
         let (x, y) = (i as u32 % w, i as u32 / w);
-        px.copy_from_slice(&[(x % 256) as u8, (y % 256) as u8, 128, 255]);
-    }
+        [(x % 256) as u8, (y % 256) as u8, 128, 255]
+    };
+    let mut seed = 1u32;
+    let mut noise = |_| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let [a, b, c, _] = seed.to_le_bytes();
+        [a, b, c, 255]
+    };
     let desc = D3D11_TEXTURE2D_DESC {
         Width: w,
         Height: h,
@@ -96,36 +106,57 @@ fn main() -> std::process::ExitCode {
         CPUAccessFlags: 0,
         MiscFlags: 0,
     };
-    let data = D3D11_SUBRESOURCE_DATA {
-        pSysMem: pixels.as_ptr().cast(),
-        SysMemPitch: w * 4,
-        SysMemSlicePitch: 0,
-    };
-    let mut texture = None;
-    // SAFETY: `data` points at w * h * 4 bytes alive for the call; out param valid.
-    if unsafe { device.CreateTexture2D(&desc, Some(&data), Some(&mut texture)) }.is_err() {
-        eprintln!("no texture");
-        return std::process::ExitCode::from(1);
+    let mut textures = Vec::new();
+    for _ in 0..if kbps.is_some() { 8 } else { 1 } {
+        let pixels: Vec<u8> = if kbps.is_some() {
+            (0..(w * h) as usize).flat_map(&mut noise).collect()
+        } else {
+            (0..(w * h) as usize).flat_map(gradient).collect()
+        };
+        let data = D3D11_SUBRESOURCE_DATA {
+            pSysMem: pixels.as_ptr().cast(),
+            SysMemPitch: w * 4,
+            SysMemSlicePitch: 0,
+        };
+        let mut texture = None;
+        // SAFETY: `data` points at w * h * 4 bytes alive for the call; out param valid.
+        let made = unsafe { device.CreateTexture2D(&desc, Some(&data), Some(&mut texture)) };
+        let Some(texture) = made.ok().and(texture) else {
+            eprintln!("no texture");
+            return std::process::ExitCode::from(1);
+        };
+        textures.push(texture);
     }
-    let Some(texture) = texture else {
-        return std::process::ExitCode::from(1);
-    };
     let mut failed = false;
     for offer in &offered {
         for &codec in &offer.codecs {
             let encode = Encode {
                 codec,
-                rate_control: RateControl::Vbr,
+                rate_control: match kbps {
+                    Some(_) => RateControl::Cbr,
+                    None => RateControl::Vbr,
+                },
                 bitrate_kbps: 20_000,
                 keyframe_seconds: 1.0,
                 ..Encode::default()
             };
             let settings = Settings::from_config(&encode, w, h, 60);
+            let settings = match kbps {
+                Some(kbps) => Settings {
+                    bitrate: u64::from(kbps) * 1000,
+                    peak: u64::from(kbps) * 1000,
+                    fps: 30,
+                    gop_frames: 30,
+                    ..settings
+                },
+                None => settings,
+            };
             let who = format!(
                 "{} {codec:?}",
                 offer.vendor.as_deref().unwrap_or("software")
             );
             let mut encoder = match MfEncoder::new(&device, offer.vendor.as_deref(), settings) {
+                Ok(encoder) if kbps.is_some() => encoder.whole(),
                 Ok(encoder) => encoder,
                 Err(e) => {
                     println!("{who}: does not open: {e}");
@@ -140,7 +171,8 @@ fn main() -> std::process::ExitCode {
             let mut error = None;
             for i in 0..frames {
                 let time = Timestamp::from_nanos(u64::from(i) * frame);
-                if let Err(e) = encoder.encode(&texture, time, i % gop == 0) {
+                let texture = &textures[i as usize % textures.len()];
+                if let Err(e) = encoder.encode(texture, time, i % gop == 0) {
                     error = Some(e);
                     break;
                 }
@@ -174,7 +206,13 @@ fn main() -> std::process::ExitCode {
                 start.elapsed(),
                 error.map(|e| format!(", error: {e}")).unwrap_or_default(),
             );
-            if packets.is_empty() || !first_key || with_sets < keyframes.len() || !ordered {
+            if kbps.is_some() {
+                let times: Vec<u64> = packets.iter().map(|p| p.time.as_nanos() / frame).collect();
+                let out = (0..u64::from(frames)).filter(|i| !times.contains(i));
+                println!("  left out: {:?}", out.collect::<Vec<_>>());
+            }
+            let whole = packets.len() == frames as usize;
+            if !whole || !first_key || with_sets < keyframes.len() || !ordered {
                 failed = true;
             }
         }

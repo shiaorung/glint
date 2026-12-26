@@ -114,3 +114,47 @@ impl<E: Encoder<Image = ID3D11Texture2D>> Encoder for Upload<E> {
         self.inner.flush()
     }
 }
+
+/// A `w` by `h` BGRA gradient on `device`.
+pub(crate) fn gradient(
+    device: &ID3D11Device,
+    w: u32,
+    h: u32,
+) -> Result<ID3D11Texture2D, EncodeError> {
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
+        D3D11_USAGE_DEFAULT,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for (i, px) in pixels.chunks_mut(4).enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        px.copy_from_slice(&[(x % 256) as u8, (y % 256) as u8, 128, 255]);
+    }
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: w,
+        Height: h,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: 0,
+    };
+    let data = D3D11_SUBRESOURCE_DATA {
+        pSysMem: pixels.as_ptr().cast(),
+        SysMemPitch: w * 4,
+        SysMemSlicePitch: 0,
+    };
+    let mut texture = None;
+    // SAFETY: `data` points at w * h * 4 bytes alive for the call; out param valid.
+    unsafe { device.CreateTexture2D(&desc, Some(&data), Some(&mut texture)) }
+        .map_err(|e| EncodeError::Backend(e.to_string()))?;
+    texture.ok_or_else(|| EncodeError::Backend("no texture".into()))
+}

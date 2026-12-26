@@ -60,6 +60,11 @@ impl Tween {
         self.progress(now) >= 1.0
     }
 
+    /// When it set off and for how long it moves; `None` where it goes nowhere.
+    pub fn run(&self) -> Option<(Timestamp, Duration)> {
+        (self.from.to_bits() != self.to.to_bits()).then_some((self.start, self.duration))
+    }
+
     /// Where it ends.
     pub fn target(&self) -> f64 {
         self.to

@@ -135,6 +135,8 @@ pub struct Palette {
     size: Reveal,
     /// What is typed.
     pub query: String,
+    /// It shows chosen: the next key replaces it.
+    pub fresh: bool,
     /// Everything it can find, gathered as it opened.
     pub entries: Vec<Entry>,
     /// What the query finds, best first (indices into `entries`).
@@ -156,6 +158,7 @@ impl Palette {
     pub fn open(&mut self, entries: Vec<Entry>, now: Timestamp, tokens: &Tokens) {
         self.entries = entries;
         self.query.clear();
+        self.fresh = false;
         self.refind(tokens);
         self.pill = Pill::default();
         self.resize(true, now, tokens);
@@ -176,21 +179,24 @@ impl Palette {
         self.size.go(open, now, spring, tokens, false);
     }
 
-    fn refind(&mut self, tokens: &Tokens) {
+    /// What is typed changed: it finds again, the best chosen.
+    pub fn refind(&mut self, tokens: &Tokens) {
         self.hits = find(&self.entries, &self.query, tokens.island.search.rows);
         self.at = 0;
         self.pill.stop();
     }
 
-    /// Text typed: it finds again, the best chosen.
+    /// Text typed: it finds again.
     pub fn typed(&mut self, text: &str, tokens: &Tokens) {
-        self.query.push_str(text);
-        self.refind(tokens);
+        if crate::typed::put(&mut self.query, &mut self.fresh, text) {
+            self.refind(tokens);
+        }
     }
 
     /// Backspace: the last letter goes, and it finds again.
     pub fn backspace(&mut self, tokens: &Tokens) {
-        if self.query.pop().is_some() {
+        if !self.query.is_empty() {
+            crate::typed::back(&mut self.query, &mut self.fresh);
             self.refind(tokens);
         }
     }

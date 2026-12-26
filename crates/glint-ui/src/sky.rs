@@ -408,6 +408,22 @@ mod tests {
     }
 
     #[test]
+    fn a_swatch_like_the_glass_still_shows_its_ring() {
+        // A white text's swatch on light glass, a black color's on dark: 3 to 1 is
+        // what a control's edge needs to be seen.
+        let tokens = Tokens::builtin();
+        for (theme, color) in [(Theme::Dark, [0.0; 3]), (Theme::Light, [1.0; 3])] {
+            let ink = rgb(tokens.palette(theme).text_secondary);
+            let rim = mix(color, ink, tokens.look.swatch_rim);
+            let glass = rgb(tokens.glass_theme(theme).tint);
+            for (name, beside) in [("color", color), ("glass", glass)] {
+                let seen = contrast(rim, beside);
+                assert!(seen >= 3.0, "{theme:?} on the {name}: {seen:.2}");
+            }
+        }
+    }
+
+    #[test]
     fn the_sky_has_its_gradient_where_no_light_reaches() {
         let tokens = Tokens::builtin();
         for theme in [Theme::Dark, Theme::Light] {

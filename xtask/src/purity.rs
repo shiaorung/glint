@@ -15,6 +15,7 @@ pub(crate) const CORE: &[&str] = &[
     "crates/glint-encode/src/software.rs",
     "crates/glint-encode/src/pick.rs",
     "crates/glint-encode/src/x264_plan.rs",
+    "crates/glint-encode/src/ff_plan.rs",
     "crates/glint-editor/src/plan.rs",
     "crates/glint-editor/src/output.rs",
     "crates/glint-setup/src/icon.rs",
@@ -43,7 +44,10 @@ pub(crate) const ADAPTERS: &[(&str, &str)] = &[
         "crates/glint-core/src/calendar.rs",
         "UtcWallClock: the wall clock read",
     ),
-    ("crates/glint-core/src/fsx.rs", "atomic file writes"),
+    (
+        "crates/glint-core/src/fsx.rs",
+        "atomic file writes and folder listings",
+    ),
     ("crates/glint-core/src/logging.rs", "the rotating log file"),
     (
         "crates/glint-core/src/paths.rs",

@@ -12,7 +12,7 @@
 
 use std::process::ExitCode;
 
-use glint_core::ipc::{Failure, Problem, Request, Response, Saved, State, Status};
+use glint_core::ipc::{Failure, Perf, Problem, Request, Response, Saved, State, Status};
 
 /// Every subcommand with its arguments.
 const COMMANDS: [(&str, &str); 7] = [
@@ -71,24 +71,49 @@ fn usage_error(why: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// Why a request has no answer.
+#[derive(Debug)]
+enum Unanswered {
+    /// No service is there to answer.
+    #[cfg_attr(
+        not(windows),
+        allow(dead_code, reason = "the service runs on Windows only")
+    )]
+    NotRunning,
+    /// One is, or may be: what came in the way.
+    Failed(String),
+}
+
+impl std::fmt::Display for Unanswered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotRunning => "the Glint service is not running",
+            Self::Failed(why) => why,
+        })
+    }
+}
+
 #[cfg(windows)]
-fn call(request: &Request) -> Result<Response, String> {
+fn call(request: &Request) -> Result<Response, Unanswered> {
     use std::time::Duration;
-    let name = glint_service::win::pipe::name(None).map_err(|e| e.to_string())?;
+    let failed = |e: &dyn std::fmt::Display| Unanswered::Failed(e.to_string());
+    let name = glint_service::win::pipe::name(None).map_err(|e| failed(&e))?;
     let mut stream =
         glint_service::win::pipe::connect(&name, Duration::from_secs(1)).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
-                "the Glint service is not running".to_owned()
+                Unanswered::NotRunning
             } else {
-                format!("cannot reach the service: {error}")
+                failed(&format!("cannot reach the service: {error}"))
             }
         })?;
-    glint_core::ipc::call(&mut stream, request).map_err(|e| e.to_string())
+    glint_core::ipc::call(&mut stream, request).map_err(|e| failed(&e))
 }
 
 #[cfg(not(windows))]
-fn call(_request: &Request) -> Result<Response, String> {
-    Err("the Glint service runs on Windows only".to_owned())
+fn call(_request: &Request) -> Result<Response, Unanswered> {
+    Err(Unanswered::Failed(
+        "the Glint service runs on Windows only".to_owned(),
+    ))
 }
 
 fn request(request: &Request) -> ExitCode {
@@ -222,18 +247,7 @@ fn print_status(s: &Status) {
         };
         println!("  hotkey   {:?}: {combo}{held}", h.action);
     }
-    let p = &s.perf;
-    let load = p
-        .encoder_percent
-        .map_or(String::new(), |l| format!(", encoder {l}%"));
-    println!(
-        "  cost     picture {:.2} ms, encode {:.2} ms a frame{load}, {} dropped;          service {:.1}% CPU, {} MB",
-        f64::from(p.picture_us) / 1000.0,
-        f64::from(p.encode_us) / 1000.0,
-        p.dropped,
-        f64::from(p.cpu_permille) / 10.0,
-        p.memory_mb
-    );
+    println!("  cost     {}", cost(&s.perf));
     println!("  clips    {}", s.clips_root);
     if let Some(last) = &s.last_save {
         println!("  last     {}", last.path);
@@ -241,6 +255,20 @@ fn print_status(s: &Status) {
     for p in &s.problems {
         println!("  problem  {}", problem_text(p));
     }
+}
+
+fn cost(p: &Perf) -> String {
+    let load = p
+        .encoder_percent
+        .map_or(String::new(), |l| format!(", encoder {l}%"));
+    format!(
+        "picture {:.2} ms, encode {:.2} ms a frame{load}, {} dropped; service {:.1}% CPU, {} MB",
+        f64::from(p.picture_us) / 1000.0,
+        f64::from(p.encode_us) / 1000.0,
+        p.dropped,
+        f64::from(p.cpu_permille) / 10.0,
+        p.memory_mb
+    )
 }
 
 fn problem_text(problem: &Problem) -> String {
@@ -267,6 +295,16 @@ mod doctor {
     //! `glint doctor` and `glint doctor --self-test`.
 
     use std::process::ExitCode;
+
+    #[cfg(any(windows, test))]
+    use glint_core::config::Config;
+    #[cfg(windows)]
+    use glint_core::ipc::Request;
+    #[cfg(any(windows, test))]
+    use glint_core::ipc::Response;
+
+    #[cfg(any(windows, test))]
+    use super::Unanswered;
 
     /// One line of the report.
     pub(crate) struct Line {
@@ -303,18 +341,16 @@ mod doctor {
     /// printed.
     #[cfg(windows)]
     pub(crate) fn games() -> ExitCode {
-        use glint_core::config::Config;
         use glint_core::games::{Verdict, classify};
-        use glint_core::paths;
-        use glint_core::schema::load;
         use glint_service::win::detect::{self, Detector};
 
+        // As the service does: scaled, a full-screen window may read a pixel short.
+        detect::see_physical_pixels();
         println!("glint doctor --games {}", env!("CARGO_PKG_VERSION"));
-        let config = std::fs::read_to_string(paths::data_dir().join("config.toml"))
-            .ok()
-            .and_then(|text| load::<Config>(&text).ok())
-            .map(|loaded| loaded.value)
-            .unwrap_or_default();
+        let (config, read) = read_config();
+        if !read.ok {
+            print(&[read]);
+        }
         let mut detector = Detector::default();
         let handles = detect::open_windows();
         // A first look starts the GPU counters' rate; the second, a second later,
@@ -387,7 +423,7 @@ mod doctor {
     }
 
     #[cfg(not(windows))]
-    pub fn games() -> ExitCode {
+    pub(crate) fn games() -> ExitCode {
         println!("Glint detects games on Windows only");
         ExitCode::from(1)
     }
@@ -466,48 +502,10 @@ mod doctor {
 
     #[cfg(windows)]
     fn machine() -> Vec<Line> {
-        use glint_core::config::Config;
-        use glint_core::paths;
-        use glint_core::schema::load;
-
-        let mut lines = Vec::new();
+        let (config, read) = read_config();
+        let mut lines = vec![read];
         let mut line = |ok: bool, what: &'static str, detail: String| {
             lines.push(Line { ok, what, detail });
-        };
-
-        // Config.
-        let config_path = paths::data_dir().join("config.toml");
-        let config = if let Ok(text) = std::fs::read_to_string(&config_path) {
-            match load::<Config>(&text) {
-                Ok(loaded) => {
-                    let unknown = if loaded.unknown_keys.is_empty() {
-                        String::new()
-                    } else {
-                        format!(", unknown keys ignored: {}", loaded.unknown_keys.join(", "))
-                    };
-                    line(
-                        true,
-                        "config",
-                        format!("{}{unknown}", config_path.display()),
-                    );
-                    loaded.value.sanitized()
-                }
-                Err(error) => {
-                    line(
-                        false,
-                        "config",
-                        format!("{}: {error}", config_path.display()),
-                    );
-                    Config::default()
-                }
-            }
-        } else {
-            line(
-                true,
-                "config",
-                format!("{} (not yet written; defaults)", config_path.display()),
-            );
-            Config::default()
         };
 
         gpu(&config, &mut line);
@@ -530,9 +528,92 @@ mod doctor {
             Err(error) => line(false, "sound", error),
         }
 
+        // Video decoders: FFmpeg's take what Windows' cannot (HEVC without the
+        // Store's extension, say). Only loaded here, nothing decoded.
+        match glint_encode::ff::version() {
+            Ok(version) => {
+                let order = glint_encode::ff_plan::order(glint_encode::ff::first());
+                line(true, "decoders", format!("{order:?}, FFmpeg {version}"));
+            }
+            // Glint works without them, as it did before them.
+            Err(error) => line(true, "decoders", format!("Windows only: {error}")),
+        }
+
         tracks(&config, &mut line);
         places(&config, &mut line);
+        lines.push(service(&super::call(&Request::Status { sources: true })));
         lines
+    }
+
+    /// `config.toml` as it is now, and its line.
+    #[cfg(windows)]
+    fn read_config() -> (Config, Line) {
+        let path = glint_core::paths::config_file();
+        config(&path, std::fs::read_to_string(&path))
+    }
+
+    /// The settings the rest is judged by, and the line that says where they are from.
+    #[cfg(any(windows, test))]
+    fn config(path: &std::path::Path, read: std::io::Result<String>) -> (Config, Line) {
+        let path = path.display();
+        let line = |ok: bool, detail: String| Line {
+            ok,
+            what: "config",
+            detail,
+        };
+        let text = match read {
+            Ok(text) => text,
+            Err(error) => {
+                let unwritten = error.kind() == std::io::ErrorKind::NotFound;
+                let detail = if unwritten {
+                    format!("{path} (not yet written; defaults)")
+                } else {
+                    format!("{path}: {error}")
+                };
+                return (Config::default(), line(unwritten, detail));
+            }
+        };
+        match glint_core::schema::load::<Config>(&text) {
+            Ok(loaded) => {
+                let unknown = if loaded.unknown_keys.is_empty() {
+                    String::new()
+                } else {
+                    format!(", unknown keys ignored: {}", loaded.unknown_keys.join(", "))
+                };
+                let config = loaded.value.sanitized();
+                (config, line(true, format!("{path}{unknown}")))
+            }
+            Err(error) => (Config::default(), line(false, format!("{path}: {error}"))),
+        }
+    }
+
+    /// The service's line, from what it answered.
+    #[cfg(any(windows, test))]
+    fn service(answer: &Result<Response, Unanswered>) -> Line {
+        let (ok, detail) = match answer {
+            Ok(Response::Status(status)) => {
+                let taken: Vec<&str> = status
+                    .hotkeys
+                    .iter()
+                    .filter(|h| !h.registered && !h.combo.is_empty())
+                    .map(|h| h.combo.as_str())
+                    .collect();
+                let running = format!("running {}, {:?}", status.version, status.state);
+                if taken.is_empty() {
+                    (true, running)
+                } else {
+                    let taken = taken.join(", ");
+                    (false, format!("{running}, hotkeys taken: {taken}"))
+                }
+            }
+            Ok(other) => (false, format!("unexpected answer {other:?}")),
+            Err(error) => (matches!(error, Unanswered::NotRunning), error.to_string()),
+        };
+        Line {
+            ok,
+            what: "service",
+            detail,
+        }
     }
 
     /// The GPU, and a short encode on it.
@@ -544,54 +625,65 @@ mod doctor {
         match glint_capture::d3d::create_device() {
             Ok(device) => {
                 line(true, "GPU", glint_capture::d3d::adapter_name(&device));
-                match glint_encode::amf::runtime_version() {
-                    Ok(version) => {
-                        line(true, "AMF", version);
-                        let mut encode = config.encode.clone();
-                        encode.keyframe_seconds = 1.0;
-                        let settings = Settings::from_config(&encode, 1920, 1080, 60);
-                        match glint_encode::amf::probe(&device, settings, 120) {
-                            Ok(p) => {
-                                line(
-                                    p.packets == p.frames && p.keyframes == 2,
-                                    "encode",
-                                    format!(
-                                        "{:?} 1920x1080: {} frames in {:.0} ms ({:.0} fps), {} keyframes, {}",
-                                        settings.codec,
-                                        p.frames,
-                                        p.elapsed.as_secs_f64() * 1000.0,
-                                        f64::from(p.frames) / p.elapsed.as_secs_f64().max(1e-9),
-                                        p.keyframes,
-                                        super::mb(p.bytes as u64)
-                                    ),
-                                );
-                                // The encoder may refuse part of the depth and open
-                                // without it: say so, the settings still
-                                // claim it.
-                                line(
-                                    p.settings == settings,
-                                    "encode settings",
-                                    if p.settings == settings {
-                                        format!("all taken, {:?} in", p.input)
-                                    } else {
-                                        format!(
-                                            "refused, opened without: {:?} {:?} {:?}, {:?} in",
-                                            settings.rate_control,
-                                            settings.depth,
-                                            settings.color,
-                                            p.input
-                                        )
-                                    },
-                                );
-                            }
-                            Err(error) => line(false, "encode", error.to_string()),
-                        }
+                // The encoders this machine offers, and the one Glint records with
+                // (the choice, or the first that opens), tried for real.
+                let offers = glint_encode::gpu::offers();
+                line(
+                    !offers.is_empty(),
+                    "encoders",
+                    if offers.is_empty() {
+                        "none found".to_owned()
+                    } else {
+                        offers
+                            .iter()
+                            .map(|o| format!("{:?} {:?}", o.choice, o.codecs))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    },
+                );
+                if let Ok(version) = glint_encode::amf::runtime_version() {
+                    line(true, "AMF", version);
+                }
+                let mut encode = config.encode.clone();
+                encode.keyframe_seconds = 1.0;
+                let settings = Settings::from_config(&encode, 1920, 1080, 60);
+                match glint_encode::gpu::probe(&device, encode.encoder, settings, 120) {
+                    Ok(p) => {
+                        line(
+                            p.packets == p.frames && p.keyframes == 2,
+                            "encode",
+                            format!(
+                                "{} {:?} 1920x1080: {} frames in {:.0} ms ({:.0} fps), {} keyframes, {}",
+                                p.backend,
+                                p.settings.codec,
+                                p.frames,
+                                p.elapsed.as_secs_f64() * 1000.0,
+                                f64::from(p.frames) / p.elapsed.as_secs_f64().max(1e-9),
+                                p.keyframes,
+                                super::mb(p.bytes as u64)
+                            ),
+                        );
+                        // The encoder may refuse part of the depth and open
+                        // without it, or another may have opened in its place:
+                        // say so, the settings still claim it.
+                        let asked = Settings {
+                            codec: p.settings.codec,
+                            ..settings
+                        };
+                        line(
+                            p.settings == asked,
+                            "encode settings",
+                            if p.settings == asked {
+                                "all taken".to_owned()
+                            } else {
+                                format!(
+                                    "refused, opened without: {:?} {:?} {:?}",
+                                    settings.rate_control, settings.depth, settings.color
+                                )
+                            },
+                        );
                     }
-                    Err(error) => line(
-                        false,
-                        "AMF",
-                        format!("{error} (Glint needs an AMD GPU for now)"),
-                    ),
+                    Err(error) => line(false, "encode", error.to_string()),
                 }
             }
             Err(error) => line(false, "GPU", error.to_string()),
@@ -658,7 +750,7 @@ mod doctor {
             .filter(|e| !e.is_empty())
             .collect();
         if !apps.is_empty() {
-            let running = glint_service::win::detect::running_apps(&apps);
+            let running = glint_service::win::detect::running_apps(&apps, &mut Default::default());
             line(
                 true,
                 "apps running",
@@ -685,9 +777,30 @@ mod doctor {
                 if config.webcam.enabled { "on" } else { "off" }
             ),
         );
+
+        // Mics, listed without opening one; one chosen by name should be among them.
+        let inputs = glint_audio::capture::inputs();
+        let chosen = config.audio.mic.device.trim();
+        line(
+            chosen.is_empty() || inputs.iter().any(|n| n.eq_ignore_ascii_case(chosen)),
+            "mics",
+            format!(
+                "{}; recording {}",
+                if inputs.is_empty() {
+                    "none".to_owned()
+                } else {
+                    inputs.join(", ")
+                },
+                if chosen.is_empty() {
+                    "the default"
+                } else {
+                    chosen
+                }
+            ),
+        );
     }
 
-    /// Where logs and clips go, and the service.
+    /// Where logs and clips go.
     #[cfg(windows)]
     fn places(
         config: &glint_core::config::Config,
@@ -714,38 +827,75 @@ mod doctor {
             Ok(()) => line(true, "clips", format!("{}{free}", root.display())),
             Err(error) => line(false, "clips", format!("{}: {error}", root.display())),
         }
-
-        // Service.
-        match super::call(&glint_core::ipc::Request::Status { sources: true }) {
-            Ok(glint_core::ipc::Response::Status(status)) => {
-                let taken: Vec<String> = status
-                    .hotkeys
-                    .iter()
-                    .filter(|h| !h.registered && !h.combo.is_empty())
-                    .map(|h| h.combo.clone())
-                    .collect();
-                line(
-                    taken.is_empty(),
-                    "service",
-                    format!(
-                        "running {}, {:?}{}",
-                        status.version,
-                        status.state,
-                        if taken.is_empty() {
-                            String::new()
-                        } else {
-                            format!(", hotkeys taken: {}", taken.join(", "))
-                        }
-                    ),
-                );
-            }
-            Ok(other) => line(false, "service", format!("unexpected answer {other:?}")),
-            Err(error) => line(true, "service", error),
-        }
     }
 
     #[cfg(windows)]
     fn free_space(path: &std::path::Path) -> Option<u64> {
         glint_service::win::disk::free_bytes(path)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use glint_core::ipc::IpcError;
+
+        /// What a service told of itself, or what kept it from it.
+        fn says(answer: &Result<Response, Unanswered>) -> bool {
+            service(answer).ok
+        }
+
+        /// A service that was not started is nothing wrong. One that is there and cannot
+        /// be spoken to is what the doctor was asked about.
+        #[test]
+        fn a_service_that_cannot_be_spoken_to_fails() {
+            assert!(says(&Ok(Response::Status(Box::default()))));
+            assert!(says(&Err(Unanswered::NotRunning)));
+            let old = IpcError::Version {
+                ours: 38,
+                theirs: 37,
+            };
+            assert!(!says(&Err(Unanswered::Failed(old.to_string()))));
+            assert!(!says(&Ok(Response::Done)));
+        }
+
+        /// A file nobody wrote yet stands for the defaults. One that is there and is not
+        /// read does not: an editor saved it as UTF-16, another program holds it.
+        #[test]
+        fn a_config_that_cannot_be_read_fails() {
+            use std::io::{Error, ErrorKind, Read};
+            let path = std::path::Path::new("config.toml");
+            let ok = |read| config(path, read).1.ok;
+            assert!(ok(Err(Error::from(ErrorKind::NotFound))));
+            assert!(ok(Ok("version = 1".to_owned())));
+            assert!(!ok(Ok("version = ".to_owned())));
+            assert!(!ok(Err(Error::from(ErrorKind::PermissionDenied))));
+            let utf16: Vec<u8> = "\u{feff}version = 1"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            let mut text = String::new();
+            assert!(!ok((&utf16[..]).read_to_string(&mut text).map(|_| text)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cost_reads_as_one_line() {
+        let perf = Perf {
+            picture_us: 310,
+            encode_us: 1_250,
+            encoder_percent: Some(12),
+            dropped: 3,
+            cpu_permille: 14,
+            memory_mb: 420,
+        };
+        assert_eq!(
+            cost(&perf),
+            "picture 0.31 ms, encode 1.25 ms a frame, encoder 12%, 3 dropped; service 1.4% CPU, 420 MB"
+        );
     }
 }

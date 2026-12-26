@@ -39,7 +39,24 @@ pub enum LogError {
     AlreadyInitialised,
 }
 
-/// Starts logging for the process `app` (for example `glint-service`) into `dir`.
+/// Logs each panic before it unwinds, then lets it go on as before. A Glint program
+/// has no console: without this one that ended, or a thread of it that did, left
+/// nothing to tell why.
+fn log_panics() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        tracing::error!(
+            why = panic.payload_as_str(),
+            thread = std::thread::current().name(),
+            at = panic.location().map(ToString::to_string),
+            "panicked"
+        );
+        before(panic);
+    }));
+}
+
+/// Starts logging for the process `app` (for example `glint-service`) into `dir`,
+/// its panics too.
 pub fn init(app: &str, dir: &Path) -> Result<LogGuard, LogError> {
     let folder_error = |source| LogError::Folder {
         path: dir.display().to_string(),
@@ -71,6 +88,7 @@ pub fn init(app: &str, dir: &Path) -> Result<LogGuard, LogError> {
         .with(stderr_layer)
         .try_init()
         .map_err(|_| LogError::AlreadyInitialised)?;
+    log_panics();
     Ok(LogGuard { _worker: worker })
 }
 
@@ -78,11 +96,17 @@ pub fn init(app: &str, dir: &Path) -> Result<LogGuard, LogError> {
 mod tests {
     use super::init;
 
+    /// One test, since a process starts its log once.
     #[test]
-    fn writes_a_rotated_file() {
+    fn writes_a_rotated_file_and_a_panic_s_last_words() {
         let dir = tempfile::tempdir().unwrap();
         let guard = init("glint-test", dir.path()).unwrap();
         tracing::info!(answer = 42, "hello from the test");
+        let worker = std::thread::Builder::new()
+            .name("glint-worker".into())
+            .spawn(|| panic!("the {} went", "GPU"))
+            .unwrap();
+        assert!(worker.join().is_err());
         drop(guard);
         let file = std::fs::read_dir(dir.path())
             .unwrap()
@@ -91,5 +115,12 @@ mod tests {
             .expect("a log file");
         let text = std::fs::read_to_string(file).unwrap();
         assert!(text.contains("hello from the test"), "{text}");
+        let panic = text
+            .lines()
+            .find(|line| line.contains("ERROR"))
+            .unwrap_or_else(|| panic!("no word of the panic: {text}"));
+        for said in ["the GPU went", "glint-worker", "logging.rs:"] {
+            assert!(panic.contains(said), "{said}: {panic}");
+        }
     }
 }

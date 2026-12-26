@@ -8,11 +8,13 @@
 //!   encoded again, one packet of lead-in first for AAC's overlap.
 //! - **Video** streams a group of pictures at a time into fragments, with the
 //!   audio that plays during it.
-//! - **Parameter sets.** Copied samples keep the clip's. In a smart render the
-//!   re-encoded pieces are made first: if their parameter sets match the clip's,
-//!   the export keeps the clip's sample entry (`avc1`, `hvc1`) and the bytes of
-//!   every copied sample; if not, parameter sets travel in band (`avc3`, `hev1`)
-//!   and copied keyframes carry the clip's again.
+//! - **Parameter sets.** Copied samples keep the clip's. A smart render asks the
+//!   encoder for one picture first: if its parameter sets match the clip's, the
+//!   export keeps the clip's sample entry (`avc1`, `hvc1`) and the bytes of every
+//!   copied sample; if not, parameter sets travel in band (`avc3`, `hev1`) and
+//!   copied keyframes carry the clip's again.
+//! - **Memory.** Each packet goes to the file as it is made, a group of pictures at
+//!   a time, however long the export is.
 
 use std::io::{Read, Seek, SeekFrom, Write};
 
@@ -22,8 +24,9 @@ use glint_encode::audio::AudioEncoder;
 use glint_encode::{EncodeError, Encoder, Settings};
 use glint_mux::mp4::{AudioTrack, Edit, File, Media, Run, Sample, SampleInfo, TrackConfig, Writer};
 use glint_mux::nal::{Kind, join_sample, kind, split_annex_b, split_sample};
-use glint_mux::{aac, avc, hevc};
+use glint_mux::{aac, av1, avc, hevc};
 
+use crate::place::{Placed, Shown};
 use crate::plan::{Mode, Part, Plan, PlanError, Step};
 
 /// Microseconds per second.
@@ -31,6 +34,10 @@ const US: i64 = 1_000_000;
 
 /// Frames per AAC packet, and the lead-in before re-encoded sound.
 const PACKET: usize = 1024;
+
+/// Packets of sound decoded or encoded between two looks at whether to stop: about
+/// 5 s of it.
+const PACKETS_AT_ONCE: usize = 256;
 
 /// Where mixed sound is joined, each side fades over this many frames (2 ms at
 /// 48 kHz): enough to hide the step, too short to hear.
@@ -60,6 +67,10 @@ pub enum ExportError {
     /// This export cannot be made from this clip.
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// A re-encoded keyframe does not carry the parameter sets its encoder began with,
+    /// which the file already names ([`export_to`]).
+    #[error("the encoder changed its parameter sets")]
+    OtherSets,
     /// Stopped on request.
     #[error("cancelled")]
     Cancelled,
@@ -91,6 +102,9 @@ pub trait Mixer<I> {
 
 /// A picture laid over a frame: itself, its top left in px, how much shows.
 pub type Over<'a> = (&'a Bgra, (i32, i32), f32);
+
+/// Told of each frame made (0 while the sound is); stops the export with an error.
+type Tick<'a> = dyn FnMut(u64) -> Result<(), ExportError> + 'a;
 
 /// Decodes one audio track's packets.
 pub trait AudioDecode {
@@ -192,11 +206,53 @@ struct AudioReady {
     decode_time: u64,
 }
 
-/// Runs `plan` on `source` with `backend`, writing the export to `out`.
+/// Runs `plan` with `backend` on what `open` gives, writing the export to it.
 /// `progress` hears the share done, 0 to 1, and stops the export by answering
-/// `false`.
+/// `false`. Where another encoder takes over in the middle, what was written is let go
+/// and the export made once more, its parameter sets in band.
+pub fn export_to<'a, B, V, A, W>(
+    plan: &Plan,
+    mut open: impl FnMut() -> Result<(Source<'a, V, A>, W), ExportError>,
+    backend: &mut B,
+    progress: &mut dyn FnMut(f32) -> bool,
+) -> Result<(Exported, W), ExportError>
+where
+    B: Backend,
+    V: Read + Seek,
+    A: Read + Seek,
+    W: Write,
+{
+    let (source, out) = open()?;
+    match export(plan, source, backend, out, progress) {
+        Err(ExportError::OtherSets) => {
+            let (source, out) = open()?;
+            run(plan, Some(Entry::InBand), source, backend, out, progress)
+        }
+        done => done,
+    }
+}
+
+/// [`export_to`] on `source` and `out`, once.
 pub fn export<B, V, A, W>(
     plan: &Plan,
+    source: Source<'_, V, A>,
+    backend: &mut B,
+    out: W,
+    progress: &mut dyn FnMut(f32) -> bool,
+) -> Result<(Exported, W), ExportError>
+where
+    B: Backend,
+    V: Read + Seek,
+    A: Read + Seek,
+    W: Write,
+{
+    run(plan, None, source, backend, out, progress)
+}
+
+/// Runs `plan`, its sample entry made as `entry` says, or as suits the encoder.
+fn run<B, V, A, W>(
+    plan: &Plan,
+    entry: Option<Entry>,
     source: Source<'_, V, A>,
     backend: &mut B,
     out: W,
@@ -216,26 +272,25 @@ where
     } = source;
     // What is written: the clip's codec, or a render's own.
     let codec = plan.settings.codec;
-    if codec == Codec::Av1 && plan.mode != Mode::Passthrough {
-        return Err(ExportError::Unsupported(
-            "AV1 clips export only uncropped and cut on keyframes".into(),
-        ));
-    }
-    let thumbnail = first_picture(plan, backend)?;
-    let mut tracks = make_audio(plan, audio, &mut audio_data, backend)?;
-
-    let firsts = firsts(plan);
-    // Smart render: the re-encoded pieces first, to settle the parameter sets.
-    let mut made: Vec<Option<Vec<Packet>>> = vec![None; plan.steps.len()];
-    if plan.mode == Mode::Smart {
-        for (i, step) in plan.steps.iter().enumerate() {
-            if !matches!(step, Step::Copy { .. }) {
-                made[i] = Some(encode_step(plan, *step, firsts[i], backend)?);
-            }
+    let all = plan.frames.max(1);
+    let mut at = 0u64;
+    let mut tick = |frames: u64| -> Result<(), ExportError> {
+        at += frames;
+        if progress(at as f32 / all as f32) {
+            Ok(())
+        } else {
+            Err(ExportError::Cancelled)
         }
-    }
+    };
+    let thumbnail = first_picture(plan, &video.samples, backend)?;
+    let mut tracks = make_audio(plan, audio, &mut audio_data, backend, &mut tick)?;
+
+    let source = (plan, video.samples.as_slice());
     let source_sets = parameter_sets(video.track.codec, &video.track.config)?;
-    let entry = entry_of(plan, &made, &source_sets);
+    let entry = match entry {
+        Some(entry) => entry,
+        None => entry_of(plan, backend, &source_sets)?,
+    };
 
     let mut sink = Sink {
         plan,
@@ -252,48 +307,27 @@ where
         tracks: &mut tracks,
         sample_entry: video.track.sample_entry,
     };
-    let mut tick = |written: u64| -> Result<(), ExportError> {
-        if progress(written as f32 / plan.frames.max(1) as f32) {
-            Ok(())
-        } else {
-            Err(ExportError::Cancelled)
-        }
-    };
     let mut encoded = 0u64;
-    for (i, step) in plan.steps.iter().enumerate() {
+    for (step, first) in plan.steps.iter().zip(firsts(plan)) {
         match *step {
             Step::Copy { from, to } => {
                 for s in &video.samples[from..to] {
                     sink.copied(read_sample(&mut video_data, s)?, s.duration, s.sync)?;
-                    tick(sink.written)?;
+                    tick(1)?;
                 }
             }
             Step::Encode { .. } | Step::Run { .. } | Step::Black { .. } => {
                 let durations = kept_durations(plan, video, *step);
                 encoded += durations.len() as u64;
-                // A black stretch is encoded whole before it is written; a picture
-                // stretch is written as it is encoded.
-                let ready = match made[i].take() {
-                    None if matches!(step, Step::Black { .. }) => {
-                        Some(encode_step(plan, *step, firsts[i], backend)?)
-                    }
-                    ready => ready,
+                let mut placed = Placed::new(durations, frame_ns(plan));
+                let mut write = |shown: Option<Shown>| -> Result<(), ExportError> {
+                    let Some(shown) = shown else { return Ok(()) };
+                    sink.encoded(&shown.packet, shown.lasts)?;
+                    tick(shown.frames)
                 };
-                if let Some(packets) = ready {
-                    for (p, d) in packets.iter().zip(durations) {
-                        sink.encoded(p, d)?;
-                        tick(sink.written)?;
-                    }
-                } else {
-                    let mut at = 0;
-                    let mut push = |p: Packet| -> Result<(), ExportError> {
-                        let d = durations.get(at).copied().unwrap_or(plan.frame_ticks);
-                        at += 1;
-                        sink.encoded(&p, d)?;
-                        tick(sink.written)
-                    };
-                    encode_step_into(plan, *step, firsts[i], backend, &mut push)?;
-                }
+                let mut push = |p: Packet| write(placed.next(p)?);
+                encode_step(source, *step, first, backend, &mut push)?;
+                write(placed.last()?)?;
             }
         }
     }
@@ -327,19 +361,12 @@ pub(crate) fn read_sample(
     Ok(bytes)
 }
 
-/// How long each frame a re-encoded `step` keeps lasts, ticks: its samples' own
-/// durations (a frame each for made frames), one of every `plan.every` kept,
-/// each lasting the frames it stands for, so the stretch keeps its length.
+/// How long each frame a re-encoded `step` keeps lasts, ticks: one of every
+/// `plan.every` is kept, each lasting the frames it stands for, so the stretch keeps
+/// its length.
 fn kept_durations(plan: &Plan, video: &File, step: Step) -> Vec<u32> {
-    let each: Vec<u32> = match step {
-        Step::Encode { from, to, .. } => {
-            video.samples[from..to].iter().map(|s| s.duration).collect()
-        }
-        Step::Copy { .. } | Step::Run { .. } | Step::Black { .. } => {
-            vec![plan.frame_ticks; step.frames() as usize]
-        }
-    };
-    each.chunks(plan.every.max(1) as usize)
+    step.lengths(&video.samples, plan.frame_ticks)
+        .chunks(plan.every.max(1) as usize)
         .map(|c| c.iter().sum())
         .collect()
 }
@@ -356,24 +383,41 @@ fn firsts(plan: &Plan) -> Vec<u64> {
         .collect()
 }
 
-/// How the export's video sample entry is made: the clip's when every re-encoded
-/// keyframe carries the clip's own parameter sets.
-fn entry_of(plan: &Plan, made: &[Option<Vec<Packet>>], source_sets: &[Vec<u8>]) -> Entry {
+/// How the export's video sample entry is made: the clip's when a smart render's
+/// encoder makes the clip's own parameter sets, as one black picture tells. They come
+/// of its settings, which are the same for every step.
+fn entry_of<B: Backend>(
+    plan: &Plan,
+    backend: &mut B,
+    source_sets: &[Vec<u8>],
+) -> Result<Entry, ExportError> {
     match plan.mode {
-        Mode::Passthrough => Entry::Source,
-        Mode::Smart => {
-            let ours = made.iter().flatten().flatten().filter(|p| p.keyframe);
-            let same = ours.into_iter().all(|p| {
-                let sets: Vec<&[u8]> = split_annex_b(&p.data)
-                    .into_iter()
-                    .filter(|n| is_parameter_set(plan.settings.codec, n))
-                    .collect();
-                sets.iter().all(|s| source_sets.iter().any(|o| o == s))
-            });
-            if same { Entry::Source } else { Entry::InBand }
-        }
-        Mode::Full => Entry::Encoded,
+        Mode::Passthrough => return Ok(Entry::Source),
+        Mode::Full => return Ok(Entry::Encoded),
+        Mode::Smart => {}
     }
+    let mut encoder = backend.encoder(plan.settings)?;
+    encoder.encode(&backend.black(plan.size)?, Timestamp::ZERO, true)?;
+    let codec = plan.settings.codec;
+    let mut packets = Vec::new();
+    while let Some(p) = encoder.receive()? {
+        packets.push(p);
+    }
+    packets.extend(encoder.flush()?);
+    let same = packets.iter().all(|p| {
+        let units = split_annex_b(&p.data);
+        units.iter().all(|n| ours(codec, n, source_sets))
+    });
+    Ok(if same && !packets.is_empty() {
+        Entry::Source
+    } else {
+        Entry::InBand
+    })
+}
+
+/// Whether `nal` is none but one of the parameter sets `sets`, if it is one at all.
+fn ours(codec: Codec, nal: &[u8], sets: &[Vec<u8>]) -> bool {
+    !is_parameter_set(codec, nal) || sets.iter().any(|s| s == nal)
 }
 
 /// How the export's video sample entry is made.
@@ -401,13 +445,20 @@ fn parameter_sets(codec: Codec, config: &[u8]) -> Result<Vec<Vec<u8>>, ExportErr
 }
 
 /// The export's first picture, small, from the backend.
-fn first_picture<B: Backend>(plan: &Plan, backend: &mut B) -> Result<Option<Bgra>, ExportError> {
+fn first_picture<B: Backend>(
+    plan: &Plan,
+    samples: &[SampleInfo],
+    backend: &mut B,
+) -> Result<Option<Bgra>, ExportError> {
     let first = plan.steps.iter().find_map(|s| match *s {
         Step::Copy { from, .. } => Some((from, from)),
         Step::Encode {
             decode_from, from, ..
         } => Some((decode_from, from)),
-        Step::Run { run, .. } => Some((run.sample(0), run.sample(0))),
+        Step::Run { run, .. } => {
+            let at = run.sample(0, samples, plan.frame_ticks);
+            Some((at, at))
+        }
         Step::Black { .. } => None,
     });
     match first {
@@ -416,26 +467,12 @@ fn first_picture<B: Backend>(plan: &Plan, backend: &mut B) -> Result<Option<Bgra
     }
 }
 
-/// Encodes one non-copy step, collecting its packets.
-fn encode_step<B: Backend>(
-    plan: &Plan,
-    step: Step,
-    first: u64,
-    backend: &mut B,
-) -> Result<Vec<Packet>, ExportError> {
-    let mut packets = Vec::new();
-    encode_step_into(plan, step, first, backend, &mut |p| {
-        packets.push(p);
-        Ok(())
-    })?;
-    Ok(packets)
-}
-
 /// Encodes one non-copy step, whose first frame is export frame `first`, handing
 /// each packet on as it is made. The first frame is a keyframe, then one every
-/// `gop_frames`. Titles over its frames are laid on them.
-fn encode_step_into<B: Backend>(
-    plan: &Plan,
+/// `gop_frames`. Titles over its frames are laid on them. Each packet carries its
+/// frame's time, [`frame_ns`] apart from 0 on.
+fn encode_step<B: Backend>(
+    (plan, samples): (&Plan, &[SampleInfo]),
     step: Step,
     first: u64,
     backend: &mut B,
@@ -453,8 +490,7 @@ fn encode_step_into<B: Backend>(
     let mut encoder = backend.encoder(plan.settings)?;
     let gop = u64::from(plan.settings.gop_frames.max(1));
     let every = u64::from(plan.every.max(1));
-    let frame_ns =
-        u64::from(plan.frame_ticks) * every * 1_000_000_000 / u64::from(plan.timescale.max(1));
+    let frame_ns = frame_ns(plan);
     // Frames fed, and frames of the stretch seen (one of every `every` is fed).
     let (mut n, mut seen) = (0u64, 0u64);
     let mut feed = |image: &B::Image| -> Result<(), ExportError> {
@@ -498,7 +534,9 @@ fn encode_step_into<B: Backend>(
                 if i >= from { feed(image) } else { Ok(()) }
             })?;
         }
-        Step::Run { run, frames, mix } => feed_run(plan, backend, run, frames, mix, &mut feed)?,
+        Step::Run { run, frames, mix } => {
+            feed_run((plan, samples), backend, run, frames, mix, &mut feed)?;
+        }
         Step::Black { frames } => {
             let black = backend.black(plan.size)?;
             for _ in 0..frames {
@@ -513,10 +551,16 @@ fn encode_step_into<B: Backend>(
     Ok(())
 }
 
-/// Feeds the frames of a run to `feed`: its pictures, each for the
+/// From one frame given to an encoder to the next, ns.
+fn frame_ns(plan: &Plan) -> u64 {
+    let ticks = u64::from(plan.frame_ticks) * u64::from(plan.every.max(1));
+    ticks * 1_000_000_000 / u64::from(plan.timescale.max(1))
+}
+
+/// Feeds the frames of a run of `samples` to `feed`: its pictures, each for the
 /// frames whose moment it holds, mixed as `mix` says.
 fn feed_run<B: Backend>(
-    plan: &Plan,
+    (plan, samples): (&Plan, &[SampleInfo]),
     backend: &mut B,
     run: crate::plan::Run,
     frames: u32,
@@ -524,6 +568,7 @@ fn feed_run<B: Backend>(
     feed: &mut dyn FnMut(&B::Image) -> Result<(), ExportError>,
 ) -> Result<(), ExportError> {
     let frames = u64::from(frames);
+    let shows = |run: crate::plan::Run, k: u64| run.sample(k, samples, plan.frame_ticks);
     let mut mixer = match mix {
         Some(_) => Some(backend.mixer(plan.size)?),
         None => None,
@@ -542,9 +587,9 @@ fn feed_run<B: Backend>(
         let with = mix.and_then(|m| m.with);
         if let (Some(other), Some(mixer)) = (with, mixer.as_mut()) {
             let mut k = k0;
-            let (from, to) = (other.sample(k0), other.sample(k1 - 1) + 1);
+            let (from, to) = (shows(other, k0), shows(other, k1 - 1) + 1);
             backend.pictures(from, to, plan.crop, plan.size, &mut |i, image| {
-                while k < k1 && other.sample(k) <= i {
+                while k < k1 && shows(other, k) <= i {
                     mixer.hold((k - k0) as usize, image)?;
                     k += 1;
                 }
@@ -552,9 +597,9 @@ fn feed_run<B: Backend>(
             })?;
         }
         let mut k = k0;
-        let (from, to) = (run.sample(k0), run.sample(k1 - 1) + 1);
+        let (from, to) = (shows(run, k0), shows(run, k1 - 1) + 1);
         backend.pictures(from, to, plan.crop, plan.size, &mut |i, image| {
-            while k < k1 && run.sample(k) <= i {
+            while k < k1 && shows(run, k) <= i {
                 match (mix, mixer.as_mut()) {
                     (Some(m), Some(mixer)) => {
                         let slot = m.with.map(|_| (k - k0) as usize);
@@ -614,10 +659,15 @@ impl<W: Write> Sink<'_, W> {
             self.set_entry_from(packet)?;
         }
         let units = split_annex_b(&packet.data);
+        let foreign = |n: &&[u8]| !ours(self.codec, n, &self.source_sets);
+        if self.entry == Entry::Source && units.iter().any(foreign) {
+            return Err(ExportError::OtherSets);
+        }
         let keep_sets = self.entry == Entry::InBand;
         let data = match self.codec {
-            Codec::Av1 => glint_mux::av1::to_sample(&packet.data)
-                .map_err(|e| ExportError::Read(e.to_string()))?,
+            Codec::Av1 => {
+                av1::to_sample(&packet.data).map_err(|e| ExportError::Read(e.to_string()))?
+            }
             Codec::H264 | Codec::Hevc => join_sample(units.into_iter().filter(|n| {
                 !matches!(kind(self.codec, n), Kind::Framing)
                     && (keep_sets || !is_parameter_set(self.codec, n))
@@ -630,7 +680,8 @@ impl<W: Write> Sink<'_, W> {
         })
     }
 
-    /// Full render: the sample entry from the first keyframe's parameter sets.
+    /// Full render: the sample entry from the first keyframe's parameter sets, or an
+    /// AV1 one's sequence header.
     fn set_entry_from(&mut self, packet: &Packet) -> Result<(), ExportError> {
         let units = split_annex_b(&packet.data);
         let pick = |k: Kind| -> Vec<&[u8]> {
@@ -640,24 +691,23 @@ impl<W: Write> Sink<'_, W> {
                 .filter(|n| kind(self.codec, n) == k)
                 .collect()
         };
-        let bad = |e: glint_mux::MuxError| ExportError::Encode(EncodeError::Backend(e.to_string()));
-        let (sps, pps) = (pick(Kind::Sps), pick(Kind::Pps));
-        let first_sps = *sps.first().ok_or(ExportError::Encode(EncodeError::Backend(
-            "no SPS in the first keyframe".into(),
-        )))?;
+        let bad = |why: String| ExportError::Encode(EncodeError::Backend(why));
+        let failed = |e: glint_mux::MuxError| bad(e.to_string());
+        let one = |k: Kind| {
+            let first = pick(k).first().copied();
+            first.ok_or_else(|| bad(format!("no {k:?} in the first keyframe")))
+        };
         let (name, config) = match self.codec {
-            Codec::H264 => (*b"avc1", avc::config_record(first_sps, &pps).map_err(bad)?),
-            Codec::Hevc => {
-                let vps = pick(Kind::Vps);
-                let vps = *vps.first().ok_or(ExportError::Encode(EncodeError::Backend(
-                    "no VPS in the first keyframe".into(),
-                )))?;
-                (
-                    *b"hvc1",
-                    hevc::config_record(vps, first_sps, &pps).map_err(bad)?,
-                )
-            }
-            Codec::Av1 => return Err(ExportError::Unsupported("AV1 re-encode".into())),
+            Codec::H264 => (
+                *b"avc1",
+                avc::config_record(one(Kind::Sps)?, &pick(Kind::Pps)).map_err(failed)?,
+            ),
+            Codec::Hevc => (
+                *b"hvc1",
+                hevc::config_record(one(Kind::Vps)?, one(Kind::Sps)?, &pick(Kind::Pps))
+                    .map_err(failed)?,
+            ),
+            Codec::Av1 => (*b"av01", av1::config_of(&packet.data).map_err(failed)?),
         };
         self.source_entry = (name, config);
         self.sample_entry = name;
@@ -790,6 +840,7 @@ fn make_audio<B: Backend, A: Read + Seek>(
     audio: &[AudioTrack],
     data: &mut A,
     backend: &mut B,
+    tick: &mut Tick<'_>,
 ) -> Result<Vec<AudioReady>, ExportError> {
     let any_enabled = plan
         .audio
@@ -797,6 +848,7 @@ fn make_audio<B: Backend, A: Read + Seek>(
         .any(|o| audio.get(o.track).is_some_and(|t| t.enabled));
     let mut out = Vec::new();
     for (n, plan_track) in plan.audio.iter().enumerate() {
+        tick(0)?;
         let Some(track) = audio.get(plan_track.track) else {
             continue;
         };
@@ -851,7 +903,7 @@ fn make_audio<B: Backend, A: Read + Seek>(
                     decode_time: 0,
                 }
             }
-            None => mix(plan_track, audio, data, backend, id, enabled)?,
+            None => mix(plan_track, audio, data, backend, (id, enabled), tick)?,
         };
         out.push(ready);
     }
@@ -865,13 +917,13 @@ fn mix<B: Backend, A: Read + Seek>(
     audio: &[AudioTrack],
     data: &mut A,
     backend: &mut B,
-    id: u32,
-    enabled: bool,
+    place: (u32, bool),
+    tick: &mut Tick<'_>,
 ) -> Result<AudioReady, ExportError> {
     let track = audio
         .get(out.track)
         .ok_or_else(|| ExportError::Read(format!("no audio track {}", out.track)))?;
-    let (mut pcm, joins) = cut(&out.parts, track, data, backend)?;
+    let (mut pcm, joins) = cut(&out.parts, track, data, backend, tick)?;
     for s in &mut pcm {
         *s *= out.volume;
     }
@@ -885,7 +937,7 @@ fn mix<B: Backend, A: Read + Seek>(
                 more.rate, track.rate
             )));
         }
-        let (theirs, _) = cut(&out.parts, more, data, backend)?;
+        let (theirs, _) = cut(&out.parts, more, data, backend, tick)?;
         for (s, t) in pcm.iter_mut().zip(theirs) {
             *s += t * volume;
         }
@@ -907,7 +959,7 @@ fn mix<B: Backend, A: Read + Seek>(
     for s in &mut pcm {
         *s = s.clamp(-1.0, 1.0);
     }
-    encode_track(&pcm, track, backend, id, enabled)
+    encode_track(&pcm, track, backend, place, tick)
 }
 
 /// `track` decoded and cut to `parts` (silence for gaps), stereo at its rate, and
@@ -918,6 +970,7 @@ fn cut<B: Backend, A: Read + Seek>(
     track: &AudioTrack,
     data: &mut A,
     backend: &mut B,
+    tick: &mut Tick<'_>,
 ) -> Result<(Vec<f32>, Vec<usize>), ExportError> {
     let rate = i64::from(track.rate.max(1));
     let mut pcm: Vec<f32> = Vec::new();
@@ -955,7 +1008,7 @@ fn cut<B: Backend, A: Read + Seek>(
                     frames(out_us, rate),
                     frames(tail_us, rate),
                 );
-                let mut kept = decode(track, from, to, data, backend)?;
+                let mut kept = decode(track, (from, to), data, backend, tick)?;
                 // At another speed: as long as it plays.
                 if out_us == to_us - from_us {
                     kept.resize((lead + body + tail) * 2, 0.0);
@@ -967,6 +1020,13 @@ fn cut<B: Backend, A: Read + Seek>(
                     frames(fade_in_us, rate),
                     frames(fade_out_us, rate),
                 );
+                // Nothing laid yet: it is the sound, whole, and no copy is made of it.
+                if pcm.is_empty() && at == 0 && lead == 0 {
+                    pcm = kept;
+                    cursor = body;
+                    straight = tail == 0 && fade_out_us == 0;
+                    continue;
+                }
                 // Its own place starts at `at`; its lead plays before.
                 let start = at.saturating_sub(lead);
                 let skip = lead - (at - start);
@@ -993,10 +1053,10 @@ fn cut<B: Backend, A: Read + Seek>(
 /// track has none.
 fn decode<B: Backend, A: Read + Seek>(
     track: &AudioTrack,
-    from_us: i64,
-    to_us: i64,
+    (from_us, to_us): (i64, i64),
     data: &mut A,
     backend: &mut B,
+    tick: &mut Tick<'_>,
 ) -> Result<Vec<f32>, ExportError> {
     let rate = i64::from(track.rate.max(1));
     let ts = i64::from(track.timescale.max(1));
@@ -1008,8 +1068,11 @@ fn decode<B: Backend, A: Read + Seek>(
     let covering = samples.partition_point(|s| starts(s) <= from_us);
     let first = covering.saturating_sub(2);
     let mut decoder = backend.audio_decoder(track)?;
-    let mut got: Vec<f32> = Vec::new();
     let mut got_from = samples.get(first).map_or(from_us, starts);
+    // Room for all of it at once, the packets either side too: grown as it came, the
+    // sound would be held twice over at each step.
+    let early = frames(from_us - got_from, rate);
+    let mut got: Vec<f32> = Vec::with_capacity((early + want + 2 * PACKET) * 2);
     if covering == 0 {
         // The track starts after this part does: silence first.
         let lead = frames(got_from - from_us, rate).min(want);
@@ -1018,13 +1081,24 @@ fn decode<B: Backend, A: Read + Seek>(
     }
     let mut i = first;
     while i < samples.len() && got.len() / 2 < want + frames(from_us - got_from, rate) {
-        got.extend(decoder.decode(&read_sample(data, &samples[i])?)?);
+        let mut sound = decoder.decode(&read_sample(data, &samples[i])?)?;
+        // A packet lasts shorter or longer than its sound where the track was started
+        // anew, so that what follows is in time.
+        if sound.len() == PACKET * 2 {
+            let lasts = i64::from(samples[i].duration) * rate / ts;
+            let lasts = usize::try_from(lasts).unwrap_or(PACKET).min(early + want);
+            sound.resize(lasts * 2, 0.0);
+        }
+        got.extend(sound);
         i += 1;
+        if i.is_multiple_of(PACKETS_AT_ONCE) {
+            tick(0)?;
+        }
     }
     let drop = frames(from_us - got_from, rate).min(got.len() / 2);
-    let mut kept: Vec<f32> = got[drop * 2..].to_vec();
-    kept.resize(want * 2, 0.0);
-    Ok(kept)
+    got.drain(..drop * 2);
+    got.resize(want * 2, 0.0);
+    Ok(got)
 }
 
 /// Stereo `pcm` rising from silence over its first `rise` frames and falling to
@@ -1047,13 +1121,13 @@ pub fn fade(pcm: &mut [f32], rise: usize, fall: usize) {
     }
 }
 
-/// Mixed sound encoded into a track of the export.
+/// Mixed sound encoded into track `id` of the export, played by default if `enabled`.
 fn encode_track<B: Backend>(
     pcm: &[f32],
     track: &AudioTrack,
     backend: &mut B,
-    id: u32,
-    enabled: bool,
+    (id, enabled): (u32, bool),
+    tick: &mut Tick<'_>,
 ) -> Result<AudioReady, ExportError> {
     let mut encoder = backend.audio_encoder()?;
     let info = encoder.info();
@@ -1061,11 +1135,14 @@ fn encode_track<B: Backend>(
         .map_err(|e| ExportError::Encode(EncodeError::Backend(e.to_string())))?;
     // One packet of lead-in for AAC's overlap, then the sound, padded to whole
     // packets.
-    let mut input = vec![0.0f32; PACKET * 2];
-    input.extend(pcm);
-    let whole = input.len().div_ceil(PACKET * 2) * PACKET * 2;
-    input.resize(whole + PACKET * 2, 0.0);
-    let packets = encoder.encode(&input)?;
+    let packet = PACKET * 2;
+    let mut packets = encoder.encode(&vec![0.0; packet])?;
+    for some in pcm.chunks(packet * PACKETS_AT_ONCE) {
+        packets.extend(encoder.encode(some)?);
+        tick(0)?;
+    }
+    let short = pcm.len().next_multiple_of(packet) - pcm.len();
+    packets.extend(encoder.encode(&vec![0.0; short + packet])?);
     let packet_us = PACKET as i64 * US / i64::from(info.rate.max(1));
     let samples = packets
         .into_iter()

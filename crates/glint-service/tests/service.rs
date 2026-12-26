@@ -2,14 +2,14 @@
 //! failure recovery, pause and resume, config changes, and the self-test.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use glint_audio::RecordingPlayer;
 use glint_core::calendar::{CivilTime, FixedWallClock, WallTime};
 use glint_core::clock::{Clock, FakeClock, SystemClock, Timestamp};
-use glint_core::config::{Config, TrackRole};
+use glint_core::config::{Config, Priority, TrackRole};
 use glint_core::events::OverlayEvent;
 use glint_core::games::Foreground;
 use glint_core::ipc::{Failure, HotkeyAction, Problem, Request, Response, State};
@@ -17,7 +17,9 @@ use glint_core::schema::load;
 use glint_core::sidecar::Sidecar;
 use glint_mux::mp4;
 use glint_service::selftest::{self, Params};
-use glint_service::service::{Deps, Event, Service, TrayState, Window, cue};
+use glint_service::service::{
+    Deps, Event, RunningApp, Service, TrackKey, TrayCommand, TrayState, Window, cue,
+};
 use glint_service::synthetic::SyntheticPlatform;
 
 struct Harness {
@@ -96,6 +98,17 @@ impl Harness {
         }
     }
 
+    /// Handles queued events while `waiting` holds, for 20 s at most.
+    fn pump_while(&mut self, what: &str, mut waiting: impl FnMut(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while waiting(self) {
+            assert!(Instant::now() < deadline, "timed out waiting for: {what}");
+            if let Ok(event) = self.rx.recv_timeout(Duration::from_millis(10)) {
+                self.service.handle(event);
+            }
+        }
+    }
+
     /// Handles queued events until a trip to the Recycle Bin has ended and its
     /// answer was handled, or 20 s pass; `meanwhile` runs before each.
     fn recycled(&mut self, mut meanwhile: impl FnMut(&mut Self)) {
@@ -107,6 +120,22 @@ impl Harness {
                 let answer = matches!(event, Event::Recycled { .. });
                 self.service.handle(event);
                 if answer {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Handles queued events until the library was read, or could not be.
+    #[cfg(windows)]
+    fn scanned(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            assert!(Instant::now() < deadline, "the library was never read");
+            if let Ok(event) = self.rx.recv_timeout(Duration::from_millis(10)) {
+                let read = matches!(event, Event::Library(_) | Event::LibraryUnread(..));
+                self.service.handle(event);
+                if read {
                     return;
                 }
             }
@@ -289,6 +318,63 @@ fn an_empty_buffer_fails_with_the_failure_cue() {
     assert_eq!(h.cue_names(), [cue::PRESS, cue::FAILED]);
 }
 
+/// An update writes the layouts in a form the Glint before it cannot read, and going
+/// back would start over from the defaults: the file it left is kept beside, once.
+#[test]
+fn the_layouts_of_an_older_glint_are_kept_before_they_are_written_over() {
+    use glint_core::profiles::{Profile, Profiles};
+    let old = include_str!("../../../fixtures/schemas/profiles/v13.toml");
+    let mut h = harness(None, |_| {});
+    let folder = h.platform.clips_root.clone();
+    let (file, kept) = (
+        folder.join("profiles.toml"),
+        folder.join("profiles.v13.toml"),
+    );
+    let read = |path: &std::path::Path| std::fs::read_to_string(path).expect("read");
+    let set = |h: &mut Harness, exe: &str| {
+        let profile = Profile {
+            exe: exe.into(),
+            ..Profile::default()
+        };
+        let answer = h.request(Request::SetProfile(Box::new(profile)));
+        assert_eq!(answer, Response::Done);
+        let text = std::fs::read_to_string(&file).expect("written");
+        assert!(text.contains(exe), "{text}");
+        assert!(load::<Profiles>(&text).is_ok());
+    };
+    std::fs::write(&file, old).expect("the older Glint's");
+    set(&mut h, "One.exe");
+    assert_eq!(read(&kept), old);
+    set(&mut h, "Two.exe");
+    assert_eq!(read(&kept), old, "not the file written meanwhile");
+    // An older file put back by hand: the one kept first stays.
+    std::fs::write(&file, "version = 13\n").expect("by hand");
+    set(&mut h, "Three.exe");
+    assert_eq!(read(&kept), old);
+    let beside = std::fs::read_dir(&folder).expect("folder").flatten();
+    let names = beside.map(|e| e.file_name().to_string_lossy().into_owned());
+    let mut names: Vec<String> = names.filter(|n| n.contains("profiles")).collect();
+    names.sort();
+    assert_eq!(names, ["profiles.toml", "profiles.v13.toml"]);
+}
+
+/// The service's folder was deleted while it ran, or is not made yet: a layout is kept
+/// all the same.
+#[test]
+fn a_layout_is_kept_though_its_folder_went() {
+    use glint_core::profiles::Profile;
+    let mut h = harness(None, |_| {});
+    let folder = h.platform.clips_root.clone();
+    std::fs::remove_dir_all(&folder).expect("deleted");
+    let answer = h.request(Request::SetProfile(Box::new(Profile {
+        exe: "One.exe".into(),
+        ..Profile::default()
+    })));
+    assert_eq!(answer, Response::Done);
+    let text = std::fs::read_to_string(folder.join("profiles.toml")).expect("written");
+    assert!(text.contains("One.exe"), "{text}");
+}
+
 /// Every file under `dir`, at any depth.
 fn files_under(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -321,6 +407,19 @@ fn a_status_lists_the_sources_only_when_asked_to() {
     let _ = h.request(Request::Status { sources: true });
     let _ = h.request(Request::Status { sources: true });
     assert_eq!(listed(&h), 2);
+}
+
+/// Asking for the encoders runs the x264 on this PC, to see that it works. The first
+/// game waits for that where x264 records, so it begins with the service; nobody else's
+/// programs run before a window lists them.
+#[test]
+fn the_encoders_are_asked_for_at_the_start_only_where_x264_records() {
+    use glint_core::config::EncoderChoice;
+    for choice in EncoderChoice::ALL {
+        let h = harness(Some(30), |c| c.encode.encoder = choice);
+        let asked = u32::from(choice == EncoderChoice::X264);
+        assert_eq!(h.platform.log().encoders_asked, asked, "{choice:?}");
+    }
 }
 
 /// the overlay page's play button, through the shell: the sample shows
@@ -560,6 +659,88 @@ fn a_save_across_a_game_switch_files_each_game_under_its_own_name() {
     assert_eq!(cards, ["Two"], "one card, for the newest clip");
 }
 
+/// The loudest sample in the first half of the default track of the clip at `path`,
+/// and the sources in it.
+fn default_track(path: &std::path::Path) -> (f64, Vec<String>) {
+    let sidecar = sidecar_of(path);
+    let at = sidecar.audio.iter().position(|a| a.default);
+    let at = at.expect("a default track");
+    let bytes = std::fs::read(path).expect("clip");
+    let file = mp4::read(&bytes).expect("parses");
+    let track = &file.audio[at];
+    let mut pcm = Vec::new();
+    for s in &track.samples {
+        pcm.extend_from_slice(file.sample_data(&bytes, s));
+    }
+    let samples = &pcm.as_chunks::<2>().0[..pcm.len() / 4];
+    let samples = samples.iter().map(|b| i16::from_le_bytes(*b));
+    let loudest = samples.map(i16::unsigned_abs).max().unwrap_or(0);
+    let loudest = f64::from(loudest) / f64::from(i16::MAX);
+    (loudest, sidecar.audio[at].sources.clone())
+}
+
+/// With the desktop's sound recorded, the mic off and an app beside the game, a save
+/// across the join of the desktop and a game is a clip of each, and the track each
+/// plays has its whole sound: everything the PC played for the desktop, the game and
+/// the app for the game.
+#[test]
+fn a_clip_on_either_side_of_the_desktop_and_a_game_has_its_sound() {
+    for desktop_first in [true, false] {
+        let mut h = harness(None, |c| {
+            c.save.seconds = 30;
+            c.capture.desktop = true;
+            c.audio.desktop = true;
+            c.audio.mic.enabled = false;
+            c.audio.apps.push(glint_core::config::AppTrack {
+                exe: "Discord.exe".into(),
+                tracks: vec![1, 3],
+                ..glint_core::config::AppTrack::default()
+            });
+        });
+        h.platform.alive.lock().expect("lock").insert(4);
+        h.platform.apps.lock().expect("lock").push(RunningApp {
+            exe: "discord.exe".into(),
+            pid: 50,
+            name: "Discord".into(),
+        });
+        let packets =
+            |s: &Service<SyntheticPlatform>| s.ring().lock().expect("lock").stats().packets;
+        // At 30 frames a second: half of it holds a click, which comes each second.
+        let captured = |h: &mut Harness, desktop: bool| {
+            if desktop {
+                h.platform.alive.lock().expect("lock").remove(&4);
+                // A game's window gone is dropped on one tick, the desktop taken on
+                // the next.
+                h.service.handle(Event::Foreground(None));
+                h.service.handle(Event::Foreground(None));
+            } else {
+                h.service
+                    .handle(Event::Foreground(Some(game("Game.exe", 4))));
+            }
+            let before = packets(&h.service);
+            h.pump_until("2.5 seconds of it", |s| packets(s) >= before + 75);
+        };
+        captured(&mut h, desktop_first);
+        captured(&mut h, !desktop_first);
+        let saved = h.save_now();
+
+        let newest = std::path::Path::new(&saved.path);
+        let clips = newest.parent().and_then(std::path::Path::parent);
+        let of = |name: &str| {
+            clips
+                .expect("clips")
+                .join(name)
+                .join("2026-11-20_15-03-22.mp4")
+        };
+        let (loudest, sources) = default_track(&of("Desktop"));
+        assert!(loudest > 0.4, "the desktop's, {desktop_first}: {loudest}");
+        assert_eq!(sources, ["game"], "the desktop's, {desktop_first}");
+        let (loudest, sources) = default_track(&of("Game"));
+        assert!(loudest > 0.4, "the game's, {desktop_first}: {loudest}");
+        assert_eq!(sources, ["game", "discord.exe"], "{desktop_first}");
+    }
+}
+
 impl Harness {
     /// Saves the default length now, and waits for the clip: a different one from
     /// the last saved.
@@ -747,6 +928,227 @@ fn without_a_display_a_restart_mid_flap_keeps_the_buffer() {
     );
 }
 
+/// A game captured by its display goes to a slower one: what is buffered goes on, at
+/// the rate it was recorded at. Another game there is recorded as fast as it shows.
+#[test]
+fn a_game_that_goes_to_a_slower_display_keeps_the_buffer() {
+    let mut h = harness(None, |c| {
+        c.capture.mode = glint_core::config::CaptureMode::Monitor;
+    });
+    h.platform.alive.lock().expect("lock").extend([4, 5]);
+    let hz = [(1, 60), (2, 15)];
+    h.platform.refresh.lock().expect("lock").extend(hz);
+    let on = |monitor, exe, pid| {
+        Event::Foreground(Some(Window {
+            monitor,
+            ..game(exe, pid)
+        }))
+    };
+    h.service.handle(on(1, "One.exe", 4));
+    h.pump_until("a second of One", |s| buffered(s) >= Duration::from_secs(1));
+    let (first, _) = held(&h.service);
+    h.service.handle(on(2, "One.exe", 4));
+    std::thread::sleep(Duration::from_millis(800));
+    h.service.handle(on(2, "One.exe", 4));
+    assert_eq!(h.platform.log().started, [4, 4], "it was followed");
+    let encoding = |s: &Service<SyntheticPlatform>| s.status().encoder.map(|e| e.fps);
+    h.pump_until("One on the other display", |s| encoding(s).is_some());
+    assert_eq!(encoding(&h.service), Some(30));
+    assert_eq!(held(&h.service).0, first, "the first frames are still held");
+    let told = h.platform.log().overlay;
+    assert!(!told.contains(&OverlayEvent::BufferReset), "{told:?}");
+
+    h.platform.alive.lock().expect("lock").remove(&4);
+    h.service.handle(Event::Foreground(None));
+    h.service.handle(on(2, "Two.exe", 5));
+    h.pump_until("Two recorded", |s| encoding(s).is_some());
+    assert_eq!(encoding(&h.service), Some(15));
+}
+
+/// A game on a slow display closes with the desktop captured between games, and the
+/// main display is a faster one: a stream of its rate would empty the buffer. A save a
+/// second later still has the game.
+#[test]
+fn a_game_just_closed_is_saved_though_the_desktop_s_stream_is_another() {
+    let mut h = harness(None, |c| {
+        c.capture.desktop = true;
+        c.save.seconds = 30;
+    });
+    h.platform.alive.lock().expect("lock").insert(4);
+    // The main display is 0, the game's is 1.
+    let hz = [(0, 144), (1, 15)];
+    h.platform.refresh.lock().expect("lock").extend(hz);
+    h.service
+        .handle(Event::Foreground(Some(game("Game.exe", 4))));
+    h.pump_until("a second of it", |s| buffered(s) >= Duration::from_secs(1));
+    h.platform.alive.lock().expect("lock").remove(&4);
+    for _ in 0..2 {
+        let looked = h.now();
+        h.service.handle(Event::Foreground(None));
+        h.pump_while("a look later", |h| {
+            h.now().saturating_since(looked) < Duration::from_millis(500)
+        });
+    }
+    let saved = h.save_now();
+    let folder = std::path::Path::new(&saved.path).parent().expect("folder");
+    assert!(folder.ends_with("Clips/Game"), "{}", saved.path);
+    assert!(saved.duration_ms >= 1000, "{saved:?}");
+}
+
+/// A game goes full screen by closing its window and opening another, with the desktop
+/// captured between games: a save over that is one clip, the game's.
+#[test]
+fn a_save_over_a_game_s_new_window_is_one_clip() {
+    use glint_service::pipeline::{PipelineError, PipelineEvent};
+    let mut h = harness(None, |c| {
+        c.capture.desktop = true;
+        c.save.seconds = 30;
+    });
+    h.platform.alive.lock().expect("lock").insert(4);
+    let packets = |s: &Service<SyntheticPlatform>| s.ring().lock().expect("lock").stats().packets;
+    h.service
+        .handle(Event::Foreground(Some(game("Game.exe", 4))));
+    h.pump_until("a second of it", |s| packets(s) >= 30);
+    let closed = PipelineEvent::Stopped(Err(PipelineError::TargetClosed));
+    h.service.handle(Event::Pipeline(1, closed));
+    let gone = h.now();
+    h.pump_while("half a second without a window", |h| {
+        h.now().saturating_since(gone) < Duration::from_millis(500)
+    });
+    h.service.handle(Event::Foreground(None));
+    let window = Window {
+        handle: 44,
+        ..game("Game.exe", 4)
+    };
+    h.service.handle(Event::Foreground(Some(window)));
+    let before = packets(&h.service);
+    h.pump_until("a second more", |s| packets(s) >= before + 30);
+    let saved = h.save_now();
+    let clips = files_under(&h.platform.clips_root.join("Clips"));
+    let videos: Vec<_> = clips
+        .iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "mp4"))
+        .collect();
+    assert_eq!(videos, [std::path::Path::new(&saved.path)]);
+    assert_eq!(h.platform.log().started, [4, 4]);
+    let armed = h.cue_names().iter().filter(|c| *c == cue::ARMED).count();
+    assert_eq!(armed, 1, "it never left");
+}
+
+/// The real clock, moved on by the time the PC was asleep.
+#[derive(Default)]
+struct SleepingClock {
+    awake: SystemClock,
+    asleep: FakeClock,
+}
+
+impl Clock for SleepingClock {
+    fn now(&self) -> Timestamp {
+        self.awake.now() + self.asleep.now().saturating_since(Timestamp::ZERO)
+    }
+}
+
+/// The PC sleeps for a night with a game captured. Every track starts anew, and a
+/// clip saved after waking has the game's sound, the mic's and their mix, each on the
+/// same moments and as long as the picture.
+#[test]
+fn after_a_night_asleep_every_track_starts_anew_and_a_clip_has_its_sound() {
+    let clock = Arc::new(SleepingClock::default());
+    let mut h = harness_with(clock.clone(), None, |_| {}, |c| c.save.seconds = 2);
+    h.platform.alive.lock().expect("lock").insert(4);
+    h.service
+        .handle(Event::Foreground(Some(game("Game.exe", 4))));
+    h.pump_until("sound before", |s| buffered(s) > Duration::from_secs(1));
+    let before = h.platform.log().audio.len();
+    assert_eq!(before, 3);
+    clock.asleep.advance(Duration::from_secs(8 * 3600));
+    let woke = clock.now();
+    // Four seconds awake: whole groups of pictures from after the sleep.
+    h.pump_until("four seconds awake", |_| {
+        clock.now().saturating_since(woke) > Duration::from_secs(4)
+    });
+    assert_eq!(h.platform.log().audio.len(), 2 * before);
+    let saved = h.save_now();
+    let bytes = std::fs::read(&saved.path).expect("clip");
+    let file = mp4::read(&bytes).expect("parses");
+    let seconds = saved.duration_ms as f64 / 1000.0;
+    assert!((1.9..4.0).contains(&seconds), "{seconds} s");
+    assert_eq!(file.audio.len(), 3);
+    let clicks: Vec<Vec<u64>> = file
+        .audio
+        .iter()
+        .map(|track| {
+            let mut pcm = Vec::new();
+            for s in &track.samples {
+                pcm.extend_from_slice(file.sample_data(&bytes, s));
+            }
+            let frames = pcm.as_chunks::<4>().0;
+            let long = (frames.len() as u64 - track.skip) as f64 / 48_000.0;
+            assert!((long - seconds).abs() < 0.05, "{}: {long} s", track.name);
+            frames
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| i16::from_le_bytes([f[0], f[1]]) > 10_000)
+                .filter_map(|(i, _)| (i as u64).checked_sub(track.skip))
+                .collect()
+        })
+        .collect();
+    let first = *clicks[0].first().expect("a click");
+    // One a second, to a millisecond, and on the same moments in every track.
+    let near = |a: u64, b: u64| a.abs_diff(b) <= 48;
+    for (track, clicks) in clicks.iter().enumerate() {
+        let mut seconds: Vec<u64> = Vec::new();
+        for at in clicks {
+            if seconds.last().is_none_or(|last| !near(*last, *at)) {
+                seconds.push(*at);
+            }
+        }
+        assert!(seconds.len() >= 2, "{track}: {seconds:?}");
+        assert!(seconds.windows(2).all(|w| near(w[1] - w[0], 48_000)));
+        assert!(near(seconds[0], first), "{track}: {seconds:?}");
+    }
+}
+
+/// Which apps run is asked only while something is captured: it takes a look at every
+/// process. A game arming has its listed app's sound from that same tick, and an app
+/// that closed while nothing was captured is not looked for where it was.
+#[test]
+fn the_running_apps_are_asked_for_only_while_capturing() {
+    let discord = |pid| RunningApp {
+        exe: "discord.exe".into(),
+        pid,
+        name: "Discord".into(),
+    };
+    let mut h = harness(None, |c| {
+        c.audio.apps.push(glint_core::config::AppTrack {
+            exe: "Discord.exe".into(),
+            ..Default::default()
+        });
+    });
+    let apps = Arc::clone(&h.platform.apps);
+    *apps.lock().expect("lock") = vec![discord(70)];
+    for _ in 0..5 {
+        h.service.handle(Event::Foreground(None));
+    }
+    assert_eq!(h.platform.log().apps_asked, 0, "idle");
+    let app = TrackKey::App("discord.exe".into());
+    h.platform.alive.lock().expect("lock").insert(5);
+    h.service
+        .handle(Event::Foreground(Some(game("Game.exe", 5))));
+    assert_eq!(h.platform.log().apps_asked, 1);
+    assert!(h.platform.log().audio.contains(&app));
+    assert_eq!(h.request(Request::Pause), Response::Done);
+    h.service.handle(Event::Foreground(None));
+    assert_eq!(h.platform.log().apps_asked, 1, "paused");
+    // It closes meanwhile. Capture goes on without a track for what was there.
+    apps.lock().expect("lock").clear();
+    let before = h.platform.log().audio.len();
+    assert_eq!(h.request(Request::Resume), Response::Done);
+    h.service
+        .handle(Event::Foreground(Some(game("Game.exe", 5))));
+    assert!(!h.platform.log().audio[before..].contains(&app));
+}
+
 #[test]
 fn a_failed_pipeline_restarts_and_keeps_its_buffer() {
     let mut h = harness(Some(30 * 3), |_| {});
@@ -805,6 +1207,12 @@ fn pause_keeps_the_buffer_saveable_and_resume_starts_over() {
     assert_eq!(state(&h.service), State::Armed);
     assert_eq!(h.service.status().target.expect("target").pid, 2);
     assert!(h.platform.log().tray.contains(&TrayState::Paused));
+}
+
+#[test]
+fn the_service_starts_at_its_priority() {
+    let h = harness(None, |c| c.system.priority = Priority::AboveNormal);
+    assert_eq!(h.platform.log().priority, [Priority::AboveNormal]);
 }
 
 #[test]
@@ -894,6 +1302,40 @@ fn a_profile_change_swaps_the_scene_without_a_restart() {
     assert_eq!(profiles.default, moved);
 }
 
+/// A layout that could not be written is not kept as if it were: the app hears that it
+/// failed, and what was there before is what is recorded and told.
+#[test]
+fn a_layout_that_cannot_be_written_is_taken_back() {
+    use glint_core::profiles::{Profile, Profiles};
+    let mut h = harness(Some(1_000_000), |_| {});
+    // Nothing can be put in the file's place.
+    let path = h.platform.clips_root.join("profiles.toml");
+    std::fs::create_dir_all(&path).expect("a folder there");
+    h.platform.alive.lock().expect("lock").insert(4);
+    h.service
+        .handle(Event::Foreground(Some(game("One.exe", 4))));
+    h.pump_until("capturing", |s| s.status().encoder.is_some());
+    let told = |h: &mut Harness| h.request(Request::Profiles);
+    let before = told(&mut h);
+    assert!(matches!(before, Response::Profiles(_)));
+    let mut moved = Profile::default();
+    moved.sources_mut()[1].placement.anchor = glint_core::scene::Anchor::TopLeft;
+    let answer = h.request(Request::SetProfile(Box::new(moved.clone())));
+    assert!(matches!(answer, Response::Failed(_)), "{answer:?}");
+    assert_eq!(told(&mut h), before);
+    let (_, sources) = h.service.stage().sources();
+    assert_eq!(&*sources, Profile::default().sources());
+    // The place is free again: the next is kept, with nothing of the one refused.
+    std::fs::remove_dir(&path).expect("gone");
+    let mut turned = Profile::default();
+    turned.sources_mut()[1].opacity = 0.5;
+    let answer = h.request(Request::SetProfile(Box::new(turned.clone())));
+    assert_eq!(answer, Response::Done);
+    let text = std::fs::read_to_string(&path).expect("written");
+    let written = glint_core::schema::load::<Profiles>(&text).expect("loads");
+    assert_eq!(written.value.default, turned);
+}
+
 /// the config's height sizes a game whose profile sets none, keeping its
 /// aspect.
 #[test]
@@ -956,7 +1398,12 @@ impl Harness {
 
 /// A 5 s game played to its end, and one clip of it saved.
 fn one_clip() -> Harness {
-    let mut h = harness(Some(30 * 5), |_| {});
+    one_clip_on(|_| {})
+}
+
+/// The same on a platform `on` changes first.
+fn one_clip_on(on: impl FnOnce(&mut SyntheticPlatform)) -> Harness {
+    let mut h = harness_on(Some(30 * 5), on, |_| {});
     h.service
         .handle(Event::Foreground(Some(game("Aniimo.exe", 7))));
     h.pump_until("buffered and the game ended", |s| {
@@ -1027,7 +1474,7 @@ fn library_operations_never_touch_a_clip_and_a_lost_index_loses_nothing() {
         std::thread::sleep(Duration::from_millis(10));
     }
     std::fs::remove_file(&cache).expect("cache deleted");
-    let rebuilt = glint_service::library::scan(&root, &Index::default());
+    let rebuilt = glint_service::library::scan(&root, &Index::default()).expect("read");
     assert!(
         rebuilt.entries.iter().all(|e| e.bytes > 0),
         "sizes measured"
@@ -1063,6 +1510,75 @@ fn library_operations_never_touch_a_clip_and_a_lost_index_loses_nothing() {
     assert!(bin.join("2026-11-20_15-03-22.glint.json").exists());
     assert!(!originals[0].exists());
     assert!(h.library_with(0).entries.is_empty());
+}
+
+/// The clips' drive is unplugged, or their share gone for a moment, and a card is
+/// clicked: the library keeps its clips, there when the drive is back.
+#[cfg(windows)]
+#[test]
+fn a_click_while_the_clips_drive_is_away_empties_nothing() {
+    let mut h = one_clip_on(|p| p.clips_root = p.clips_root.join("drive").join("Glint"));
+    let id = h.library_with(1).entries[0].id.clone();
+    let drive = h.platform.clips_root.parent().expect("drive").to_path_buf();
+    let away = drive.with_file_name("unplugged");
+    // The library's own cache may still be on its way into it.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while std::fs::rename(&drive, &away).is_err() {
+        assert!(Instant::now() < deadline, "the drive is never let go");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let viewed = glint_core::library::ClipEdit::Viewed(5);
+    let edit = Request::EditClip {
+        id: id.clone(),
+        edit: viewed,
+    };
+    assert!(matches!(h.request(edit), Response::Failed(_)));
+    h.scanned();
+    std::fs::rename(&away, &drive).expect("plugged in");
+    let Response::Library(index) = h.request(Request::Library) else {
+        panic!("no library");
+    };
+    assert!(index.get(&id).is_some(), "the clip went with its drive");
+}
+
+/// Glint starts with the clips' drive away: the library is the one it knew, and the
+/// real one by itself once the drive is there.
+#[cfg(windows)]
+#[test]
+fn a_service_started_with_its_drive_away_shows_the_library_it_knew() {
+    use glint_core::library::{Entry, Index};
+    let drive = tempfile::tempdir().expect("temp dir");
+    let away = drive.path().join("away");
+    let root = away.join("Glint");
+    let known = |dir: &std::path::Path| {
+        let mut index = Index::new(&root.to_string_lossy());
+        index.entries = vec![Entry {
+            id: "Clips/One/a.mp4".into(),
+            ..Entry::default()
+        }];
+        let text = serde_json::to_vec(&index).expect("text");
+        std::fs::write(dir.join("library.json"), text).expect("written");
+    };
+    let mut h = harness_on(
+        None,
+        |p| known(&p.clips_root),
+        |c| c.clips.folder = root.to_string_lossy().into_owned(),
+    );
+    let Response::Library(index) = h.request(Request::Library) else {
+        panic!("no library");
+    };
+    assert!(index.get("Clips/One/a.mp4").is_some(), "{index:?}");
+    h.scanned();
+    let folder = root.join("Clips").join("One");
+    std::fs::create_dir_all(&folder).expect("plugged in");
+    std::fs::write(folder.join("b.mp4"), b"clip").expect("clip");
+    // Nobody asks: the service's own timer reads it.
+    let revision = h.service.status().library_revision;
+    h.pump_until("the library is read", |s| {
+        s.status().library_revision != revision
+    });
+    let index = h.library_with(1);
+    assert!(index.get("Clips/One/b.mp4").is_some(), "{index:?}");
 }
 
 /// The names in `folder` of the files of the clip named `stem`, sorted.
@@ -1156,6 +1672,213 @@ fn a_save_never_waits_on_the_recycle_bin() {
             .ends_with(&index.entries[0].id),
         "{} is the only clip",
         saved.path
+    );
+}
+
+/// An export that panics ends as failed, so the next one starts.
+#[test]
+fn an_export_that_panics_ends_as_failed() {
+    use glint_core::ipc::ExportState;
+    let mut h = one_clip();
+    let id = h.library_with(1).entries[0].id.clone();
+    let edits = glint_core::edits::EditList::new("a.mp4", 1_000_000, 1);
+    h.platform.broken_exports.store(1, Ordering::SeqCst);
+    let order = Request::Export {
+        id: id.clone(),
+        edits: Box::new(edits.clone()),
+    };
+    assert_eq!(h.request(order), Response::Done);
+    let state = |h: &Harness| h.service.status().export.expect("an export").state;
+    h.pump_while("the export to end", |h| {
+        matches!(state(h), ExportState::Running(_))
+    });
+    let ended = state(&h);
+    assert!(
+        matches!(&ended, ExportState::Failed(Failure::Io(why)) if why.contains("injected")),
+        "{ended:?}"
+    );
+    export(&mut h, &id, &edits);
+}
+
+/// A clip deleted while it is exported still gives its export its game, its date
+/// and its waveform.
+#[test]
+fn an_export_keeps_what_its_clip_said_though_the_clip_goes_meanwhile() {
+    use glint_core::ipc::ExportState;
+    use glint_service::logic::exports::ExportOrder;
+    use glint_service::service::Platform;
+    let mut h = one_clip();
+    let clip = h.library_with(1).entries[0].clone();
+    let root = h.platform.clips_root.clone();
+    let video = root.join(&clip.id);
+    let order = ExportOrder {
+        job: 1,
+        root: root.clone(),
+        id: clip.id.clone(),
+        edits: glint_core::edits::EditList::new("a.mp4", 1_000_000, 1),
+        audio_bitrate: 192_000,
+        encoder: glint_core::config::EncoderChoice::Auto,
+        share: None,
+    };
+    let state = h.platform.exporter()(&order, &mut |_, _| {
+        let _ = std::fs::remove_file(video.with_extension("glint.json"));
+        let _ = std::fs::remove_file(video.with_extension("peaks"));
+        true
+    });
+    let ExportState::Done(id) = state else {
+        panic!("{state:?}");
+    };
+    assert!(
+        !video.with_extension("glint.json").exists(),
+        "gone meanwhile"
+    );
+    let made = std::fs::read_to_string(root.join(id).with_extension("glint.json"));
+    let made = load::<Sidecar>(&made.expect("sidecar"))
+        .expect("loads")
+        .value;
+    assert_eq!(made.game.exe, clip.exe);
+    assert_eq!(made.started_unix_ms, clip.started_unix_ms);
+    assert!(made.peaks.is_some(), "its waveform");
+}
+
+/// A clock that panics once, when a save first reads it.
+struct Faulty {
+    clock: SystemClock,
+    broken: AtomicBool,
+}
+
+impl Clock for Faulty {
+    fn now(&self) -> Timestamp {
+        let saver = std::thread::current().name() == Some("glint-saver");
+        assert!(
+            !(saver && self.broken.swap(false, Ordering::SeqCst)),
+            "injected panic"
+        );
+        self.clock.now()
+    }
+}
+
+/// A save that panics is told as failed, and the next one is written.
+#[test]
+fn a_save_that_panics_is_told_as_failed() {
+    let clock = Arc::new(Faulty {
+        clock: SystemClock::new(),
+        broken: AtomicBool::new(true),
+    });
+    let mut h = harness_with(clock, Some(30 * 5), |_| {}, |_| {});
+    h.service
+        .handle(Event::Foreground(Some(game("Aniimo.exe", 7))));
+    h.pump_until("buffered and the game ended", |s| {
+        buffered(s) >= Duration::from_millis(4999) && state(s) == State::Idle
+    });
+    let failed = h.request(Request::Save { seconds: 0 });
+    assert!(matches!(failed, Response::Failed(_)), "{failed:?}");
+    let saved = h.request(Request::Save { seconds: 0 });
+    assert!(matches!(saved, Response::Saved(_)), "{saved:?}");
+}
+
+/// A control loop that ends without its shutdown (a panic unwinding it) still
+/// writes the clips already asked for.
+#[test]
+fn a_clip_asked_for_is_written_however_the_service_ends() {
+    let mut h = harness(Some(30 * 5), |_| {});
+    h.service
+        .handle(Event::Foreground(Some(game("Aniimo.exe", 7))));
+    h.pump_until("buffered and the game ended", |s| {
+        buffered(s) >= Duration::from_millis(4999) && state(s) == State::Idle
+    });
+    let at = h.now();
+    h.service.handle(Event::Hotkey {
+        action: HotkeyAction::Save,
+        at,
+        focused: None,
+    });
+    let folder = h.platform.clips_root.join("Clips").join("Aniimo");
+    drop(h.service);
+    assert!(folder.join("2026-11-20_15-03-22.glint.json").exists());
+}
+
+/// The clips may be on a drive that sleeps or a share that went away: asking it for
+/// its free space never holds up the control loop, and is asked once at a time.
+#[test]
+fn the_control_loop_never_waits_on_the_clip_drive_for_its_free_space() {
+    let mut h = harness(None, |_| {});
+    *h.platform.drive_takes.lock().expect("lock") = Duration::from_secs(2);
+    h.platform.disk_free.store(1 << 30, Ordering::SeqCst);
+    let started = Instant::now();
+    for _ in 0..40 {
+        h.service.handle(Event::Foreground(None));
+    }
+    let held = started.elapsed();
+    assert!(held < Duration::from_millis(500), "waited {held:?}");
+    let warned = |h: &Harness| {
+        let events = h.platform.log().overlay;
+        events
+            .iter()
+            .any(|e| matches!(e, OverlayEvent::LowDisk { .. }))
+    };
+    h.pump_while("low disk", |h| !warned(h));
+    assert_eq!(h.platform.log().drive_asked, 1, "one ask at a time");
+    for _ in 0..20 {
+        h.service.handle(Event::Foreground(None));
+    }
+    h.pump_while("asked again", |h| h.platform.log().drive_asked < 2);
+}
+
+/// A clip's star, its edit list and the clip folder are written off the control
+/// loop: handling the request only sends it on, and the answer follows the file.
+#[test]
+fn the_control_loop_never_writes_beside_a_clip() {
+    let mut h = one_clip();
+    let id = h.library_with(1).entries[0].id.clone();
+    let video = h.platform.clips_root.join(&id);
+    let sidecar = video.with_extension("glint.json");
+    let before = std::fs::read(&sidecar).expect("sidecar");
+    let edits = Box::new(glint_core::edits::EditList::new("a.mp4", 1_000_000, 1));
+    let star = glint_core::library::ClipEdit::Favorite(true);
+    for request in [
+        Request::EditClip {
+            id: id.clone(),
+            edit: star,
+        },
+        Request::SaveEdits { id, edits },
+    ] {
+        let (tx, rx) = mpsc::channel();
+        h.service.handle(Event::Request(request, tx));
+        assert!(rx.try_recv().is_err(), "answered on the control loop");
+        h.pump_while("the answer", |_| rx.try_recv() != Ok(Response::Done));
+    }
+    assert_ne!(std::fs::read(&sidecar).expect("sidecar"), before);
+    assert!(video.with_extension("edit.json").exists());
+
+    let opened = |h: &Harness| h.platform.log().opened.len();
+    h.service.handle(Event::Tray(TrayCommand::OpenClips));
+    assert_eq!(opened(&h), 0, "the folder is made first");
+    h.pump_while("the folder", |h| opened(h) == 0);
+}
+
+/// What was asked of a clip is written before the service ends.
+#[test]
+fn an_edit_asked_for_is_written_before_the_service_ends() {
+    let mut h = one_clip();
+    let entry = h.library_with(1).entries[0].clone();
+    let sidecar = h
+        .platform
+        .clips_root
+        .join(&entry.id)
+        .with_extension("glint.json");
+    for n in 0..20 {
+        let (tx, _rx) = mpsc::channel();
+        let edit = glint_core::library::ClipEdit::Title(format!("take {n}"));
+        let id = entry.id.clone();
+        h.service
+            .handle(Event::Request(Request::EditClip { id, edit }, tx));
+    }
+    h.service.shutdown();
+    let text = std::fs::read_to_string(&sidecar).expect("sidecar");
+    assert_eq!(
+        load::<Sidecar>(&text).expect("loads").value.title,
+        "take 19"
     );
 }
 
@@ -1404,4 +2127,35 @@ fn edits_and_exports_never_touch_the_clip() {
         edits: Box::new(edits),
     });
     assert!(matches!(refused, Response::Failed(Failure::Io(_))));
+}
+
+/// The scene's pictures play for the clip alone: with nothing captured, none is
+/// decoded, faded or held.
+#[test]
+fn the_scene_s_pictures_leave_when_capture_stops_and_come_back_with_it() {
+    use glint_core::profiles::Profile;
+    use glint_core::scene::Source;
+    let mut h = harness(Some(1_000_000), |_| {});
+    let logo = h.platform.clips_root.join("logo.png");
+    image::RgbaImage::from_pixel(8, 4, image::Rgba([1, 2, 3, 255]))
+        .save(&logo)
+        .expect("saved");
+    let logo = logo.to_string_lossy().into_owned();
+    let mut scene = Profile::default();
+    scene.sources_mut().push(Source::image(logo.clone()));
+    let shown = |s: &Service<SyntheticPlatform>| s.stage().images().contains_key(&logo);
+    let alive = Arc::clone(&h.platform.alive);
+    for pid in [4, 5] {
+        alive.lock().expect("lock").insert(pid);
+        h.service
+            .handle(Event::Foreground(Some(game("One.exe", pid))));
+        if pid == 4 {
+            h.request(Request::SetProfile(Box::new(scene.clone())));
+        }
+        h.pump_until("the picture", shown);
+        alive.lock().expect("lock").remove(&pid);
+        h.service.handle(Event::Foreground(None));
+        assert_eq!(state(&h.service), State::Idle);
+        h.pump_until("no picture", |s| !shown(s));
+    }
 }

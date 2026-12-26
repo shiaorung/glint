@@ -357,11 +357,13 @@ pub struct Synthetic {
     pub color: glint_core::media::Color,
 }
 
-/// A synthetic clip, written the way the service writes clips: software H.264
-/// frames through the replay buffer, PCM tracks through the audio ring, muxed by
-/// the clip writer.
-pub fn synthetic_clip(spec: Synthetic) -> Vec<u8> {
-    let start = Timestamp::from_nanos(1_000_000_000);
+/// When a synthetic clip's first frame is, on the capture clock.
+pub(crate) const SYNTHETIC_START: Timestamp = Timestamp::from_nanos(1_000_000_000);
+
+/// A synthetic clip's frames as the replay buffer holds them: software H.264,
+/// frame `i` showing [`pattern`]`(i)` at [`SYNTHETIC_START`] plus `i` frames.
+pub(crate) fn synthetic_frames(spec: Synthetic) -> glint_core::ring::Snapshot {
+    let start = SYNTHETIC_START;
     let frame_ns = 1_000_000_000 / u64::from(spec.fps.max(1));
     let settings = Settings {
         codec: Codec::H264,
@@ -391,7 +393,16 @@ pub fn synthetic_clip(spec: Synthetic) -> Vec<u8> {
             ring.push(p);
         }
     }
-    let snapshot = ring.snapshot(Duration::from_secs(3600)).expect("frames");
+    ring.snapshot(Duration::from_secs(3600)).expect("frames")
+}
+
+/// A synthetic clip, written the way the service writes clips: software H.264
+/// frames through the replay buffer, PCM tracks through the audio ring, muxed by
+/// the clip writer.
+pub fn synthetic_clip(spec: Synthetic) -> Vec<u8> {
+    let snapshot = synthetic_frames(spec);
+    let start = SYNTHETIC_START;
+    let frame_ns = 1_000_000_000 / u64::from(spec.fps.max(1));
     let end = Timestamp::from_nanos(start.as_nanos() + u64::from(spec.frames) * frame_ns);
     let info = AudioInfo {
         codec: AudioCodec::Pcm,

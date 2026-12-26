@@ -69,11 +69,12 @@ pub fn pixels(tokens: &Tokens, state: TrayState, light: bool, size: u32) -> Vec<
     pixmap.take()
 }
 
-/// The icon for `state`, sized for the tray at the current DPI. The caller destroys it.
-pub fn create(tokens: &Tokens, state: TrayState) -> Option<HICON> {
+/// The icon for `state` on a `light` taskbar or a dark one, sized for the tray at the
+/// current DPI. The caller destroys it.
+pub fn create(tokens: &Tokens, state: TrayState, light: bool) -> Option<HICON> {
     // SAFETY: a plain metric query.
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32;
-    let rgba = pixels(tokens, state, light_taskbar(), size);
+    let rgba = pixels(tokens, state, light, size);
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,

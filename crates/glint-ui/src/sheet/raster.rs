@@ -193,6 +193,7 @@ pub fn ink(tokens: &Tokens, theme: Theme, ink: Ink) -> (TokenColor, f64) {
         Ink::Well => (p.well, p.well_alpha),
         Ink::Line => (p.line, p.line_alpha),
         Ink::Background => (p.bg, 1.0),
+        Ink::Theatre => (tokens.look.theatre, 1.0),
         Ink::Close => (p.close, 1.0),
         Ink::OnClose => (p.on_close, 1.0),
         Ink::Halo => (p.halo, 1.0),
@@ -214,6 +215,7 @@ pub fn ground(tokens: &Tokens, theme: Theme, ink: Ink) -> TokenColor {
         | Ink::Well
         | Ink::Line
         | Ink::Background
+        | Ink::Theatre
         | Ink::Close
         | Ink::Halo
         | Ink::Glacier => p.ground,
@@ -233,6 +235,7 @@ pub fn under(tokens: &Tokens, theme: Theme, ink: Ink) -> TokenColor {
         | Ink::Fill
         | Ink::Well
         | Ink::Line
+        | Ink::Theatre
         | Ink::Close
         | Ink::OnClose
         | Ink::Halo
@@ -1761,7 +1764,7 @@ fn draw_lens(
     let y0 = ((dcy - half.1 - 1.0).floor() as i64).clamp(0, ph);
     let y1 = ((dcy + half.1 + 1.0).ceil() as i64).clamp(0, ph);
     let disp = k.dispersion;
-    let saturate = k.saturate as f32;
+    let (saturate, behind) = (k.saturate as f32, gt.behind as f32);
     let brightness = g.brightness as f32;
     let (a, edge) = (surface.alpha as f32, surface.edge as f32);
     // Past this far in, nothing bends or catches light: the lens's flat middle.
@@ -1809,9 +1812,10 @@ fn draw_lens(
             ((line * coverage + glow) as f32 * strength).min(1.0)
         });
         let lum = 0.2126 * seen[0] + 0.7152 * seen[1] + 0.0722 * seen[2];
+        let held = crate::blend::held_back(lum, behind);
         let cover = (coverage * g.opacity) as f32;
         let v = std::array::from_fn(|ch| {
-            let vivid = lum + (seen[ch] - lum) * saturate;
+            let vivid = (lum + (seen[ch] - lum) * saturate) * held;
             let lit = vivid + (tint[ch] - vivid) * a + inner[ch] + edge_light[ch];
             (lit + (hand_color[ch] - lit) * hand_light) * brightness
         });
@@ -3035,7 +3039,7 @@ fn halo(
 
 /// The overlay light's color: the accent, or the warm light where something needs
 /// a look.
-fn tone_color(tokens: &Tokens, theme: Theme, tone: Tone) -> TokenColor {
+pub(crate) fn tone_color(tokens: &Tokens, theme: Theme, tone: Tone) -> TokenColor {
     match tone {
         Tone::Accent => tokens.accent(theme),
         Tone::Warm => tokens.island_theme(theme).warm,

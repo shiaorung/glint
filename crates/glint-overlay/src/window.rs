@@ -5,14 +5,18 @@
 //!   the taskbar and out of every capture (`WDA_EXCLUDEFROMCAPTURE`).
 //! - **Drawing:** on the CPU, the same display list as the app, into a DIB handed
 //!   to DWM; it never touches the GPU queue the game uses.
-//! - **While something shows,** frames come at most 60 a second.
+//! - **While something moves,** frames come at most 60 a second. While what shows
+//!   stands still nothing is drawn: the thread sleeps until the board next changes.
 //! - **Idle,** the window is hidden and the thread blocks on its command event and
 //!   its window messages (so system broadcasts never wait on it), with no timer.
 //! - **The mini HUD alone** is still: drawn when its state changes, with no
 //!   timer in between.
-//! - **Holding the interact keys**, while something shows, drops
-//!   `WS_EX_TRANSPARENT` and answers hit tests, so the card and chips take clicks;
-//!   the window still never activates. Clicks become [`Action`]s for the service.
+//! - **The interact keys**, if set, are looked at once a frame while something takes
+//!   clicks: modifiers alone send no message. Looking draws nothing. However often a
+//!   mouse reports itself, it is looked at once a frame, last place last.
+//! - **Holding them** drops `WS_EX_TRANSPARENT` and answers hit tests, so the card and
+//!   chips take clicks; the window still never activates. Clicks become [`Action`]s for
+//!   the service.
 //! - **In true exclusive fullscreen,** where no window can draw, nothing is shown;
 //!   the service's cues still play.
 //!
@@ -30,7 +34,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use glint_core::clock::Clock;
+use glint_core::clock::{Clock, Timestamp};
 use glint_core::config::{Corner, Overlay as Settings};
 use glint_core::events::{Hud, OverlayEvent};
 use glint_core::hotkey::Hold;
@@ -64,10 +68,7 @@ use windows::core::{BOOL, w};
 
 use crate::board::{Action, Board, stage};
 use crate::layered::Layered;
-
-/// Time between frames while something shows: at most 60 a second (the
-/// overlay is paced to the game's display or lower).
-const FRAME: Duration = Duration::from_micros(16_667);
+use crate::pace::Pace;
 
 /// What the service tells the overlay.
 pub enum Command {
@@ -253,13 +254,49 @@ fn keys_down(keys: Hold) -> bool {
     let m = keys.modifiers;
     let key = keys
         .key
-        .is_none_or(|k| u16::try_from(k.virtual_key()).is_ok_and(|vk| down(VIRTUAL_KEY(vk))));
+        .is_none_or(|k| u16::try_from(k.virtual_key(m)).is_ok_and(|vk| down(VIRTUAL_KEY(vk))));
     (!m.ctrl || down(VK_CONTROL))
         && (!m.alt || down(VK_MENU))
         && (!m.shift || down(VK_SHIFT))
         && (!m.win || down(VK_LWIN) || down(VK_RWIN))
         && key
         && !(m.is_empty() && keys.key.is_none())
+}
+
+/// One drawing of the board: which one, where, and at what scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Drawn {
+    revision: u64,
+    rect: RECT,
+    scale: f64,
+}
+
+/// Whether a board that is `still` stands as `last` drawn: nothing on it changed, and
+/// its display neither changed size nor scale.
+fn stands(still: bool, last: Option<Drawn>, next: Drawn) -> bool {
+    still && last == Some(next)
+}
+
+/// What a drawing does to the window's place among those always on top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Front {
+    /// It was hidden: showing it brings it in front.
+    Show,
+    /// It stood there for the HUD: it is brought in front.
+    Raise,
+    /// It stays where it is.
+    Stay,
+}
+
+/// Windows puts the window always on top that was raised last in front of the others,
+/// so one that stays for the HUD ends behind the taskbar or a full-screen game that is
+/// raised after it. An event that `begins` comes in front again.
+fn front(visible: bool, begins: bool) -> Front {
+    match (visible, begins) {
+        (false, _) => Front::Show,
+        (true, true) => Front::Raise,
+        (true, false) => Front::Stay,
+    }
 }
 
 /// The pointer in screen px.
@@ -297,26 +334,37 @@ fn run(
     let mut window: Option<Layered> = None;
     let mut visible = false;
     let mut frames = 0u64;
-    // The board as last drawn, and whether it was moving then: a still board (the
-    // HUD alone) is drawn again only when it changed.
-    let mut drawn: Option<u64> = None;
-    let mut was_animating = false;
+    // The board as last drawn, and when it was last looked at: it is drawn again only
+    // when it changed since.
+    let mut drawn: Option<Drawn> = None;
+    let mut seen = Timestamp::ZERO;
+    let mut pace = Pace::default();
+    // An event began to show since the window was last drawn.
+    let mut begins = false;
     let mut scale: f64 = 1.0;
     let capturable = std::env::var_os("GLINT_OVERLAY_CAPTURABLE").is_some();
-    // Paces frames while something moves; disarmed otherwise, so a hidden or still
-    // overlay waits on nothing but commands and messages.
+    // Wakes the thread for the board's next change, a frame away while it moves;
+    // disarmed where none will come, so a hidden or still overlay waits on nothing but
+    // commands and messages.
     let timer = FrameTimer::new();
     loop {
-        let moving = visible && board.animating(clock.now(), tokens);
-        if moving {
-            timer.arm(FRAME);
+        let watching = visible
+            && settings.interact_keys().is_some()
+            && (board.held() || board.interactive(seen, tokens));
+        let after = pace
+            .wakes(watching, board.next_change(seen, tokens))
+            .map(|at| at.saturating_since(clock.now()));
+        match after {
+            Some(after) => timer.arm(after),
+            None => timer.disarm(),
         }
         let mut handles = vec![HANDLE(wake as *mut c_void)];
         handles.extend(timer.handle());
-        let timeout = if moving && timer.handle().is_none() {
-            FRAME.as_millis() as u32
-        } else {
-            INFINITE
+        let timeout = match after {
+            Some(after) if timer.handle().is_none() => {
+                u32::try_from(after.as_millis()).unwrap_or(INFINITE)
+            }
+            _ => INFINITE,
         };
         // SAFETY: waits on our own handles plus this thread's message queue.
         unsafe {
@@ -330,15 +378,15 @@ fn run(
         loop {
             match rx.try_recv() {
                 Ok(Command::Event(event)) => {
-                    if !settings.shows(event.name()) {
-                        continue;
-                    }
-                    if exclusive_fullscreen() {
+                    let shows = settings.shows(event.name());
+                    if shows && exclusive_fullscreen() {
                         // No window can draw over it; the cue already sounded.
                         tracing::info!(event = event.name(), "exclusive fullscreen: sound only");
+                        board.unshown(&event, clock.now(), tokens);
                         continue;
                     }
-                    let picture = thumbnail(&event);
+                    begins |= shows;
+                    let picture = shows.then(|| thumbnail(&event)).flatten();
                     board.push(event, picture, clock.now(), tokens, &settings, reduced);
                 }
                 Ok(Command::Hud(reading)) => {
@@ -350,8 +398,13 @@ fn run(
                     drawn = None;
                 }
                 Ok(Command::Settings(s, r)) => {
-                    settings = *s;
                     reduced = r;
+                    // Only how things move: what shows stays, and what comes next moves
+                    // by it.
+                    if *s == settings {
+                        continue;
+                    }
+                    settings = *s;
                     if !settings.hud {
                         board.hud(None, clock.now(), reduced);
                     }
@@ -365,6 +418,26 @@ fn run(
             }
         }
         let now = clock.now();
+        // A click is the board's at once; its picture comes with the next frame.
+        if let Some((x, y)) = CLICK.take()
+            && board.held()
+        {
+            let point = (
+                f64::from(x) / scale.max(1e-6),
+                f64::from(y) / scale.max(1e-6),
+            );
+            if let Some(hit) = board.hit(point, now, tokens, &settings, &mut fonts) {
+                tracing::info!(?hit, "overlay clicked");
+                if let Some(action) = board.act(hit, now) {
+                    on_action(action);
+                }
+            }
+        }
+        if !pace.looks(now) {
+            continue;
+        }
+        let still = !board.changed(seen, now, tokens);
+        seen = now;
 
         // Hold to interact: only while something shows, so a hidden overlay
         // never looks at the keyboard.
@@ -402,20 +475,6 @@ fn run(
                 REGIONS.set(regions);
             }
         }
-        if let Some((x, y)) = CLICK.take()
-            && board.held()
-        {
-            let point = (
-                f64::from(x) / scale.max(1e-6),
-                f64::from(y) / scale.max(1e-6),
-            );
-            if let Some(hit) = board.hit(point, now, tokens, &settings, &mut fonts) {
-                tracing::info!(?hit, "overlay clicked");
-                if let Some(action) = board.act(hit, now) {
-                    on_action(action);
-                }
-            }
-        }
 
         if board.idle(now, tokens) {
             if board.held() {
@@ -428,18 +487,20 @@ fn run(
                     w.hide();
                 }
                 visible = false;
-                timer.disarm();
                 tracing::info!(draws = frames, "overlay hidden: no draws, no timer");
             }
             continue;
         }
-        let animating = board.animating(now, tokens);
-        let still = !animating && !was_animating;
-        was_animating = animating;
-        if visible && still && drawn == Some(board.revision()) {
+        // A display that changes wakes this thread through its window.
+        let (rect, k) = placement(monitor, tokens, &settings);
+        let next = Drawn {
+            revision: board.revision(),
+            rect,
+            scale: k,
+        };
+        if visible && stands(still, drawn, next) {
             continue;
         }
-        let (rect, k) = placement(monitor, tokens, &settings);
         scale = k;
         let size = (rect.right - rect.left, rect.bottom - rect.top);
         if window.as_ref().is_none_or(|w| (w.w, w.h) != size) {
@@ -458,6 +519,7 @@ fn run(
             visible = false;
         }
         let Some(w) = window.as_mut() else {
+            pace.failed(now);
             continue;
         };
         w.x = rect.left;
@@ -465,25 +527,37 @@ fn run(
         let Some(scene) = board.scene(now, tokens, &settings, scale as f32, &mut fonts) else {
             continue;
         };
+        // What could not be drawn is not in the window: the next look draws it.
+        drawn = None;
         if w.render(&scene, tokens, scale, &mut fonts).is_ok() {
             frames += 1;
-            drawn = Some(board.revision());
+            drawn = Some(next);
             draws.store(frames, Ordering::Relaxed);
-            if !animating {
+            pace.drew(clock.now());
+            if board.next_change(now, tokens) != Some(now) {
                 tracing::debug!(draws = frames, "overlay still frame");
             }
-            if !visible {
-                w.show();
-                visible = true;
-                tracing::info!(
-                    x = rect.left,
-                    y = rect.top,
-                    w = size.0,
-                    h = size.1,
-                    draws = frames,
-                    "overlay shown"
-                );
+            match front(visible, std::mem::take(&mut begins)) {
+                Front::Show => {
+                    w.show();
+                    visible = true;
+                    tracing::info!(
+                        x = rect.left,
+                        y = rect.top,
+                        w = size.0,
+                        h = size.1,
+                        draws = frames,
+                        "overlay shown"
+                    );
+                }
+                Front::Raise => w.raise(),
+                Front::Stay => {}
             }
+        } else {
+            // A window that takes no picture, gone perhaps: the next look makes another.
+            window = None;
+            visible = false;
+            pace.failed(now);
         }
     }
 }
@@ -513,8 +587,10 @@ impl FrameTimer {
 
     fn arm(&self, after: Duration) {
         if let Some(h) = self.0 {
-            // Negative: relative, in 100 ns units.
-            let due = -i64::try_from(after.as_nanos() / 100).unwrap_or(i64::MAX);
+            // Negative: relative, in 100 ns units. Zero would be a date.
+            let due = -i64::try_from(after.as_nanos() / 100)
+                .unwrap_or(i64::MAX)
+                .max(1);
             // SAFETY: our own timer; no completion routine.
             let _ = unsafe { SetWaitableTimer(h, &due, 0, None, None, false) };
         }
@@ -590,6 +666,54 @@ impl Layered {
         if !on {
             CLICK.set(None);
             REGIONS.set(Vec::new());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Drawn, Front, RECT, front, stands};
+
+    /// The HUD keeps the window up all the while, and the taskbar was raised over it:
+    /// the next event comes in front of it, once, and what follows leaves it there.
+    #[test]
+    fn an_event_brings_a_window_that_stood_there_in_front() {
+        assert_eq!(front(false, true), Front::Show);
+        assert_eq!(front(true, true), Front::Raise);
+        assert_eq!(front(true, false), Front::Stay, "not on every frame");
+        assert_eq!(front(false, false), Front::Show, "the HUD alone");
+    }
+
+    /// The HUD alone at the bottom right, and the game sets another resolution: it is
+    /// drawn again where the corner is now.
+    #[test]
+    fn a_still_board_is_drawn_again_when_its_display_changes() {
+        let at = |right: i32, bottom: i32| RECT {
+            left: right - 400,
+            top: bottom - 300,
+            right,
+            bottom,
+        };
+        let last = Drawn {
+            revision: 7,
+            rect: at(2560, 1440),
+            scale: 1.0,
+        };
+        assert!(stands(true, Some(last), last));
+        assert!(!stands(false, Some(last), last), "it moves");
+        assert!(!stands(true, None, last), "not drawn yet");
+        for next in [
+            Drawn {
+                revision: 8,
+                ..last
+            },
+            Drawn {
+                rect: at(1920, 1080),
+                ..last
+            },
+            Drawn { scale: 1.5, ..last },
+        ] {
+            assert!(!stands(true, Some(last), next), "{next:?}");
         }
     }
 }

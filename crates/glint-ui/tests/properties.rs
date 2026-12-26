@@ -139,7 +139,9 @@ proptest! {
         prop_assert!(before.is_finite());
         let mut next = tween;
         next.go(ms(at), again, Duration::from_millis(length), c);
-        prop_assert!((next.value(ms(at)) - before).abs() < 1e-12);
+        // One of no length is there at once.
+        let begins = if length == 0 { again } else { before };
+        prop_assert!((next.value(ms(at)) - begins).abs() < 1e-12);
         prop_assert!(tween.value(ms(length)) == to);
         prop_assert!(next.value(ms(at + length)) == again);
     }

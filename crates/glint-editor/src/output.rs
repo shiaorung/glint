@@ -6,13 +6,51 @@
 //! told what changed: its size, length, frames, tracks, markers on the export's own
 //! timeline, and the clip it came from.
 
+use std::io::{Read, Seek};
+
 use glint_core::calendar::CivilTime;
 use glint_core::edits::EditList;
 use glint_core::library::{folder_of, stem_of};
-use glint_core::sidecar::Sidecar;
+use glint_core::sidecar::{AudioTrack, Sidecar};
+use glint_mux::mp4::{File, index};
 
 use crate::export::Exported;
-use crate::plan::Plan;
+use crate::plan::{Plan, frame_ticks};
+
+/// What a clip's own file says of it, for one whose sidecar was lost: `side` with the
+/// clip's length, its pictures' size, rate and codec, and its tracks. `None` when
+/// `clip` is no MP4 it can read.
+pub fn measure(clip: &mut (impl Read + Seek), side: Sidecar) -> Option<Sidecar> {
+    Some(measured(side, &index(clip).ok()?))
+}
+
+fn measured(mut side: Sidecar, file: &File) -> Sidecar {
+    let track = &file.track;
+    let scale = u64::from(track.timescale.max(1));
+    let end = file.samples.last().map_or(0, |s| {
+        (s.time + u64::from(s.duration)).saturating_sub(track.skip)
+    });
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    side.duration_ms = end.saturating_mul(1000) / scale;
+    side.video.codec = track.codec;
+    (side.video.width, side.video.height) = (track.width, track.height);
+    side.video.fps = (scale as f64 / f64::from(frame_ticks(&file.samples))).round() as u32;
+    side.video.frames = count(file.samples.len());
+    side.video.keyframes = count(file.samples.iter().filter(|s| s.sync).count());
+    side.audio = file
+        .audio
+        .iter()
+        .map(|a| AudioTrack {
+            name: a.name.clone(),
+            codec: a.codec,
+            rate: a.rate,
+            channels: a.channels,
+            default: a.enabled,
+            ..AudioTrack::default()
+        })
+        .collect();
+    side
+}
 
 /// The library id of output number `n` (from 1) of the clip `source`, named by
 /// `tag`: `edit` for an export, the preset's for a share.
@@ -193,6 +231,32 @@ mod tests {
         );
         assert_eq!(share_tag("Shorts / Reels!"), "shorts-reels");
         assert_eq!(share_tag("ツイッター"), "share");
+    }
+
+    /// A clip whose sidecar was lost says itself how long and how large it is.
+    #[test]
+    fn a_clip_is_measured_from_its_own_file() {
+        use crate::soft::{Synthetic, synthetic_clip};
+        let bytes = synthetic_clip(Synthetic {
+            frames: 135,
+            fps: 30,
+            gop: 30,
+            size: (64, 48),
+            tracks: 2,
+            color: glint_core::media::Color::default(),
+        });
+        let lost = Sidecar {
+            title: "clutch".into(),
+            ..Sidecar::default()
+        };
+        let side = measure(&mut std::io::Cursor::new(&bytes), lost.clone()).expect("read");
+        assert_eq!((side.duration_ms, side.title.as_str()), (4_500, "clutch"));
+        let v = &side.video;
+        assert_eq!((v.width, v.height, v.fps), (64, 48, 30));
+        assert_eq!((v.frames, v.keyframes), (135, 5));
+        let tracks: Vec<_> = side.audio.iter().map(|a| (&*a.name, a.default)).collect();
+        assert_eq!(tracks, [("Game", true), ("Mic", false)]);
+        assert_eq!(measure(&mut std::io::Cursor::new(b"no clip"), lost), None);
     }
 
     #[test]

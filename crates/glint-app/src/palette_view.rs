@@ -157,7 +157,7 @@ pub(crate) fn draw(
         (glyph, x, cy),
         room,
         &app.palette.query,
-        app.palette.open,
+        app.palette.open.then_some(app.palette.fresh),
     );
     finds(p, app, l, inner, now);
     p.alpha = whole;
@@ -234,7 +234,7 @@ pub(crate) fn seek(
     p.alpha = whole * if carried { 1.0 } else { late };
     let clear = if query.is_empty() { 0.0 } else { t.row };
     let room = (r.x + r.w - inset - clear - x).max(0.0);
-    let typing = app.clips.field == Some(Field::Search);
+    let typing = (app.clips.field == Some(Field::Search)).then_some(app.clips.draft_fresh);
     line(p, (glyph, x, cy), room, query, typing);
     if !query.is_empty() {
         p.alpha = whole * late;
@@ -256,26 +256,31 @@ fn late(app: &App, o: f64) -> f64 {
 
 /// A search's line: its glyph's middle, its words' start and the line's middle
 /// at `at`, the words `text` cut to `room`, and the caret after them while it is
-/// typed in.
-pub(crate) fn line(p: &mut Painter<'_>, at: (f64, f64, f64), room: f64, text: &str, caret: bool) {
+/// typed in (`typing`: whether they show chosen, then).
+pub(crate) fn line(
+    p: &mut Painter<'_>,
+    at: (f64, f64, f64),
+    room: f64,
+    text: &str,
+    typing: Option<bool>,
+) {
     let tokens = p.tokens;
     let t = &tokens.layout;
     let (glyph, left, cy) = at;
     let size = tokens.type_.body;
     p.icon("search glyph", Icon::Search, (glyph, cy), Ink::Accent, 1.0);
-    p.text_within(
-        "search text",
-        text,
-        size,
-        Weight::Regular,
-        left,
-        cy,
-        room,
-        Ink::Primary,
-        1.0,
-    );
-    if caret {
-        let width = p.text_width(text, size, Weight::Regular).min(room);
+    if typing == Some(false) {
+        let room = room - 2.0 * t.hairline;
+        let width = p.text_tail(
+            "search text",
+            text,
+            size,
+            Weight::Regular,
+            left,
+            cy,
+            room,
+            Ink::Primary,
+        );
         let height = size * tokens.type_.line;
         p.fill(
             "search caret",
@@ -287,6 +292,22 @@ pub(crate) fn line(p: &mut Painter<'_>, at: (f64, f64, f64), room: f64, text: &s
             ),
             0.0,
             Ink::Accent,
+            1.0,
+        );
+    } else {
+        let width = p.text_width(text, size, Weight::Regular).min(room);
+        if typing.is_some() {
+            p.chosen_text("search chosen", left, cy, width, size);
+        }
+        p.text_within(
+            "search text",
+            text,
+            size,
+            Weight::Regular,
+            left,
+            cy,
+            room,
+            Ink::Primary,
             1.0,
         );
     }

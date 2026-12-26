@@ -115,7 +115,12 @@ impl App {
                 }
                 true
             }
-            Msg::Release | Msg::Context | Msg::Scroll(_) | Msg::Text(_) => true,
+            Msg::Release
+            | Msg::Context
+            | Msg::Scroll(_)
+            | Msg::Wheel(_)
+            | Msg::Sideways(_)
+            | Msg::Text(_) => true,
             _ => false,
         }
     }

@@ -22,6 +22,8 @@ use glint_core::library::{
 };
 use glint_ui::scene::{Picture, Rect};
 
+use crate::typed;
+
 /// The arrangement last made, by what it was made from: the library's
 /// fingerprint and the revision of the games' names it was shown by.
 /// A frame whose library, query, arrangement and names did not change shows it
@@ -146,10 +148,15 @@ pub struct Clips {
     pub field: Option<Field>,
     /// What has been typed in it.
     pub draft: String,
+    /// What it holds shows chosen: the next key replaces it.
+    pub draft_fresh: bool,
     /// How far down the list is scrolled, px.
     pub scroll: f64,
     /// The selected clip.
     pub selected: Option<ClipId>,
+    /// Where the selection was in reading order when it was deleted: the arrows go
+    /// on from there.
+    gone: Option<usize>,
     /// The keys chose it (the arrows, the search's find): its card carries its
     /// lens while no other card is under the hand. A card the pointer chose keeps
     /// its accent edge but not its beads, so nothing waits on a card at rest.
@@ -192,6 +199,52 @@ pub struct Clips {
     /// The clip the scroll keeps in place while the library is arranged anew,
     /// with where its card was on screen.
     pub anchor: Option<(ClipId, f64)>,
+}
+
+/// The way an arrow goes through the library's cards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// The card before.
+    Left,
+    /// The card after.
+    Right,
+    /// The row above.
+    Up,
+    /// The row below.
+    Down,
+}
+
+/// The place in reading order an arrow `way` goes to from `at`, in sections of
+/// `lens` cards laid out in rows of `columns`, each section on rows of its own.
+/// Left and Right go along the order; Up and Down to the row above or below, in the
+/// same column, or its last card where it is shorter. With nowhere to go, `at`.
+fn stepped(lens: &[usize], columns: usize, at: usize, way: Way) -> usize {
+    let total: usize = lens.iter().sum();
+    match way {
+        Way::Left => return at.saturating_sub(1),
+        Way::Right => return (at + 1).min(total.saturating_sub(1)),
+        Way::Up | Way::Down => {}
+    }
+    // Each row's first place in the order, and its length.
+    let mut rows: Vec<(usize, usize)> = Vec::new();
+    let mut first = 0;
+    for len in lens {
+        for from in (0..*len).step_by(columns.max(1)) {
+            rows.push((first + from, columns.max(1).min(len - from)));
+        }
+        first += len;
+    }
+    let Some(row) = rows.iter().position(|(f, n)| (*f..f + n).contains(&at)) else {
+        return at;
+    };
+    let to = if way == Way::Up {
+        row.checked_sub(1)
+    } else {
+        Some(row + 1)
+    };
+    let column = at - rows[row].0;
+    to.and_then(|r| rows.get(r))
+        .map_or(at, |(f, n)| f + column.min(n - 1))
 }
 
 /// What the Clips tab asks the app shell to do.
@@ -285,6 +338,12 @@ impl Clips {
             .is_some_and(|s| self.index.get(s).is_none())
         {
             self.selected = None;
+        }
+        // A name or a tag typed for a clip that went ends with it, or it would go on
+        // taking every key, unseen.
+        let typed = matches!(self.field, Some(Field::Title | Field::Tag));
+        if typed && self.titled().is_none_or(|id| self.index.get(&id).is_none()) {
+            self.cancel();
         }
     }
 
@@ -430,6 +489,7 @@ impl Clips {
         let Some(at) = self.index.entries.iter().position(|e| e.id == id) else {
             return Vec::new();
         };
+        let place = self.order().iter().position(|i| *i == at);
         let entry = self.index.entries.remove(at);
         if let Some(rect) = rect {
             self.collapses.push(Collapse {
@@ -440,6 +500,7 @@ impl Clips {
         }
         if self.selected.as_deref() == Some(id) {
             self.selected = None;
+            self.gone = place;
         }
         if self.opened.as_ref().is_some_and(|o| o.id == id) {
             self.opened = None;
@@ -467,25 +528,27 @@ impl Clips {
         ]
     }
 
-    /// Starts typing in `field`, with what it holds now.
+    /// Starts typing in `field`, with what it holds now. A clip gone from the library
+    /// (deleted elsewhere while it is open) takes no name.
     pub fn type_in(&mut self, field: Field) {
-        self.draft = match &field {
-            Field::Search => self.query.text.clone(),
-            Field::Title => self
-                .titled()
-                .and_then(|id| self.index.get(&id))
-                .map(|e| e.title.clone())
-                .unwrap_or_default(),
-            Field::Tag => String::new(),
+        let clip = self.titled();
+        let clip = clip.and_then(|id| self.index.get(&id));
+        self.draft = match (&field, clip) {
+            (Field::Search, _) => self.query.text.clone(),
+            (Field::Title, Some(clip)) => clip.title.clone(),
+            (Field::Tag, Some(_)) => String::new(),
+            (Field::Title | Field::Tag, None) => return,
         };
+        // A name shows chosen, so the first letter begins a new one; the search
+        // goes on from what it held.
+        self.draft_fresh = field == Field::Title && !self.draft.is_empty();
         self.field = Some(field);
     }
 
     /// The clip a title or tag is typed for: the open one, else the one selected
     /// in the library (renamed on its card).
     pub fn titled(&self) -> Option<String> {
-        self.opened
-            .as_ref()
+        self.showing()
             .map(|o| o.id.clone())
             .or_else(|| self.selected.clone())
     }
@@ -495,8 +558,7 @@ impl Clips {
         if self.field.is_none() {
             return;
         }
-        let printable: String = text.chars().filter(|c| !c.is_control()).collect();
-        self.draft.push_str(&printable);
+        typed::put(&mut self.draft, &mut self.draft_fresh, text);
         if self.field == Some(Field::Search) {
             self.query.text.clone_from(&self.draft);
             self.scroll = 0.0;
@@ -505,7 +567,12 @@ impl Clips {
 
     /// Backspace in the field.
     pub fn backspace(&mut self) {
-        self.draft.pop();
+        typed::back(&mut self.draft, &mut self.draft_fresh);
+        self.follow_draft();
+    }
+
+    /// The search is what its field holds.
+    pub fn follow_draft(&mut self) {
         if self.field == Some(Field::Search) {
             self.query.text.clone_from(&self.draft);
         }
@@ -570,19 +637,28 @@ impl Clips {
         ]
     }
 
-    /// Moves the selection `by` places in reading order (from the first when none).
-    pub fn select_by(&mut self, by: isize) -> Vec<Do> {
+    /// Moves the selection a card `way`, in a grid of `columns`: along the reading
+    /// order, or to the row above or below as they are laid out. From where a
+    /// deleted selection was, to its neighbour that way; else, with none, to the
+    /// first.
+    pub fn select_toward(&mut self, way: Way, columns: usize) -> Vec<Do> {
         let order = self.order();
-        if order.is_empty() {
+        let Some(last) = order.len().checked_sub(1) else {
             return Vec::new();
-        }
+        };
         let at = self
             .selected
             .as_ref()
             .and_then(|s| order.iter().position(|&i| self.index.entries[i].id == *s));
-        let next = match at {
-            None => 0,
-            Some(at) => (at as isize + by).clamp(0, order.len() as isize - 1) as usize,
+        let back = matches!(way, Way::Left | Way::Up);
+        let next = match (at, self.gone.take()) {
+            // What followed the one deleted has its place now.
+            (None, Some(place)) => place.saturating_sub(usize::from(back)).min(last),
+            (None, None) => 0,
+            (Some(at), _) => {
+                let lens: Vec<usize> = self.sections().iter().map(|s| s.entries.len()).collect();
+                stepped(&lens, columns, at, way).min(last)
+            }
         };
         let id = self.index.entries[order[next]].id.clone();
         self.keyed = true;
@@ -622,6 +698,12 @@ impl Clips {
         vec![Do::Cue(crate::app::cue::CONFIRM)]
     }
 
+    /// The clip open over the library: none once it is on its way out, when the library
+    /// takes the hand and the keys again though the picture has not quite gone.
+    pub fn showing(&self) -> Option<&Opened> {
+        self.opened.as_ref().filter(|o| o.closing.is_none())
+    }
+
     /// Closes the player, back into its card.
     pub fn close(&mut self, now: Timestamp) -> Vec<Do> {
         let Some(opened) = self.opened.as_mut() else {
@@ -639,6 +721,7 @@ impl Clips {
         &mut self,
         now: Timestamp,
         glide: std::time::Duration,
+        close: std::time::Duration,
         land: std::time::Duration,
         undo: std::time::Duration,
     ) {
@@ -661,7 +744,7 @@ impl Clips {
             .opened
             .as_ref()
             .and_then(|o| o.closing)
-            .is_some_and(|at| now.saturating_since(at) >= land)
+            .is_some_and(|at| now.saturating_since(at) >= close)
         {
             self.opened = None;
         }
@@ -766,9 +849,9 @@ mod tests {
         c.delete("Clips/Roblox/a.mp4", None, at(0));
         let undo = std::time::Duration::from_secs(6);
         let glide = std::time::Duration::from_millis(250);
-        c.settle(at(5_999), glide, glide, undo);
+        c.settle(at(5_999), glide, glide, glide, undo);
         assert!(c.toast.is_some());
-        c.settle(at(6_000), glide, glide, undo);
+        c.settle(at(6_000), glide, glide, glide, undo);
         assert!(c.toast.is_none());
         assert!(c.undo().is_empty(), "nothing to take back");
     }
@@ -819,6 +902,59 @@ mod tests {
         assert!(c.entry("Clips/Halo/c.mp4").expect("c").tags.is_empty());
     }
 
+    /// Up and Down go to the row above or below as it is laid out, a game's cards
+    /// starting a row of their own: 7 clips of one game and 3 of the next, 5 across,
+    /// are rows of 5, 2 and 3.
+    #[test]
+    fn up_and_down_go_a_row_at_a_time_across_games() {
+        let lens = [7, 3];
+        let go = |at, way| stepped(&lens, 5, at, way);
+        assert_eq!(go(1, Way::Down), 6, "the same column of the short row");
+        assert_eq!(go(3, Way::Down), 6, "its last card, not the next game's");
+        assert_eq!(go(6, Way::Down), 8, "the next game's second");
+        assert_eq!(go(8, Way::Up), 6);
+        assert_eq!(go(9, Way::Up), 6);
+        assert_eq!(go(5, Way::Up), 0);
+        // Nowhere to go: it stays.
+        assert_eq!((go(2, Way::Up), go(9, Way::Down)), (2, 9));
+        assert_eq!((go(0, Way::Left), go(9, Way::Right)), (0, 9));
+        assert_eq!((go(7, Way::Left), go(6, Way::Right)), (6, 7));
+        // One grid, not grouped, and nothing at all.
+        assert_eq!(stepped(&[12], 5, 4, Way::Down), 9);
+        assert_eq!(stepped(&[12], 5, 9, Way::Down), 11);
+        assert_eq!(stepped(&[], 5, 0, Way::Down), 0);
+    }
+
+    /// A clip deleted with the keys leaves its place: the next arrow goes on from
+    /// there, to its neighbour that way, not to the top. Nothing is chosen
+    /// meanwhile, so a second Delete does nothing.
+    #[test]
+    fn the_arrows_go_on_from_where_a_deleted_clip_was() {
+        let ids = ["b", "a", "c"].map(|n| match n {
+            "c" => "Clips/Halo/c.mp4".to_owned(),
+            n => format!("Clips/Roblox/{n}.mp4"),
+        });
+        for (way, lands) in [
+            (Way::Right, 2),
+            (Way::Down, 2),
+            (Way::Left, 0),
+            (Way::Up, 0),
+        ] {
+            let mut c = clips();
+            c.choose(&ids[1], true);
+            c.delete(&ids[1], None, at(0));
+            assert_eq!(c.selected, None);
+            c.select_toward(way, 5);
+            assert_eq!(c.selected.as_ref(), Some(&ids[lands]), "{way:?}");
+        }
+        // The last one gone: the one before it, either way.
+        let mut c = clips();
+        c.choose(&ids[2], true);
+        c.delete(&ids[2], None, at(0));
+        c.select_toward(Way::Right, 5);
+        assert_eq!(c.selected.as_ref(), Some(&ids[1]));
+    }
+
     #[test]
     fn stars_filters_and_arrows_move_in_reading_order() {
         let mut c = clips();
@@ -827,13 +963,14 @@ mod tests {
         assert_eq!(c.order().len(), 1);
         c.toggle_starred();
         // Roblox first (its newest clip is newest), today before yesterday.
-        c.select_by(1);
+        let next = |c: &mut Clips| c.select_toward(Way::Right, 5);
+        next(&mut c);
         assert_eq!(c.selected.as_deref(), Some("Clips/Roblox/b.mp4"));
-        c.select_by(1);
+        next(&mut c);
         assert_eq!(c.selected.as_deref(), Some("Clips/Roblox/a.mp4"));
-        c.select_by(1);
+        next(&mut c);
         assert_eq!(c.selected.as_deref(), Some("Clips/Halo/c.mp4"));
-        assert!(c.select_by(1).is_empty(), "the end");
+        assert!(next(&mut c).is_empty(), "the end");
         c.show_kind(Kind::Export);
         assert!(c.order().is_empty());
     }

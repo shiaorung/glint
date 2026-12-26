@@ -12,6 +12,8 @@
 pub mod board;
 #[cfg(windows)]
 mod layered;
+#[cfg(any(windows, test))]
+mod pace;
 pub mod preview;
 pub mod tray;
 #[cfg(windows)]

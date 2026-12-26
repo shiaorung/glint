@@ -236,8 +236,18 @@ fn read_color_config(r: &mut BitReader<'_>, info: &mut SequenceInfo) -> Result<(
     Ok(())
 }
 
+/// The `av1C` payload of a stream, from its first keyframe.
+pub fn config_of(keyframe: &[u8]) -> Result<Vec<u8>, MuxError> {
+    let obus = split(keyframe)?;
+    let header = obus
+        .iter()
+        .find(|o| o.kind == obu_type::SEQUENCE_HEADER)
+        .ok_or(MuxError::Codec("no sequence header in the first keyframe"))?;
+    config_record(header)
+}
+
 /// Builds the `av1C` payload, with the sequence header OBU as its config OBU.
-pub fn config_record(sequence_header: &Obu<'_>) -> Result<Vec<u8>, MuxError> {
+fn config_record(sequence_header: &Obu<'_>) -> Result<Vec<u8>, MuxError> {
     let info = parse_sequence_header(sequence_header.payload)?;
     let mut out = vec![
         0x81, // marker, version 1

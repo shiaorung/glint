@@ -1,6 +1,7 @@
 //! WASAPI capture, shared mode, in the master format (48 kHz stereo float,
-//! converted by Windows): a process and everything it started (process loopback,
-//! Windows 10 2004+), or an input device such as a microphone.
+//! converted by Windows): a process and everything it started, or everything but
+//! those (process loopback, Windows 10 2004+), or an input device such as a
+//! microphone.
 //!
 //! Each packet carries the performance-counter time Windows recorded for its first
 //! frame; it is moved onto the service clock by measuring its age when read, so no
@@ -17,7 +18,8 @@ use std::time::Duration;
 use glint_core::audio::{CHANNELS, RATE};
 use glint_core::clock::{Clock, Timestamp};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, S_OK, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{HANDLE, S_OK};
+use windows::Win32::Media::Audio::AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR;
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
@@ -27,7 +29,8 @@ use windows::Win32::Media::Audio::{
     ActivateAudioInterfaceAsync, AudioSessionStateExpired, DEVICE_STATE_ACTIVE,
     IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
     IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient,
-    IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
+    IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
+    MMDeviceEnumerator, PROCESS_LOOPBACK_MODE, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
     PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
     WAVEFORMATEX, eCapture, eConsole, eRender,
 };
@@ -41,6 +44,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::Win32::System::Variant::VT_BLOB;
+use windows::core::Owned;
 use windows::core::{HSTRING, Interface, Ref, implement};
 
 use crate::{AudioError, AudioSource, Block};
@@ -52,7 +56,7 @@ const BUFFER_100NS: i64 = 1_000_000; // 100 ms
 pub struct Capture {
     client: IAudioClient,
     capture: IAudioCaptureClient,
-    event: HANDLE,
+    event: Owned<HANDLE>,
     clock: Arc<dyn Clock>,
     qpc_frequency: i64,
     name: String,
@@ -64,10 +68,9 @@ unsafe impl Send for Capture {}
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        // SAFETY: stops the stream and closes the event this struct created, once.
+        // SAFETY: stops the stream this struct started; its event closes after.
         unsafe {
             let _ = self.client.Stop();
-            let _ = CloseHandle(self.event);
         }
     }
 }
@@ -99,7 +102,8 @@ impl Capture {
     /// Captures process `pid` and every process it started.
     pub fn process_tree(pid: u32, clock: Arc<dyn Clock>) -> Result<Self, AudioError> {
         init_com();
-        let client = activate_process_loopback(pid)?;
+        let client =
+            activate_process_loopback(pid, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE)?;
         Self::start(
             client,
             AUDCLNT_STREAMFLAGS_LOOPBACK,
@@ -108,8 +112,23 @@ impl Capture {
         )
     }
 
-    /// Captures the input device `id`, or the Windows default input when empty.
-    pub fn input(id: &str, clock: Arc<dyn Clock>) -> Result<Self, AudioError> {
+    /// Captures everything the PC plays but for process `pid` and every process it
+    /// started.
+    pub fn all_but(pid: u32, clock: Arc<dyn Clock>) -> Result<Self, AudioError> {
+        init_com();
+        let client =
+            activate_process_loopback(pid, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE)?;
+        Self::start(
+            client,
+            AUDCLNT_STREAMFLAGS_LOOPBACK,
+            clock,
+            "everything the PC plays".into(),
+        )
+    }
+
+    /// Captures the input device `wanted`, by its name as [`inputs`] lists it or by
+    /// its id, or the Windows default input when empty.
+    pub fn input(wanted: &str, clock: Arc<dyn Clock>) -> Result<Self, AudioError> {
         init_com();
         // SAFETY: standard MMDevice activation on this thread's MTA; every out value
         // is owned by the returned interfaces.
@@ -117,26 +136,23 @@ impl Capture {
             let devices: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
                     .map_err(|e| fail("device list", &e))?;
-            let device = if id.trim().is_empty() {
+            let device = if wanted.trim().is_empty() {
                 devices.GetDefaultAudioEndpoint(eCapture, eConsole)
             } else {
-                devices.GetDevice(&HSTRING::from(id))
+                match active_inputs(&devices)
+                    .into_iter()
+                    .find(|d| called(d).eq_ignore_ascii_case(wanted.trim()))
+                {
+                    Some(device) => Ok(device),
+                    None => devices.GetDevice(&HSTRING::from(wanted)),
+                }
             }
             .map_err(|e| fail("input device", &e))?;
-            let name = device
-                .OpenPropertyStore(STGM_READ)
-                .and_then(|store| store.GetValue(&PKEY_Device_FriendlyName))
-                .map(|value| value.to_string())
-                .unwrap_or_default();
+            let name = called(&device);
             let client: IAudioClient = device
                 .Activate(CLSCTX_ALL, None)
                 .map_err(|e| fail("activate", &e))?;
             (client, name)
-        };
-        let name = if name.is_empty() {
-            "microphone".into()
-        } else {
-            name
         };
         Self::start(client, 0, clock, name)
     }
@@ -165,9 +181,11 @@ impl Capture {
                     None,
                 )
                 .map_err(|e| fail("initialize", &e))?;
-            let event = CreateEventW(None, false, false, None).map_err(|e| fail("event", &e))?;
+            // Owned from here, so a failure below closes it.
+            let event =
+                Owned::new(CreateEventW(None, false, false, None).map_err(|e| fail("event", &e))?);
             client
-                .SetEventHandle(event)
+                .SetEventHandle(*event)
                 .map_err(|e| fail("event handle", &e))?;
             let capture: IAudioCaptureClient = client
                 .GetService()
@@ -196,6 +214,19 @@ impl Capture {
     }
 }
 
+/// How long before `qpc_now` a packet's first frame was captured, both in 100 ns
+/// units. A stamp that is missing, or that the device itself calls wrong, is not
+/// used: the packet just completed, so its first frame is as old as it is long.
+fn age(flags: u32, qpc: u64, qpc_now: i64, frames: u32) -> Duration {
+    let wrong = flags & (AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32) != 0;
+    let hundreds = if qpc == 0 || wrong {
+        i64::from(frames) * 10_000_000 / i64::from(RATE)
+    } else {
+        (qpc_now - i64::try_from(qpc).unwrap_or(qpc_now)).max(0)
+    };
+    Duration::from_nanos(u64::try_from(hundreds).unwrap_or(0) * 100)
+}
+
 impl AudioSource for Capture {
     fn describe(&self) -> String {
         self.name.clone()
@@ -203,11 +234,10 @@ impl AudioSource for Capture {
 
     fn read(&mut self, wait: Duration) -> Result<Vec<Block>, AudioError> {
         let ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+        // The device is asked also when it did not signal: nothing says a device that
+        // is gone still does, and its track would record silence for good.
         // SAFETY: waits on the event this struct owns.
-        let signalled = unsafe { WaitForSingleObject(self.event, ms) } == WAIT_OBJECT_0;
-        if !signalled && !wait.is_zero() {
-            return Ok(Vec::new());
-        }
+        let _ = unsafe { WaitForSingleObject(*self.event, ms) };
         let mut out = Vec::new();
         loop {
             // SAFETY: GetBuffer hands out a pointer valid until ReleaseBuffer, read
@@ -235,14 +265,7 @@ impl AudioSource for Capture {
                     std::slice::from_raw_parts(data.cast::<f32>(), samples).to_vec()
                 };
                 let _ = self.capture.ReleaseBuffer(frames);
-                let age_100ns = if qpc == 0 {
-                    // No stamp: the packet just completed, so its first frame is one
-                    // packet old.
-                    i64::from(frames) * 10_000_000 / i64::from(RATE)
-                } else {
-                    (qpc_now - i64::try_from(qpc).unwrap_or(qpc_now)).max(0)
-                };
-                let age = Duration::from_nanos(u64::try_from(age_100ns).unwrap_or(0) * 100);
+                let age = age(flags, qpc, qpc_now, frames);
                 Block {
                     time: Timestamp::from_nanos(
                         now.as_nanos()
@@ -257,10 +280,63 @@ impl AudioSource for Capture {
     }
 }
 
+/// The active input devices by name, in Windows' order: what the mic can be set
+/// to. Empty where they cannot be listed.
+pub fn inputs() -> Vec<String> {
+    init_com();
+    // SAFETY: standard MMDevice enumeration on this thread's MTA; every interface is
+    // owned and released when dropped.
+    let Ok(devices) = (unsafe {
+        CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+    }) else {
+        return Vec::new();
+    };
+    active_inputs(&devices)
+        .iter()
+        .map(friendly_name)
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// Every active input device, in Windows' order.
+fn active_inputs(devices: &IMMDeviceEnumerator) -> Vec<IMMDevice> {
+    // SAFETY: plain enumeration; each device is owned and released when dropped.
+    unsafe {
+        let Ok(list) = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else {
+            return Vec::new();
+        };
+        (0..list.GetCount().unwrap_or(0))
+            .filter_map(|i| list.Item(i).ok())
+            .collect()
+    }
+}
+
+/// What an input is called here, so that it is found by it again.
+fn called(device: &IMMDevice) -> String {
+    let name = friendly_name(device);
+    if name.is_empty() {
+        "microphone".into()
+    } else {
+        name
+    }
+}
+
+/// A device's name as Windows shows it; empty where it cannot be read.
+fn friendly_name(device: &IMMDevice) -> String {
+    // SAFETY: reads one property from the device's store, opened for reading.
+    unsafe {
+        device
+            .OpenPropertyStore(STGM_READ)
+            .and_then(|store| store.GetValue(&PKEY_Device_FriendlyName))
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+    }
+}
+
 /// The processes with sound open on any active output device, each once: apps that
-/// can be recorded on a track of their own. Never the system sounds. A
-/// session counts while it is open, playing or not, so an app in a call is listed
-/// in a quiet moment too.
+/// can be recorded on a track of their own. Never the system sounds. A session counts
+/// while it is open, playing or not, so an app in a call is listed in a quiet moment
+/// too.
 pub fn sounding() -> Vec<u32> {
     init_com();
     let mut pids: Vec<u32> = Vec::new();
@@ -331,14 +407,17 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
     }
 }
 
-/// An audio client for process loopback on `pid`'s tree.
-fn activate_process_loopback(pid: u32) -> Result<IAudioClient, AudioError> {
+/// An audio client for process loopback: `pid`'s tree, or all but it, as `mode` says.
+fn activate_process_loopback(
+    pid: u32,
+    mode: PROCESS_LOOPBACK_MODE,
+) -> Result<IAudioClient, AudioError> {
     let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
                 TargetProcessId: pid,
-                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+                ProcessLoopbackMode: mode,
             },
         },
     };
@@ -385,5 +464,25 @@ fn activate_process_loopback(pid: u32) -> Result<IAudioClient, AudioError> {
             .ok_or_else(|| AudioError::Failed("process loopback gave no client".into()))?
             .cast()
             .map_err(|e| fail("audio client", &e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, age};
+    use std::time::Duration;
+
+    /// A driver that stamps every packet with the same old time says so in its flags:
+    /// placed by that stamp, all but the first would be dropped as sound had already.
+    #[test]
+    fn a_stamp_the_device_calls_wrong_is_not_used() {
+        let (now, packet) = (50_000_000, 480);
+        let ms = Duration::from_millis;
+        assert_eq!(age(0, 49_880_000, now, packet), ms(12));
+        let silent = AUDCLNT_BUFFERFLAGS_SILENT.0 as u32;
+        assert_eq!(age(silent, 49_880_000, now, packet), ms(12));
+        assert_eq!(age(0, 0, now, packet), ms(10), "no stamp");
+        let wrong = AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32;
+        assert_eq!(age(wrong, 1_000, now, packet), ms(10));
     }
 }

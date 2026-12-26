@@ -90,6 +90,9 @@ pub struct PopoverLayout {
     pub previews: Vec<(usize, Rect)>,
     /// The strip's mono switch.
     pub mono: Option<Rect>,
+    /// The game's strip with no game edited: everything the PC plays, with the
+    /// desktop.
+    pub desktop: Option<Rect>,
     /// The strip's balance slider.
     pub balance: Option<Rect>,
     /// The strip's choice: shared (`false`) or the game's own.
@@ -105,6 +108,12 @@ pub struct PopoverLayout {
     pub windows: Vec<(usize, Rect)>,
     /// The video capture devices that can be added, by their place in that list.
     pub devices: Vec<(usize, Rect)>,
+    /// The displays that can be added (an index into `Studio::addable_displays`).
+    pub displays: Vec<(usize, Rect)>,
+    /// What the selected source can capture (an index into `Studio::captures`).
+    pub captures: Vec<(usize, Rect)>,
+    /// The camera's switch: a video of its own too.
+    pub separate: Option<Rect>,
     /// The add popover's Sound, while an app with sound open can be recorded.
     pub sound: Option<Rect>,
     /// The apps whose sound can be recorded (an index into `App::addable_sounds`).
@@ -138,6 +147,34 @@ pub struct PopoverLayout {
 }
 
 impl PopoverLayout {
+    /// The keyboard's order: its controls as they read. A field is one stop, its
+    /// menu opened from there; a name that only says its sentence is none.
+    pub fn order(&self) -> Vec<(Rect, Target)> {
+        let mut out = self.regions();
+        out.retain(|(_, t)| !matches!(t, Target::About(_) | Target::Open(_) | Target::None));
+        reading(out)
+    }
+
+    /// What the keyboard's ring goes round for `target`, laid out at `r`, and its
+    /// corners: the control as it is drawn. A field whole, its chevron with it; a
+    /// switch's pill rather than its line.
+    fn ringed(&self, target: Target, r: Rect, tokens: &Tokens) -> (Rect, f64) {
+        let whole = match target {
+            Target::Mono
+            | Target::DesktopSound
+            | Target::SeparateFile
+            | Target::Shuffle
+            | Target::Look(_)
+            | Target::Lock => {
+                let pill = crate::widgets::switch_track(switch_place(r, tokens), tokens);
+                return (pill, pill.h / 2.0);
+            }
+            Target::Field(field) => self.fields.iter().find(|(f, _)| *f == field),
+            _ => None,
+        };
+        (whole.map_or(r, |(_, r)| *r), ring_round(target, tokens))
+    }
+
     /// Its controls, which take the pointer over whatever is under them.
     pub fn regions(&self) -> Vec<(Rect, Target)> {
         // Names first, under the controls.
@@ -175,6 +212,9 @@ impl PopoverLayout {
         if let Some(r) = self.mono {
             out.push((r, Target::Mono));
         }
+        if let Some(r) = self.desktop {
+            out.push((r, Target::DesktopSound));
+        }
         if let Some(r) = self.balance {
             out.push((r, Target::Balance(0.0)));
         }
@@ -195,6 +235,15 @@ impl PopoverLayout {
         }
         for (i, r) in &self.devices {
             out.push((*r, Target::AddDevice(*i)));
+        }
+        for (i, r) in &self.displays {
+            out.push((*r, Target::AddDisplay(*i)));
+        }
+        for (i, r) in &self.captures {
+            out.push((*r, Target::Capture(*i)));
+        }
+        if let Some(r) = self.separate {
+            out.push((r, Target::SeparateFile));
         }
         if let Some(r) = self.sound {
             out.push((r, Target::Sounds));
@@ -293,6 +342,8 @@ pub struct StudioLayout {
     pub swatch: Option<Rect>,
     /// The lens's letters, for a text source: opens its words and looks.
     pub letters: Option<Rect>,
+    /// What the selected source captures, on its lens.
+    pub captures: Option<Rect>,
     /// The lens's pace, for a slideshow: opens its pace and order.
     pub slides: Option<Rect>,
     /// The lens's mask shapes.
@@ -432,6 +483,15 @@ impl StudioLayout {
             .map(|(_, r)| *r)
     }
 
+    /// What the keyboard's ring goes round for `target`, laid out at `r`, and its
+    /// corners.
+    pub(crate) fn ringed(&self, target: Target, r: Rect, tokens: &Tokens) -> (Rect, f64) {
+        match &self.popover {
+            Some(pop) => pop.ringed(target, r, tokens),
+            None => (r, ring_round(target, tokens)),
+        }
+    }
+
     /// Whether the open popover lies over the lens, so a menu from its fields
     /// opens upward too, away from the source.
     pub fn rises(&self) -> bool {
@@ -518,6 +578,9 @@ impl StudioLayout {
         let mut out = Vec::new();
         if self.lens.is_none() {
             return out;
+        }
+        if let Some(r) = self.captures {
+            out.push((r, Target::Captures));
         }
         if let Some(r) = self.swatch {
             out.push((r, Target::Swatch));
@@ -671,6 +734,22 @@ fn ring_among(p: &mut Painter<'_>, app: &App, controls: impl FnOnce() -> Vec<(Re
     }
 }
 
+/// The keyboard's ring round `pop`'s control it is on, as that is drawn.
+fn popover_ring(p: &mut Painter<'_>, app: &App, pop: &PopoverLayout) {
+    let Some(focus) = app.focus else {
+        return;
+    };
+    if let Some((r, target)) = pop.order().into_iter().find(|(_, t)| t.same(focus)) {
+        let (shape, radius) = pop.ringed(target, r, p.tokens);
+        p.focus_ring(shape, radius);
+    }
+}
+
+/// Where a popover's switch is drawn on its line `r`: at its start.
+fn switch_place(r: Rect, tokens: &Tokens) -> Rect {
+    Rect::new(r.x, r.y, tokens.layout.switch[0], r.h)
+}
+
 /// The kinds of source that can be added, in the order offered.
 const ADDS: [Kind; 10] = [
     Kind::Image,
@@ -820,12 +899,14 @@ pub fn lens(
     kind: Option<Kind>,
 ) {
     let (t, s) = (&tokens.layout, &tokens.space);
-    // The kind's own buttons lead: a color's swatch, a text's letters, a slideshow's
-    // pace.
+    // The kind's own buttons lead: what it captures, a color's swatch, a text's
+    // letters, a slideshow's pace.
     let swatch = matches!(kind, Some(Kind::Color | Kind::Text));
     let letters = kind == Some(Kind::Text);
     let pace = kind == Some(Kind::Slideshow);
-    let leading = usize::from(swatch) + usize::from(letters) + usize::from(pace);
+    let captures = kind.is_some_and(crate::studio::chooses);
+    let leading =
+        usize::from(captures) + usize::from(swatch) + usize::from(letters) + usize::from(pace);
     let lead = if leading == 0 {
         0.0
     } else {
@@ -877,6 +958,9 @@ pub fn lens(
     l.around = Some(around);
     let (mut x, y) = (x + s.sm, y + s.xs);
     let mut slots = (0..leading).map(|i| Rect::new(x + i as f64 * (t.row + s.xs), y, t.row, t.row));
+    if captures {
+        l.captures = slots.next();
+    }
     if swatch {
         l.swatch = slots.next();
     }
@@ -924,6 +1008,7 @@ pub fn popover(app: &App, l: &StudioLayout, room: Rect, tokens: &Tokens) -> Opti
         Popover::Color { .. }
             | Popover::Words
             | Popover::Slides
+            | Popover::Captures
             | Popover::Scene
             | Popover::Transform
     ) {
@@ -933,11 +1018,16 @@ pub fn popover(app: &App, l: &StudioLayout, room: Rect, tokens: &Tokens) -> Opti
         Popover::Color { .. } => (l.swatch?, true),
         Popover::Words => (l.letters?, true),
         Popover::Slides => (l.slides?, true),
+        Popover::Captures => (l.captures?, true),
         Popover::Transform => (l.transform?, false),
         Popover::Games => (l.chooser, true),
         Popover::Video => (l.video?, true),
         Popover::Scene => (shown_segment(app, l)?, true),
-        Popover::Add | Popover::Windows | Popover::Devices | Popover::Sounds => (l.plus?, false),
+        Popover::Add
+        | Popover::Windows
+        | Popover::Devices
+        | Popover::Displays
+        | Popover::Sounds => (l.plus?, false),
         Popover::Strip(_) => {
             let (index, ..) = app.selected_strip()?;
             (l.strips.iter().find(|r| r.index == index)?.settings, false)
@@ -952,7 +1042,7 @@ pub fn popover(app: &App, l: &StudioLayout, room: Rect, tokens: &Tokens) -> Opti
     let fill = |p: &mut PopoverLayout, x: f64, y: f64| match open {
         Popover::Games => picks(
             &mut p.games,
-            app.studio_games().len(),
+            app.chooser().games.len(),
             tokens,
             x,
             iw,
@@ -971,9 +1061,22 @@ pub fn popover(app: &App, l: &StudioLayout, room: Rect, tokens: &Tokens) -> Opti
             let n = app.studio.addable_devices().len();
             picks(&mut p.devices, n, tokens, x, iw, y, column)
         }
+        Popover::Displays => {
+            let n = app.studio.addable_displays().len();
+            picks(&mut p.displays, n, tokens, x, iw, y, column)
+        }
         Popover::Sounds => {
             let n = app.addable_sounds().len();
             picks(&mut p.sounds, n, tokens, x, iw, y, column)
+        }
+        Popover::Captures => {
+            let n = app.studio.captures(&app.config.webcam).len();
+            let (w, y) = picks(&mut p.captures, n, tokens, x, iw, y, column);
+            if app.studio.selected_kind() == Some(Kind::Webcam) {
+                (w, separate(p, tokens, x, w, y + s.md))
+            } else {
+                (w, y)
+            }
         }
         Popover::Color { .. } => (iw, picker(p, tokens, x, iw, y)),
         Popover::Words => (iw, words(p, tokens, x, iw, y)),
@@ -990,7 +1093,11 @@ pub fn popover(app: &App, l: &StudioLayout, room: Rect, tokens: &Tokens) -> Opti
     let (w, h) = (w + 2.0 * s.md, end + 2.0 * s.md);
     let from_lens = matches!(
         open,
-        Popover::Color { .. } | Popover::Words | Popover::Slides | Popover::Transform
+        Popover::Color { .. }
+            | Popover::Words
+            | Popover::Slides
+            | Popover::Captures
+            | Popover::Transform
     );
     let rect = match (l.lens, l.around) {
         (Some(lens), Some(around)) if from_lens => {
@@ -1123,6 +1230,22 @@ fn slides(p: &mut PopoverLayout, tokens: &Tokens, x: f64, iw: f64, y: f64) -> f6
     y + t.row
 }
 
+/// The camera's switch for a video of its own, from `y`, `iw` wide. Returns where it
+/// ends.
+fn separate(p: &mut PopoverLayout, tokens: &Tokens, x: f64, iw: f64, y: f64) -> f64 {
+    let t = &tokens.layout;
+    // Its name starts where the cameras' names do.
+    let inset = tokens.space.md;
+    p.labels
+        .push((strings::SEPARATE_FILE, (x + inset, y + t.row / 2.0)));
+    let [track, _] = t.switch;
+    let w = track + inset;
+    let name = Rect::new(x, y, (iw - w).max(0.0), t.row);
+    p.abouts.push((name, crate::about::About::SeparateFile));
+    p.separate = Some(Rect::new(x + iw - w, y, w, t.row));
+    y + t.row
+}
+
 /// The selected source's transform from `y`, `iw` wide: its box's place
 /// and size as numbers, its turn, its mirrors, its bounds and, while it has a box,
 /// where its picture is held in it; then its lock. Returns where it ends.
@@ -1245,7 +1368,7 @@ fn adds(p: &mut PopoverLayout, app: &App, tokens: &Tokens, x: f64, w: f64, y: f6
     let mut y = y;
     for kind in ADDS.into_iter().filter(|k| match k {
         Kind::Image | Kind::Slideshow | Kind::Video | Kind::Color | Kind::Text => true,
-        Kind::Display => app.studio.next_display().is_some(),
+        Kind::Display => !app.studio.addable_displays().is_empty(),
         Kind::Window => !app.studio.addable_windows().is_empty(),
         Kind::Device => !app.studio.addable_devices().is_empty(),
         _ => !app.studio.has(*k),
@@ -1518,6 +1641,14 @@ fn strip_settings(
         l.links.push((true, Rect::new(x + half, y, half, t.row)));
         y += t.row + s.md;
     }
+    if app.asks_desktop_sound() {
+        l.labels
+            .push((strings::DESKTOP_SOUND, (x, y + t.row / 2.0)));
+        l.abouts
+            .push((named(x, y, tokens), crate::about::About::DesktopSound));
+        l.desktop = Some(Rect::new(lx, y, w, t.row));
+        y += t.row + s.sm;
+    }
     l.labels.push((strings::MONO, (x, y + t.row / 2.0)));
     l.abouts
         .push((named(x, y, tokens), crate::about::About::Mono));
@@ -1643,11 +1774,13 @@ pub(crate) fn panels(
         picker_controls(p, app, pop);
         words_controls(p, app, pop, now);
         slides_controls(p, app, pop, now);
+        separate_control(p, app, pop, now);
         scene_controls(p, app, pop);
         transform_controls(p, app, pop, now);
         strip_controls(p, app, pop, now);
         output_controls(p, app, pop, now);
         labels(p, &pop.labels);
+        popover_ring(p, app, pop);
         drawn = app
             .popover
             .as_ref()
@@ -2051,7 +2184,7 @@ fn strip_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Timest
         route_chip(p, app, (*i, *k), *r, strip.routes(*k), now);
     }
     let own = app.owns(&source);
-    let game = app.editing_name();
+    let game = app.editing_shown();
     let parts: Vec<crate::widgets::Segment<'_>> = l
         .links
         .iter()
@@ -2067,10 +2200,15 @@ fn strip_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Timest
         })
         .collect();
     crate::widgets::segments(p, &parts, 1.0, None);
-    if let Some(r) = l.mono {
-        let at = Rect::new(r.x, r.y, t.switch[0], r.h);
-        let thumb = crate::widgets::Thumb::of(app, Target::Mono, strip.mono, now);
-        crate::widgets::switch(p, at, thumb, app.hover == Target::Mono, 1.0);
+    let desktop = app.config.audio.desktop;
+    for (r, target, on) in [
+        (l.desktop, Target::DesktopSound, desktop),
+        (l.mono, Target::Mono, strip.mono),
+    ] {
+        let Some(r) = r else { continue };
+        let at = switch_place(r, tokens);
+        let thumb = crate::widgets::Thumb::of(app, target, on, now);
+        crate::widgets::switch(p, at, thumb, app.hover == target, 1.0);
     }
     if let Some(r) = l.balance {
         // Filled from the middle toward the side it leans to.
@@ -2112,17 +2250,27 @@ fn strip_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Timest
     }
 }
 
-/// A hover fill, or the accent when on; and the ink for what sits on it.
+/// The hand's wash, or the accent when on; and the ink for what sits on it.
 fn state(p: &mut Painter<'_>, id: &'static str, r: Rect, on: bool, hover: bool) -> Ink {
+    lit(p, (id, "state hover"), r, on, hover)
+}
+
+/// [`state`], its fills named `on` and `hover`: one named a wash comes and goes with
+/// the hand.
+fn lit(
+    p: &mut Painter<'_>,
+    (chosen, wash): (&'static str, &'static str),
+    r: Rect,
+    on: bool,
+    hover: bool,
+) -> Ink {
     let radius = p.tokens.shape.radius_sm;
     if on {
-        p.chosen(id, r, radius, 1.0);
+        p.chosen(chosen, r, radius, 1.0);
         Ink::Accent
     } else {
-        // Not a hover wash: a source row is lit too while its source is pointed
-        // at on the canvas, which the touch layer's hover would fade.
         if hover {
-            p.fill(id, r, radius, Ink::Fill, 1.0);
+            p.fill(wash, r, radius, Ink::Fill, 1.0);
         }
         Ink::Primary
     }
@@ -2135,7 +2283,13 @@ fn plus_button(p: &mut Painter<'_>, app: &App, l: &StudioLayout) {
     };
     let open = matches!(
         app.popover,
-        Some(Popover::Add | Popover::Windows | Popover::Devices | Popover::Sounds)
+        Some(
+            Popover::Add
+                | Popover::Windows
+                | Popover::Devices
+                | Popover::Displays
+                | Popover::Sounds
+        )
     );
     state(p, "plus", r, open, app.hover == Target::Plus);
     let ink = if open { Ink::Accent } else { Ink::Secondary };
@@ -2154,23 +2308,39 @@ fn chooser(p: &mut Painter<'_>, app: &App, l: &StudioLayout) {
         false,
         app.hover == Target::Chooser || open,
     );
-    let name = app.editing_name();
-    let name = if name.is_empty() {
+    // What narrows the open list takes the name's place, a caret after it.
+    let typed = open && !app.game_filter.is_empty();
+    let name = app.editing_shown();
+    let name = if typed {
+        app.game_filter.clone()
+    } else if name.is_empty() {
         strings::DEFAULT_PROFILE.to_owned()
     } else {
         name
     };
+    let (size, x, cy) = (tokens.type_.title, r.x + s.md, r.y + r.h / 2.0);
+    let room = r.w - s.md - t.row;
     p.text_within(
         "profile",
         &name,
-        tokens.type_.title,
+        size,
         Weight::Medium,
-        r.x + s.md,
-        r.y + r.h / 2.0,
-        r.w - s.md - t.row,
-        ink,
+        x,
+        cy,
+        room,
+        if typed { Ink::Primary } else { ink },
         1.0,
     );
+    if typed {
+        let width = p.text_width(&name, size, Weight::Medium).min(room);
+        p.fill(
+            "caret",
+            Rect::new(x + width + 1.0, cy - size * 0.6, t.hairline, size * 1.2),
+            0.0,
+            Ink::Accent,
+            1.0,
+        );
+    }
     let icon = if open { Icon::Up } else { Icon::Down };
     p.icon(
         "chooser",
@@ -2181,22 +2351,45 @@ fn chooser(p: &mut Painter<'_>, app: &App, l: &StudioLayout) {
     );
 }
 
-/// The games to edit, in the popover: the one edited is lit.
+/// The games to edit, in the popover, each with its icon (or its initial): the
+/// one edited is lit, and a hairline parts the groups where one column holds both.
 fn game_rows(p: &mut Painter<'_>, app: &App, l: &PopoverLayout) {
+    let tokens = p.tokens;
+    let (s, t) = (&tokens.space, &tokens.layout);
     let editing = app.editing_exe();
-    let games = app.studio_games();
+    let chooser = app.chooser();
+    let at = |i: usize| l.games.iter().find(|(k, _)| *k == i).map(|(_, r)| *r);
+    for &i in &chooser.lines {
+        if let (Some(above), Some(r)) = (at(i - 1), at(i))
+            && (above.x - r.x).abs() < 1e-6
+        {
+            let y = (above.y + above.h + r.y) / 2.0;
+            let line = Rect::new(
+                r.x + s.md,
+                y - t.hairline / 2.0,
+                r.w - 2.0 * s.md,
+                t.hairline,
+            );
+            p.fill("games between", line, 0.0, Ink::Line, 1.0);
+        }
+    }
     for (i, r) in &l.games {
-        let Some(game) = games.get(*i) else {
+        let Some(game) = chooser.games.get(*i) else {
             continue;
         };
         let on = game.exe.eq_ignore_ascii_case(&editing);
         let ink = state(p, "game row", *r, on, app.hover == Target::Choose(*i));
-        let name = if game.exe.is_empty() {
-            strings::DEFAULT_PROFILE
-        } else {
-            game.name.as_str()
-        };
-        row_name(p, "game", name, *r, ink);
+        // Every name starts after the icons' column, the default's too.
+        let side = t.game_icon;
+        let mark = Rect::new(r.x + s.md, r.y + (r.h - side) / 2.0, side, side);
+        let text = Rect::new(mark.x + side + s.sm - s.md, r.y, r.w - side - s.sm, r.h);
+        if game.exe.is_empty() {
+            row_name(p, "game", strings::DEFAULT_PROFILE, text, ink);
+            continue;
+        }
+        let name = app.games.name(&game.name, &game.exe);
+        crate::clips_view::emblem(p, app, name, mark, 1.0);
+        row_name(p, "game", name, text, ink);
     }
 }
 
@@ -2222,13 +2415,7 @@ pub(crate) fn source_face(app: &App, source: &glint_core::scene::Source) -> (Ico
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| word.to_owned()),
-        Kind::Window => app
-            .studio
-            .windows
-            .iter()
-            .find(|w| w.exe.eq_ignore_ascii_case(&source.target))
-            .map(|w| w.name.clone())
-            .unwrap_or_else(|| source.target.trim_end_matches(".exe").to_owned()),
+        Kind::Window => window_name(app, &source.target),
         // A text by its first line.
         Kind::Text => source
             .text
@@ -2239,17 +2426,23 @@ pub(crate) fn source_face(app: &App, source: &glint_core::scene::Source) -> (Ico
             .to_owned(),
         // A device by its name, as Windows lists it.
         Kind::Device if !source.target.is_empty() => source.target.clone(),
-        Kind::Display => match display_number(&source.target) {
-            Some(number) => format!("{word} {number}"),
-            None => word.to_owned(),
-        },
+        Kind::Display => display_name(app, &source.target),
         _ => word.to_owned(),
     };
     (icon, name)
 }
 
+/// The app whose window `exe` is, by its name while it has one open.
+fn window_name(app: &App, exe: &str) -> String {
+    let mut windows = app.studio.windows.iter();
+    windows
+        .find(|w| w.exe.eq_ignore_ascii_case(exe))
+        .map(|w| w.name.clone())
+        .unwrap_or_else(|| exe.trim_end_matches(".exe").to_owned())
+}
+
 /// A source kind's glyph and one-word name.
-fn kind_name(kind: Kind) -> (Icon, &'static str) {
+pub(crate) fn kind_name(kind: Kind) -> (Icon, &'static str) {
     match kind {
         Kind::Game => (Icon::Gamepad, strings::SOURCE_GAME),
         Kind::Webcam => (Icon::Camera, strings::SOURCE_CAMERA),
@@ -2269,6 +2462,12 @@ fn kind_name(kind: Kind) -> (Icon, &'static str) {
 fn pick_rows(p: &mut Painter<'_>, app: &App, l: &PopoverLayout) {
     let windows = app.studio.addable_windows();
     let devices = app.studio.addable_devices();
+    let displays: Vec<String> = app
+        .studio
+        .addable_displays()
+        .iter()
+        .map(|target| display_name(app, target))
+        .collect();
     let sounds = app.addable_sounds();
     let rows = l.windows.iter().filter_map(|(i, r)| {
         let name = windows.get(*i)?.name.as_str();
@@ -2279,6 +2478,10 @@ fn pick_rows(p: &mut Painter<'_>, app: &App, l: &PopoverLayout) {
             .iter()
             .filter_map(|(i, r)| Some((*devices.get(*i)?, *r, Target::AddDevice(*i)))),
     );
+    let rows = rows.chain(l.displays.iter().filter_map(|(i, r)| {
+        let name = displays.get(*i)?.as_str();
+        Some((name, *r, Target::AddDisplay(*i)))
+    }));
     let rows = rows.chain(l.sounds.iter().filter_map(|(i, r)| {
         let name = sounds.get(*i)?.name.as_str();
         Some((name, *r, Target::AddSound(*i)))
@@ -2287,9 +2490,48 @@ fn pick_rows(p: &mut Painter<'_>, app: &App, l: &PopoverLayout) {
         let ink = state(p, "pick row", r, false, app.hover == target);
         row_name(p, "pick name", name, r, ink);
     }
+    capture_rows(p, app, l);
 }
 
-/// A display other than the main one is named by its number (`\\.\DISPLAY2`: 2).
+/// What the selected source can capture, by name: what it does now with its check.
+fn capture_rows(p: &mut Painter<'_>, app: &App, l: &PopoverLayout) {
+    let t = &p.tokens.layout;
+    let kind = app.studio.selected_kind();
+    let captures = app.studio.captures(&app.config.webcam);
+    for (i, r) in &l.captures {
+        let Some(c) = captures.get(*i) else {
+            continue;
+        };
+        let name = match (&c.target, kind) {
+            (None, _) => strings::OFF.to_owned(),
+            (Some(name), Some(Kind::Display)) => display_name(app, name),
+            (Some(name), Some(Kind::Window)) => window_name(app, name),
+            (Some(name), _) => name.clone(),
+        };
+        let ink = state(p, "pick row", *r, false, app.hover == Target::Capture(*i));
+        let room = Rect::new(r.x, r.y, (r.w - t.row).max(0.0), r.h);
+        row_name(p, "pick name", &name, room, ink);
+        if c.on {
+            let at = (r.x + r.w - t.row / 2.0, r.y + r.h / 2.0);
+            p.icon("pick check", Icon::Check, at, Ink::Accent, 1.0);
+        }
+    }
+}
+
+/// A display by its number (`\\.\DISPLAY2`: "Display 2"). The main one, named by
+/// nothing, takes its own number while there are others, so the chooser and the
+/// layers name it alike; alone, it is just the display.
+fn display_name(app: &App, target: &str) -> String {
+    let word = strings::SOURCE_DISPLAY;
+    let displays = &app.studio.displays;
+    let device = glint_core::ipc::display_named(displays, target).map_or(target, |d| &d.name);
+    match display_number(device) {
+        Some(number) if !target.is_empty() || displays.len() > 1 => format!("{word} {number}"),
+        _ => word.to_owned(),
+    }
+}
+
+/// A display's number, from its device name (`\\.\DISPLAY2`: 2).
 fn display_number(target: &str) -> Option<&str> {
     let digits = target.trim_end_matches(|c: char| c.is_ascii_digit());
     let number = &target[digits.len()..];
@@ -2335,9 +2577,11 @@ fn source_rows(p: &mut Painter<'_>, app: &App, l: &StudioLayout) {
         let Some(source) = sources.get(row.index) else {
             continue;
         };
-        let ink = state(
+        // Lit as it is, not with the hand's wash: its source pointed at on the
+        // canvas lights it too, with no hand on it.
+        let ink = lit(
             p,
-            "source row",
+            ("source row", "source row"),
             row.row,
             app.studio.selected == Some(row.index),
             // Lit too while the pointer is on its source on the canvas.
@@ -2581,7 +2825,7 @@ fn picker_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout) {
     };
     let tokens = p.tokens;
     let t = &tokens.layout;
-    let (_, saturation, value) = glint_core::scene::hsv_of(&source.color);
+    let (saturation, value) = app.shade_of(&source.color);
     p.picture(
         false,
         "shade",
@@ -2615,6 +2859,28 @@ fn picker_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout) {
     picker_knob(p, "hue knob", (along, strip.y + strip.h / 2.0), &pure);
 }
 
+/// The camera's switch for a video of its own.
+fn separate_control(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Timestamp) {
+    let Some(r) = l.separate else {
+        return;
+    };
+    let target = Target::SeparateFile;
+    let strength = if crate::able::can(app, target) {
+        1.0
+    } else {
+        p.tokens.look.disabled
+    };
+    let on = app.config.webcam.separate;
+    let thumb = crate::widgets::Thumb::of(app, target, on, now);
+    crate::widgets::switch(
+        p,
+        switch_place(r, p.tokens),
+        thumb,
+        app.hover == target,
+        strength,
+    );
+}
+
 /// A slideshow's paces, the chosen one lit, and its shuffle switch.
 fn slides_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Timestamp) {
     let Some(source) = app
@@ -2643,7 +2909,7 @@ fn slides_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Times
         .collect();
     crate::widgets::segments(p, &parts, 1.0, None);
     if let Some(r) = l.shuffle {
-        let at = Rect::new(r.x, r.y, p.tokens.layout.switch[0], r.h);
+        let at = switch_place(r, p.tokens);
         let hover = app.hover == Target::Shuffle;
         let thumb = crate::widgets::Thumb::of(app, Target::Shuffle, source.slides.shuffle, now);
         crate::widgets::switch(p, at, thumb, hover, 1.0);
@@ -2664,7 +2930,6 @@ fn words_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Timest
     else {
         return;
     };
-    let t = &p.tokens.layout;
     // One line here: a line break shows as a space.
     let shown = source.text.words.replace('\n', " ");
     let typing = app.words.as_ref().map(|w| w.fresh);
@@ -2675,7 +2940,7 @@ fn words_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Timest
             crate::studio::Look::Outline => source.text.outline,
             crate::studio::Look::Shadow => source.text.shadow,
         };
-        let at = Rect::new(r.x, r.y, t.switch[0], r.h);
+        let at = switch_place(*r, p.tokens);
         let thumb = crate::widgets::Thumb::of(app, Target::Look(*look), on, now);
         crate::widgets::switch(p, at, thumb, app.hover == Target::Look(*look), 1.0);
     }
@@ -2727,7 +2992,7 @@ fn scene_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout) {
         ),
     ] {
         if enabled && app.hover == target {
-            p.fill(id, rect, tokens.shape.radius_sm, Ink::Fill, 1.0);
+            p.fill("tool hover", rect, tokens.shape.radius_sm, Ink::Fill, 1.0);
         }
         let strength = if enabled { 1.0 } else { tokens.look.disabled };
         p.icon(id, icon, rect.center(), Ink::Primary, strength);
@@ -2757,34 +3022,40 @@ fn text_field(p: &mut Painter<'_>, r: Rect, text: &str, typing: Option<bool>, ho
     let size = tokens.type_.body;
     let (x, cy) = (r.x + s.md, r.y + r.h / 2.0);
     let room = (r.w - 2.0 * s.md).max(0.0);
-    let fresh = typing == Some(true);
-    let width = p.text_width(text, size, Weight::Regular).min(room);
-    if fresh && !text.is_empty() {
-        let line = size * tokens.type_.line;
-        p.chosen(
-            "words chosen",
-            Rect::new(x - s.xs / 2.0, cy - line / 2.0, width + s.xs, line),
-            tokens.shape.radius_xs,
-            1.0,
-        );
-    }
-    p.text_within(
-        "words text",
-        text,
-        size,
-        Weight::Regular,
-        x,
-        cy,
-        room,
-        Ink::Primary,
-        1.0,
-    );
+    // Typed in, its end shows, by the caret.
+    let room = room - 2.0 * t.hairline;
     if typing == Some(false) {
+        let width = p.text_tail(
+            "words text",
+            text,
+            size,
+            Weight::Regular,
+            x,
+            cy,
+            room,
+            Ink::Primary,
+        );
         p.fill(
             "caret",
             Rect::new(x + width + 1.0, cy - size * 0.6, t.hairline, size * 1.2),
             0.0,
             Ink::Accent,
+            1.0,
+        );
+    } else {
+        let width = p.text_width(text, size, Weight::Regular).min(room);
+        if typing.is_some() && !text.is_empty() {
+            p.chosen_text("words chosen", x, cy, width, size);
+        }
+        p.text_within(
+            "words text",
+            text,
+            size,
+            Weight::Regular,
+            x,
+            cy,
+            room,
+            Ink::Primary,
             1.0,
         );
     }
@@ -2819,6 +3090,12 @@ fn lens_controls(p: &mut Painter<'_>, app: &App, l: &StudioLayout, now: Timestam
     let Some(selected) = sources.get(index) else {
         return;
     };
+    if let Some(r) = l.captures {
+        let open = app.popover == Some(Popover::Captures);
+        let ink = state(p, "captures", r, open, app.hover == Target::Captures);
+        let (icon, _) = kind_name(selected.kind);
+        p.icon("captures", icon, r.center(), ink, 1.0);
+    }
     if let Some(r) = l.slides {
         let open = app.popover == Some(Popover::Slides);
         let ink = state(p, "slides", r, open, app.hover == Target::Slides);
@@ -2843,8 +3120,16 @@ fn lens_controls(p: &mut Painter<'_>, app: &App, l: &StudioLayout, now: Timestam
             &made
         };
         p.picture(false, "swatch", dot, 0.0, side / 2.0, picture, 1.0);
-        // A hairline, so a color like the glass's still shows its edge.
-        p.outline("swatch rim", dot, side / 2.0, Ink::Line, 1.0, t.hairline);
+        // A ring of its own, so a color like the glass's still shows its edge.
+        let rim = tokens.look.swatch_rim;
+        p.outline(
+            "swatch rim",
+            dot,
+            side / 2.0,
+            Ink::Secondary,
+            rim,
+            t.hairline,
+        );
     }
     for (shape, r) in &l.masks {
         let on = selected.mask.shape == *shape;
@@ -2932,7 +3217,7 @@ fn transform_controls(p: &mut Painter<'_>, app: &App, l: &PopoverLayout, now: Ti
         );
     }
     if let Some(r) = l.lock {
-        let at = Rect::new(r.x, r.y, p.tokens.layout.switch[0], r.h);
+        let at = switch_place(r, p.tokens);
         let thumb = crate::widgets::Thumb::of(app, Target::Lock, tr.locked, now);
         crate::widgets::switch(p, at, thumb, app.hover == Target::Lock, 1.0);
     }

@@ -63,7 +63,10 @@ fn game_frame() -> Picture {
 
 /// A thumbnail stand-in: a gradient of its own hue, so cards tell apart.
 fn thumb(hue: u8) -> Picture {
-    let (w, h) = (160u32, 90u32);
+    thumb_of(hue, 160, 90)
+}
+
+fn thumb_of(hue: u8, w: u32, h: u32) -> Picture {
     let mut bgra = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -75,7 +78,7 @@ fn thumb(hue: u8) -> Picture {
         }
     }
     Picture {
-        key: 100 + u64::from(hue),
+        key: 100 + u64::from(hue) + u64::from(w * h) * 1000,
         width: w,
         height: h,
         bgra: Arc::from(bgra),
@@ -264,7 +267,7 @@ fn status() -> Status {
         }],
         clips_root: r"C:\Users\me\Videos\Glint".into(),
         // A laptop's: its two GPUs' encoders, the processor, and an x264 installed
-        // by hand (0098).
+        // by hand.
         encoders: vec![
             EncoderOffer {
                 choice: EncoderChoice::Nvidia,
@@ -294,6 +297,7 @@ fn app(first_run: bool) -> App {
         first_run,
         Timestamp::ZERO,
     );
+    app.connected = true;
     let reference = Msg::Reference("RobloxPlayerBeta.exe".into(), Some(game_frame()));
     let tokens = Tokens::builtin();
     let layout = Layout::new(&app, (1344.0, 840.0), &tokens);
@@ -521,6 +525,17 @@ fn screens() -> Vec<(&'static str, Shot)> {
             ..Default::default()
         },
     });
+    // No game edited: the game's strip is the desktop's, its settings holding
+    // whether everything the PC plays is recorded with it.
+    let mut desktop = studio.clone();
+    desktop.studio.selected = None;
+    desktop.status = None;
+    desktop.chosen = Some(String::new());
+    desktop.studio.profile = glint_core::profiles::Profile::default();
+    desktop.config.audio.desktop = true;
+    desktop.popover = Some(glint_app::app::Popover::Strip(
+        glint_core::mixer::Source::Game,
+    ));
     // A fader grabbed: its bar stands tall and its gain shows over it.
     let mut grabbed = studio.clone();
     grabbed.studio.selected = None;
@@ -563,10 +578,25 @@ fn screens() -> Vec<(&'static str, Shot)> {
         .collect();
     // Video capture devices connected, so Add offers Device.
     adding.studio.devices = vec!["Cam Link 4K".into(), "HD Webcam".into(), "USB Video".into()];
+    // Two displays, so Display offers a choice.
+    let display = |name: &str, primary| glint_core::ipc::Display {
+        name: name.into(),
+        width: 2560,
+        height: 1440,
+        primary,
+        ..glint_core::ipc::Display::default()
+    };
+    adding.studio.displays = vec![
+        display(r"\\.\DISPLAY1", true),
+        display(r"\\.\DISPLAY2", false),
+    ];
     // Apps with sound open, so Add ends with Sound. Discord is
     // recorded already, so it is not offered again.
     adding.studio.sounding = sounding();
     adding.popover = Some(glint_app::app::Popover::Add);
+    // The keyboard gone in to it, on its second kind.
+    let mut adding_keys = adding.clone();
+    adding_keys.focus = Some(Control::Add(glint_core::scene::Kind::Slideshow));
     // A color as a rounded panel, its picker open from the lens's swatch.
     let mut coloring = studio.clone();
     let mut panel = glint_core::scene::Source::color("#2F6FD8");
@@ -683,6 +713,9 @@ fn screens() -> Vec<(&'static str, Shot)> {
     }
     transforming.studio.selected = Some(1);
     transforming.popover = Some(glint_app::app::Popover::Transform);
+    // The keyboard on its turn: the ring round the whole field, its chevron with it.
+    let mut transform_keys = transforming.clone();
+    transform_keys.focus = Some(Control::Field(glint_app::field::Field::Turn));
     let mut turning_typed = transforming.clone();
     turning_typed.typing = Some(glint_app::field::Typing {
         field: glint_app::field::Field::Turn,
@@ -695,6 +728,27 @@ fn screens() -> Vec<(&'static str, Shot)> {
     // Add's Device: the video capture devices, by name.
     let mut devices = adding.clone();
     devices.popover = Some(glint_app::app::Popover::Devices);
+    // Add's Display: the displays to choose from, by number.
+    let mut displays = adding.clone();
+    displays.popover = Some(glint_app::app::Popover::Displays);
+    // The camera's lens open on which camera records.
+    let mut cameras = adding.clone();
+    cameras.studio.devices = vec!["Elgato Facecam MK.2".into(), "Cam Link 4K".into()];
+    cameras.config.webcam.enabled = true;
+    let camera = |s: &glint_core::scene::Source| s.kind == glint_core::scene::Kind::Webcam;
+    cameras.studio.selected = cameras.studio.profile.sources().iter().position(camera);
+    cameras.popover = Some(glint_app::app::Popover::Captures);
+    cameras.hover = glint_app::view::Target::Capture(2);
+    // Its switch for a video of its own under the hand, long enough for the tip.
+    let mut separate = cameras.clone();
+    {
+        let tokens = Tokens::builtin();
+        let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+        let layout = Layout::new(&separate, size, &tokens);
+        let r = layout.studio.popover.as_ref().and_then(|p| p.separate);
+        let (x, y) = r.expect("offered").center();
+        separate.update(Msg::Pointer(x, y), ms(1000), &layout, &tokens);
+    }
     // Add's Sound: the apps with sound open, by name, the first under the pointer.
     let mut sounds = adding.clone();
     sounds.popover = Some(glint_app::app::Popover::Sounds);
@@ -710,6 +764,10 @@ fn screens() -> Vec<(&'static str, Shot)> {
     seen.saw("RobloxPlayerBeta.exe", "Roblox");
     seen.saw("HaloInfinite.exe", "Halo Infinite");
     seen.saw("Aniimo.exe", "Aniimo");
+    // Halo has a layout of its own: it comes before Aniimo, a line between.
+    let halo =
+        glint_core::profiles::Profile::for_game("HaloInfinite.exe", "Halo Infinite", &seen.default);
+    seen.games.push(halo);
     {
         let tokens = Tokens::builtin();
         let layout = Layout::new(&choosing, (1344.0, 840.0), &tokens);
@@ -721,6 +779,9 @@ fn screens() -> Vec<(&'static str, Shot)> {
         );
     }
     choosing.popover = Some(glint_app::app::Popover::Games);
+    // Narrowed by what is typed: the button shows it, a caret after.
+    let mut narrowed = choosing.clone();
+    narrowed.game_filter = "ha".into();
     let mut system = app(false);
     system.tab = Tab::System;
     // Each settings page with everything in use.
@@ -730,6 +791,40 @@ fn screens() -> Vec<(&'static str, Shot)> {
         a
     };
     let in_use = page(Page::Audio);
+    // The always-armed list's add, pressed: the games seen it does not hold, then
+    // Browse.
+    let mut adding_game = page(Page::Games);
+    adding_game.profiles = Some(Profiles {
+        seen: [
+            ("VALORANT-Win64-Shipping.exe", "VALORANT"),
+            ("RobloxPlayerBeta.exe", "Roblox"),
+            ("ReadyOrNot-Win64-Shipping.exe", "Ready Or Not"),
+        ]
+        .map(|(exe, name)| glint_core::profiles::Seen {
+            exe: exe.into(),
+            name: name.into(),
+            last: 0,
+        })
+        .to_vec(),
+        ..Profiles::default()
+    });
+    {
+        let tokens = Tokens::builtin();
+        let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+        let layout = Layout::new(&adding_game, size, &tokens);
+        let add = layout
+            .regions()
+            .iter()
+            .rev()
+            .find(|(_, t)| *t == Control::AddGame(0))
+            .map(|(r, _)| r.center())
+            .expect("the add");
+        adding_game.update(Msg::Pointer(add.0, add.1), LATER, &layout, &tokens);
+        adding_game.update(Msg::Press, LATER, &layout, &tokens);
+        let layout = Layout::new(&adding_game, size, &tokens);
+        adding_game.update(Msg::Release, LATER, &layout, &tokens);
+        assert!(adding_game.context.is_some(), "its menu");
+    }
     // Performance with nothing captured: capture's readouts faint with a
     // dash, the service's share still read, the tracks off.
     let mut idle = page(Page::Performance);
@@ -746,7 +841,11 @@ fn screens() -> Vec<(&'static str, Shot)> {
     // A field's menu open, and a value being typed.
     let mut menu = page(Page::Video);
     let height = menu.field_value(Field::Height);
-    menu.menu = Some(Menu::new(Field::Height, height));
+    // The pointer on the fourth, which brings the menu's lit line with it.
+    menu.menu = Some(Menu {
+        at: 3,
+        ..Menu::new(Field::Height, height)
+    });
     menu.hover = glint_app::view::Target::Pick(Field::Height, 3);
     // The encoder's menu: Glint's pick, then the laptop's own.
     let mut encoders = page(Page::Encoder);
@@ -756,6 +855,27 @@ fn screens() -> Vec<(&'static str, Shot)> {
         chosen,
         encoders.menu_shown(Field::Encoder),
     ));
+    // The mic's inputs, the one its track names chosen, its menu open.
+    let mut inputs = page(Page::Audio);
+    if let Some(status) = inputs.status.as_mut() {
+        status.inputs = vec![
+            "Headset Microphone".into(),
+            "Microphone (USB Audio)".into(),
+            "Microphone Array".into(),
+        ];
+    }
+    inputs.config.audio.mic.device = "Microphone (USB Audio)".into();
+    let chosen = inputs.field_value(Field::Input);
+    inputs.menu = Some(Menu::showing(
+        Field::Input,
+        chosen,
+        inputs.menu_shown(Field::Input),
+    ));
+    // Priority's menu, raised above normal.
+    let mut priority = page(Page::Performance);
+    priority.config.system.priority = glint_core::config::Priority::AboveNormal;
+    let chosen = priority.field_value(Field::Priority);
+    priority.menu = Some(Menu::new(Field::Priority, chosen));
     let mut typing = page(Page::Encoder);
     typing.config.encode.rate_control = glint_core::media::RateControl::Cqp;
     let mut typed = Typing::new(Field::Keyframe, typing.config.encode.keyframe_seconds);
@@ -789,6 +909,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
     scaled.config.encode.height = 1080;
     scaled.config.encode.filter = glint_core::config::ScaleFilter::Lanczos;
     let mut held = page(Page::Encoder);
+    held.config.encode.codec = glint_core::media::Codec::Hevc;
     held.config.encode.rate_control = glint_core::media::RateControl::Qvbr;
     held.config.encode.lookahead = true;
     // The overlay page set away from its defaults: HUD on, top left, bigger and
@@ -840,6 +961,9 @@ fn screens() -> Vec<(&'static str, Shot)> {
     // Chosen with the keys: its card carries its lens.
     let chosen = clips.clips.index.entries[1].id.clone();
     clips.clips.choose(&chosen, true);
+    // And its light, come long since.
+    let start = Timestamp::from_nanos(0);
+    glint_app::keyed::glow(&mut clips.lit, Some(&chosen), start, &Tokens::builtin());
     // The selected card lends the sky its hues, settled.
     clips.frame(Timestamp::from_nanos(1_000_000_000), &Tokens::builtin());
     // A card whose picture cannot be read, one with none made, and one still being
@@ -981,6 +1105,16 @@ fn screens() -> Vec<(&'static str, Shot)> {
     // The sky reads the picture a moment before, so its light has settled round
     // it.
     player.frame(Timestamp::from_nanos(58_000_000_000), &Tokens::builtin());
+    // With square corners.
+    let mut square = player.clone();
+    square.config.window.rounded = false;
+    // Its speeds, over the timeline, one and a half chosen.
+    let mut speeds = player.clone();
+    speeds
+        .playback
+        .transport
+        .set_speed(1.5, Timestamp::from_nanos(58_000_000_000));
+    speeds.menu = Some(Menu::new(Field::Speed, 1.5));
     // An edit: two cuts, a piece lifted (a gap), the mic off, a marker, a 9:16
     // crop, zoomed in a little, and an export under way.
     let mut cut = app(false);
@@ -1177,6 +1311,22 @@ fn screens() -> Vec<(&'static str, Shot)> {
     done.render_to = Some(0);
     // The export panel open on it: copy, reveal and send under export.
     done.editor.as_mut().expect("editor").panel = true;
+    // Under it a render copied, and refused by the webhook; the next one stopped by
+    // a full disk: both warm, the disk named where it is tried again.
+    let mut trouble = done.clone();
+    {
+        let before = Timestamp::from_nanos(50_000_000_000);
+        let e = trouble.editor.as_mut().expect("editor");
+        e.export = None;
+        (e.ember, e.disk_full, e.copied) = (Some(before), true, true);
+        let (clip, made) = (e.id.clone(), e.made.clone().expect("made"));
+        trouble.trips.push(glint_app::editor::Trip {
+            clip,
+            made,
+            path: "C:/Videos/Glint/Exports/Roblox/2026-12-06_10-00-00-discord.mp4".into(),
+            state: glint_app::editor::Sending::Failed(before),
+        });
+    }
     // The export panel open: Shorts chosen, which holds the picture
     // upright, its crop on the picture; X dimmed, this clip too long for it; the
     // clip has a webcam file, so its row shows.
@@ -1248,9 +1398,17 @@ fn screens() -> Vec<(&'static str, Shot)> {
     // typed in place.
     let mut rename_hover = player.clone();
     rename_hover.hover = Control::Title;
+    // A tag typed, longer than its chip, beside one under the pointer.
+    let mut tagging = player.clone();
+    tagging.clips.type_in(glint_app::clips::Field::Tag);
+    tagging.clips.typed("late friday night with Sam");
+    tagging.hover = Control::Tag(1);
+    // The title typed in place: chosen at first, then a letter at a time.
+    let mut retitling = player.clone();
+    retitling.clips.type_in(glint_app::clips::Field::Title);
     let mut renaming = player.clone();
     renaming.clips.type_in(glint_app::clips::Field::Title);
-    renaming.clips.typed(" 1v3");
+    renaming.clips.typed("The clutch 1v3");
     done.playback
         .transport
         .seek(std::time::Duration::from_millis(10_000), Timestamp::ZERO);
@@ -1290,8 +1448,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
         a
     };
     let razor_tip = tipped(&cut, Control::Tool(glint_app::editor::Tool::Razor));
-    // The clip full screen: no chrome, the clip and its timeline filling
-    // the window.
+    // The clip full screen: its picture, and its controls over that.
     let full = {
         let tokens = Tokens::builtin();
         let mut a = cut.clone();
@@ -1304,6 +1461,9 @@ fn screens() -> Vec<(&'static str, Shot)> {
         );
         a
     };
+    // And its speeds, over its bar.
+    let mut full_speeds = full.clone();
+    full_speeds.menu = Some(Menu::new(Field::Speed, 1.0));
     let close_tip = tipped(&clips, Control::Close);
     // A setting's sentence, wrapped: on look-ahead's name, on
     // VBR's segment, and on a source's bounds in Studio's transform.
@@ -1339,6 +1499,11 @@ fn screens() -> Vec<(&'static str, Shot)> {
             .expect("a selected source");
         l.to_screen(layer.dest).center()
     });
+    // A game's menu over the open chooser: Remove and Ignore, the list kept.
+    let game_menu = right_click(&choosing, &|l: &Layout| {
+        let rows = &l.studio.popover.as_ref().expect("the chooser").games;
+        rows[1].1.center()
+    });
     let piece_menu = right_click(&cut, &|l: &Layout| {
         let film = l.clips.player.as_ref().expect("open").film;
         (film.x + film.w * 0.1, film.y + film.h / 2.0)
@@ -1348,10 +1513,58 @@ fn screens() -> Vec<(&'static str, Shot)> {
     let mut empty = app(false);
     empty.tab = Tab::Clips;
     empty.clips.fresh = true;
+    // Clips, but no export asked for among them yet.
+    // Exports: an upright and a square one whole on their cards, each with its
+    // picture's and its file's size, the hand on one's copy.
+    let mut exports = app(false);
+    exports.tab = Tab::Clips;
+    library(&mut exports);
+    for (i, e) in exports.clips.index.entries.iter_mut().enumerate() {
+        e.kind = glint_core::library::Kind::Export;
+        (e.width, e.height, e.bytes) = [
+            (1080, 1920, 48_200_000),
+            (2560, 1440, 1_240_000_000),
+            (720, 720, 9_800_000),
+            (1920, 1080, 124_000_000),
+        ][i % 4];
+        let picture = thumb_of(40 * i as u8, e.width / 8, e.height / 8);
+        if let Some(path) = e.thumbnail.clone() {
+            exports.clips.thumbs.insert(path, Some(picture));
+        }
+    }
+    exports.clips.query.kind = glint_core::library::Kind::Export;
+    exports.clips.selected = None;
+    {
+        let tokens = Tokens::builtin();
+        let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+        exports.frame(ms(500), &tokens);
+        let hand = |exports: &mut App, (x, y): (f64, f64)| {
+            let layout = Layout::new(exports, size, &tokens);
+            exports.update(Msg::Pointer(x, y), ms(1000), &layout, &tokens);
+        };
+        let card = Layout::new(&exports, size, &tokens).clips.spots[0].rect;
+        hand(&mut exports, card.center());
+        let lens = Layout::new(&exports, size, &tokens).clips.lens;
+        hand(&mut exports, lens.expect("under the hand").star.center());
+    }
+    let mut no_exports = app(false);
+    no_exports.tab = Tab::Clips;
+    library(&mut no_exports);
+    no_exports.clips.query.kind = glint_core::library::Kind::Export;
     let unseen = App::new(None, None, false, Timestamp::ZERO);
     let hotkey = app(true);
+    // And with the keys another program holds.
+    let mut taken = app(true);
+    if let Some(status) = taken.status.as_mut() {
+        status.hotkeys[0].registered = false;
+    }
     let mut folder = app(true);
     folder.first_run = Some(FirstRun::Folder);
+    let mut startup = app(true);
+    startup.first_run = Some(FirstRun::Startup);
+    startup.system.startup = Some(false);
+    let mut started = startup.clone();
+    started.system.startup = Some(true);
     // The other arrangements; and Studio as it starts, on its stage, its
     // sources folded into their button with the meter of what the clip hears.
     let arranged = |a: &App, arrangement: Arrangement| {
@@ -1464,6 +1677,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ("studio-pointed-dark", shot(&pointing, Theme::Dark)),
         ("studio-mixer-dark", shot(&strip, Theme::Dark)),
         ("studio-mixer-light", shot(&strip, Theme::Light)),
+        ("studio-sound-desktop-dark", shot(&desktop, Theme::Dark)),
         ("studio-fader-held-dark", shot(&grabbed, Theme::Dark)),
         ("studio-focus-fader-dark", shot(&keyed_fader, Theme::Dark)),
         (
@@ -1476,15 +1690,23 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ),
         ("studio-video-dark", shot(&video, Theme::Dark)),
         ("studio-add-light", shot(&adding, Theme::Light)),
+        ("studio-add-keys-dark", shot(&adding_keys, Theme::Dark)),
         ("studio-windows-dark", shot(&windows, Theme::Dark)),
         ("studio-sounds-light", shot(&sounds, Theme::Light)),
         ("studio-devices-light", shot(&devices, Theme::Light)),
+        ("studio-cameras-dark", shot(&cameras, Theme::Dark)),
+        ("studio-separate-light", shot(&separate, Theme::Light)),
+        ("studio-displays-dark", shot(&displays, Theme::Dark)),
         ("studio-color-dark", shot(&coloring, Theme::Dark)),
         ("studio-color-light", shot(&coloring, Theme::Light)),
         ("studio-text-dark", shot(&texting, Theme::Dark)),
         ("studio-turned-dark", shot(&turning, Theme::Dark)),
         ("studio-turned-light", shot(&turning, Theme::Light)),
         ("studio-transform-dark", shot(&transforming, Theme::Dark)),
+        (
+            "studio-transform-keys-dark",
+            shot(&transform_keys, Theme::Dark),
+        ),
         (
             "studio-transform-typing-light",
             shot(&turning_typed, Theme::Light),
@@ -1498,6 +1720,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ),
         ("studio-light", shot(&studio, Theme::Light)),
         ("studio-choose-dark", shot(&choosing, Theme::Dark)),
+        ("studio-choose-typed-dark", shot(&narrowed, Theme::Dark)),
         ("system-dark", shot(&system, Theme::Dark)),
         ("system-overlay-light", shot(&tuned, Theme::Light)),
         ("system-overlay-off-dark", shot(&off, Theme::Dark)),
@@ -1511,6 +1734,11 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ("system-encoder-typing-light", shot(&typing, Theme::Light)),
         ("system-encoder-dark", shot(&deep, Theme::Dark)),
         ("system-encoder-menu-light", shot(&encoders, Theme::Light)),
+        ("system-audio-input-dark", shot(&inputs, Theme::Dark)),
+        (
+            "system-performance-priority-light",
+            shot(&priority, Theme::Light),
+        ),
         ("system-changed-dark", shot(&changed, Theme::Dark)),
         ("system-encoder-hevc-light", shot(&held, Theme::Light)),
         ("system-video-light", shot(&scaled, Theme::Light)),
@@ -1523,6 +1751,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
             shot(&page(Page::Storage), Theme::Light),
         ),
         ("system-games-dark", shot(&page(Page::Games), Theme::Dark)),
+        ("system-games-add-dark", shot(&adding_game, Theme::Dark)),
         (
             "system-window-light",
             shot(&page(Page::Window), Theme::Light),
@@ -1542,6 +1771,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ("clips-menu-dark", shot(&card_menu, Theme::Dark)),
         ("clips-menu-light", shot(&card_menu, Theme::Light)),
         ("studio-menu-light", shot(&source_menu, Theme::Light)),
+        ("studio-choose-menu-dark", shot(&game_menu, Theme::Dark)),
         ("editor-menu-dark", shot(&piece_menu, Theme::Dark)),
         ("editor-tip-dark", shot(&razor_tip, Theme::Dark)),
         ("clips-tip-light", shot(&close_tip, Theme::Light)),
@@ -1558,14 +1788,18 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ("clips-rename-light", shot(&rename, Theme::Light)),
         ("clips-toast-dark", shot(&toast, Theme::Dark)),
         ("player-dark", shot(&player, Theme::Dark)),
+        ("player-square-dark", shot(&square, Theme::Dark)),
+        ("player-speed-dark", shot(&speeds, Theme::Dark)),
         ("editor-dark", shot(&cut, Theme::Dark)),
         ("editor-full-dark", shot(&full, Theme::Dark)),
+        ("editor-full-speed-light", shot(&full_speeds, Theme::Light)),
         ("editor-carry-dark", shot(&carry, Theme::Dark)),
         ("editor-speed-dark", shot(&faster, Theme::Dark)),
         ("editor-trim-dark", shot(&trimming, Theme::Dark)),
         ("editor-transition-light", shot(&crossing, Theme::Light)),
         ("editor-title-dark", shot(&titled, Theme::Dark)),
         ("editor-done-light", shot(&done, Theme::Light)),
+        ("editor-disk-full-dark", shot(&trouble, Theme::Dark)),
         ("editor-panel-dark", shot(&options, Theme::Dark)),
         ("editor-panel-keyboard-dark", shot(&keyboard, Theme::Dark)),
         ("editor-exporting-dark", shot(&exporting, Theme::Dark)),
@@ -1573,9 +1807,14 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ("export-page-light", shot(&export_page, Theme::Light)),
         ("export-page-place-dark", shot(&page_place, Theme::Dark)),
         ("player-rename-dark", shot(&rename_hover, Theme::Dark)),
+        ("player-rename-chosen-dark", shot(&retitling, Theme::Dark)),
         ("player-renaming-dark", shot(&renaming, Theme::Dark)),
+        ("player-tagging-dark", shot(&tagging, Theme::Dark)),
         ("first-run-hotkey-dark", shot(&hotkey, Theme::Dark)),
+        ("first-run-taken-light", shot(&taken, Theme::Light)),
         ("first-run-folder-light", shot(&folder, Theme::Light)),
+        ("first-run-startup-dark", shot(&startup, Theme::Dark)),
+        ("first-run-startup-on-light", shot(&started, Theme::Light)),
         // The smallest window (layout.window_min) on every tab: nothing may overlap,
         // spill or be cut off.
         ("small-studio-dark", shot_at(&studio, Theme::Dark, SMALL)),
@@ -1603,6 +1842,9 @@ fn screens() -> Vec<(&'static str, Shot)> {
             shot_at(&folder, Theme::Light, SMALL),
         ),
         ("empty-clips-dark", shot(&empty, Theme::Dark)),
+        ("exports-dark", shot(&exports, Theme::Dark)),
+        ("exports-light", shot(&exports, Theme::Light)),
+        ("empty-exports-light", shot(&no_exports, Theme::Light)),
         ("empty-studio-light", shot(&unseen, Theme::Light)),
     ]
 }
@@ -1991,6 +2233,50 @@ fn export_page_motion() -> Vec<u8> {
     strip(&frames)
 }
 
+/// The export page's settings as they start and stop mattering: H.264 chosen for a
+/// file, at 0, 30, 60, 100, 160 and 250 ms, then its own format again, as long.
+fn export_outs() -> Vec<u8> {
+    let tokens = Tokens::builtin();
+    let mut a = app(false);
+    editing(&mut a);
+    a.editor.as_mut().expect("editor").page = true;
+    a.frame(ms(500), &tokens);
+    let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+    let mut frames = Vec::new();
+    let mut whole = Rect::default();
+    for (i, codec) in [Some(Codec::H264), None].into_iter().enumerate() {
+        let t = 1000 * (i as u64 + 1);
+        let layout = Layout::new(&a, size, &tokens);
+        let r = layout.clips.player.as_ref().and_then(|p| p.page.as_ref());
+        let r = r.expect("the page").panel.formats.clone();
+        let (x, y) = r
+            .iter()
+            .find(|(c, _)| *c == codec)
+            .expect("offered")
+            .1
+            .center();
+        a.update(Msg::Pointer(x, y), ms(t - 300), &layout, &tokens);
+        a.update(Msg::Press, ms(t), &layout, &tokens);
+        a.update(Msg::Release, ms(t), &layout, &tokens);
+        assert_eq!(a.output.codec, codec);
+        let now = Layout::new(&a, size, &tokens);
+        let panel = now
+            .clips
+            .player
+            .and_then(|p| p.page)
+            .expect("the page")
+            .panel
+            .rect;
+        if panel.h > whole.h {
+            whole = panel;
+        }
+        for d in [0, 30, 60, 100, 160, 250] {
+            frames.push((a.clone(), ms(t + d)));
+        }
+    }
+    crop_strip(&frames, Theme::Dark, whole, 1)
+}
+
 fn panel_away() -> Vec<u8> {
     use glint_app::app::{Key, Mods};
     let tokens = Tokens::builtin();
@@ -2050,7 +2336,8 @@ fn export_ember(theme: Theme) -> Vec<u8> {
     let player = layout.clips.player.as_ref().expect("player");
     let panel = player.panel.clone().expect("the panel").rect;
     let button = player.export_button;
-    let failed = Msg::ExportAnswer(Response::Failed(Failure::Busy));
+    let id = a.editor.as_ref().expect("editor").id.clone();
+    let failed = Msg::ExportAnswer(id, Response::Failed(Failure::Busy));
     a.update(failed, ms(1000), &layout, &tokens);
     let mut frames = Vec::new();
     for t in [1000, 1100, 1200, 1400, 1750, 2500] {
@@ -2297,6 +2584,73 @@ fn card_lens() -> Vec<u8> {
         ),
         1,
     )
+}
+
+/// A clip closed: its controls and timeline go down and out, and its picture back to its
+/// card. At 0, 40, 80, 120, 180, 220 and 260 ms.
+fn clip_closing(reduced: bool) -> Vec<u8> {
+    let tokens = Tokens::builtin();
+    let mut a = app(false);
+    a.tab = Tab::Clips;
+    a.reduced = reduced;
+    library(&mut a);
+    let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+    let entry = a.clips.index.entries[1].clone();
+    a.clips.open(&entry.id, Rect::default(), false, ms(0));
+    editor_for(&mut a, &entry);
+    let layout = Layout::new(&a, size, &tokens);
+    let escape = Msg::Key(glint_app::app::Key::Escape, glint_app::app::Mods::default());
+    a.update(escape, ms(5000), &layout, &tokens);
+    let mut frames = Vec::new();
+    for t in [0, 40, 80, 120, 180, 220, 260] {
+        a.frame(ms(5000 + t), &tokens);
+        frames.push((a.clone(), ms(5000 + t)));
+    }
+    strip(&frames)
+}
+
+/// The hand along a card's beads: on each of the four from the card, at 0, 40, 100
+/// and 250 ms, and 40 and 250 ms after the last let go.
+fn card_beads(theme: Theme, exports: bool) -> Vec<u8> {
+    let tokens = Tokens::builtin();
+    let mut a = app(false);
+    a.tab = Tab::Clips;
+    library(&mut a);
+    if exports {
+        a.clips.query.kind = glint_core::library::Kind::Export;
+        for e in &mut a.clips.index.entries {
+            e.kind = glint_core::library::Kind::Export;
+        }
+    }
+    a.clips.selected = None;
+    a.frame(ms(500), &tokens);
+    let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+    let card = Layout::new(&a, size, &tokens).clips.spots[1].rect;
+    let go = |a: &mut App, (x, y): (f64, f64), t: u64| {
+        let layout = Layout::new(a, size, &tokens);
+        a.update(Msg::Pointer(x, y), ms(t), &layout, &tokens);
+    };
+    go(&mut a, card.center(), 1000);
+    let lens = Layout::new(&a, size, &tokens)
+        .clips
+        .lens
+        .expect("under the hand");
+    let mut frames = Vec::new();
+    for (i, (r, _)) in lens.buttons().into_iter().enumerate() {
+        let t = 2000 + 1000 * i as u64;
+        go(&mut a, r.center(), t);
+        for d in [0, 40, 100, 250] {
+            frames.push((a.clone(), ms(t + d)));
+        }
+    }
+    go(&mut a, card.center(), 6000);
+    for d in [40, 250] {
+        frames.push((a.clone(), ms(6000 + d)));
+    }
+    let pad = tokens.space.sm;
+    let r = lens.rect;
+    let r = Rect::new(r.x - pad, r.y - pad, r.w + 2.0 * pad, r.h + 2.0 * pad);
+    crop_strip(&frames, theme, r, 1)
 }
 
 /// Studio's selection lens growing out of the source chosen: a source
@@ -2910,6 +3264,56 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
             .collect();
         strip(&frames)
     };
+    // A clip slow to open: the ring over its thumbnail, until its first picture comes
+    // over that.
+    let wait = |reduced: bool| {
+        let mut a = app(false);
+        a.tab = Tab::Clips;
+        a.reduced = reduced;
+        library(&mut a);
+        let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+        let spot = Layout::new(&a, size, &tokens).clips.spots[1].clone();
+        let entry = a.clips.index.entries[spot.entry].clone();
+        a.clips.open(&entry.id, spot.rect, false, ms(1000));
+        editor_for(&mut a, &entry);
+        a.opening = true;
+        let mut frames = Vec::new();
+        for t in [1300, 1420, 1700, 2000, 2200, 2260, 2340] {
+            if t == 2200 {
+                a.player_frame = Some(thumb(20));
+            }
+            a.frame(ms(t), &tokens);
+            frames.push((a.clone(), ms(t)));
+        }
+        let player = Layout::new(&a, size, &tokens).clips.player.expect("player");
+        let (x, y) = player.rest_video.center();
+        let side = tokens.layout.row * 4.0;
+        crop_strip(&frames, Theme::Dark, Rect::centered(x, y, side, side), 1)
+    };
+    // A clip full screen: its controls going once the hand rests, and coming back.
+    let full_controls = {
+        let mut a = app(false);
+        a.tab = Tab::Clips;
+        library(&mut a);
+        let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+        let entry = a.clips.index.entries[1].clone();
+        a.clips.open(&entry.id, Rect::default(), true, ms(0));
+        editor_for(&mut a, &entry);
+        a.full = Some(glint_app::app::Full::Clip);
+        let mut frames = Vec::new();
+        let gone = 5000 + tokens.beats(tokens.motion.theatre.idle_beats).as_millis() as u64;
+        a.controls.wake(ms(5000), &tokens);
+        for t in [0, 40, 80, 140, 400] {
+            a.controls.step(false, ms(gone + t), &tokens);
+            frames.push((a.clone(), ms(gone + t)));
+        }
+        a.controls.wake(ms(gone + 1000), &tokens);
+        for t in [40, 80, 140, 400] {
+            frames.push((a.clone(), ms(gone + 1000 + t)));
+        }
+        let bar = Layout::new(&a, size, &tokens).clips.player.expect("open");
+        crop_strip(&frames, Theme::Dark, bar.handle, 1)
+    };
     // A new clip lands at the top of today, the others glide aside.
     let arrival = {
         let mut a = app(false);
@@ -3129,6 +3533,9 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
         ("motion-export-settle", settle),
         ("motion-clip-open", open(false)),
         ("motion-clip-open-keyboard", open(true)),
+        ("motion-clip-wait", wait(false)),
+        ("motion-clip-wait-reduced", wait(true)),
+        ("motion-full-controls", full_controls),
         ("motion-clip-arrival", arrival),
         ("motion-clip-delete", delete),
         ("motion-island-open", island_open),
@@ -3164,6 +3571,7 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
         ("motion-panel-grow", panel_grow()),
         ("motion-panel-away", panel_away()),
         ("motion-export-page", export_page_motion()),
+        ("motion-export-outs", export_outs()),
         ("motion-export-ember", export_ember(Theme::Dark)),
         ("motion-export-ember-light", export_ember(Theme::Light)),
         ("motion-slider-grip", slider_grip()),
@@ -3171,6 +3579,11 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
         ("motion-focus-glide", focus_glide()),
         ("system-focus-shapes-dark", focus_shapes()),
         ("motion-card-lens", card_lens()),
+        ("motion-clip-close", clip_closing(false)),
+        ("motion-clip-close-reduced", clip_closing(true)),
+        ("motion-card-beads", card_beads(Theme::Dark, false)),
+        ("motion-export-beads", card_beads(Theme::Dark, true)),
+        ("motion-card-beads-light", card_beads(Theme::Light, false)),
         ("motion-studio-lens", studio_lens()),
         ("motion-studio-deselect", studio_deselect()),
         ("motion-studio-snap", studio_snap()),
@@ -3228,6 +3641,71 @@ fn every_screen_matches_its_golden() {
     );
 }
 
+/// A backdrop kept from the frame before draws what a fresh one would: screens drawn
+/// in turn, some twice, on one renderer that keeps it, against each drawn alone on a
+/// renderer that has nothing to keep. On demand only, on the real GPU, offscreen.
+#[test]
+#[ignore = "draws on the real GPU; run on demand"]
+fn a_kept_backdrop_draws_as_a_fresh_one() {
+    use glint_ui::gpu::{FrameInput, Gpu, Renderer, Viewport};
+    let gpu = Gpu::new(Gpu::instance(), None).expect("a GPU");
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let mut keeping = Renderer::new(&gpu, format);
+    let mut fresh = Renderer::new(&gpu, format);
+    let tokens = Tokens::builtin();
+    let mut fonts = Fonts::embedded();
+    let mut seen = 0;
+    for (name, shot) in screens() {
+        let scene = shot.scene(&tokens, &mut fonts);
+        let sky = scene.sky;
+        let viewport = Viewport {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+        };
+        let scenes = [(scene, viewport)];
+        let input = FrameInput {
+            scenes: &scenes,
+            overlay: &[],
+            sky,
+            scale: 1.0,
+            now: Timestamp::ZERO,
+            stand_ins: false,
+        };
+        let mut draw = |renderer: &mut Renderer| {
+            renderer
+                .render_to_rgba(
+                    &gpu,
+                    shot.size,
+                    &tokens,
+                    shot.theme,
+                    &input,
+                    Some(&mut fonts),
+                )
+                .expect("read back")
+        };
+        fresh.repainted();
+        let wanted = draw(&mut fresh);
+        for again in 0..2 {
+            assert!(draw(&mut keeping) == wanted, "{name}, drawn {again}");
+        }
+        seen += 1;
+    }
+    println!("{seen} screens on {}", gpu.describe());
+    // What a frame costs the card with and without the backdrop drawn again.
+    for (what, renderer) in [("fresh", &mut fresh), ("kept", &mut keeping)] {
+        if let Some(timer) = &mut renderer.timer {
+            let ms: Vec<f64> = timer.take().map(|t| t.ms).collect();
+            let total: f64 = ms.iter().sum();
+            println!(
+                "{what}: {} frames, {:.3} ms a frame",
+                ms.len(),
+                total / ms.len() as f64
+            );
+        }
+    }
+}
+
 /// Every screen golden's state drawn on the real GPU, offscreen (one frame each, no
 /// window), with the CPU raster's drawing beside it, so the look the app shows
 /// (`glass.wgsl`'s gloss, bezel and bloom) can be looked at and compared.
@@ -3239,13 +3717,16 @@ fn every_screen_matches_its_golden() {
 /// `out/gpu-screens`); `GLINT_GPU_ONLY=<part>` draws only the screens whose name has
 /// it; `GLINT_GPU_TOKENS=<file>` draws both with that tokens file, so a look can be
 /// tuned without a rebuild. Prints, per screen, the share of pixels the two differ on
-/// visibly.
+/// visibly, and fails where a part of one is another picture: something the window
+/// does not draw.
 #[test]
 #[ignore = "draws on the real GPU; run on demand"]
 fn every_screen_on_the_gpu() {
     use glint_ui::gpu::{FrameInput, Gpu, Renderer, Viewport};
     /// Past the GPU's dither (one level) and the blurs' differences in rounding.
     const VISIBLE: u8 = 6;
+    /// Past how the two blur a frosted canvas's edge, the furthest they are meant to be.
+    const UNLIKE: f64 = 32.0;
     let dir = std::env::var_os("GLINT_GPU_SCREENS").map_or_else(
         || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/gpu-screens"),
         PathBuf::from,
@@ -3258,6 +3739,7 @@ fn every_screen_on_the_gpu() {
         Tokens::load(std::path::Path::new(&file)).expect("tokens")
     });
     let mut drawn = 0;
+    let mut unlike = Vec::new();
     for (name, shot) in screens() {
         if !name.contains(only.as_str()) {
             continue;
@@ -3278,6 +3760,7 @@ fn every_screen_on_the_gpu() {
             overlay: &[],
             sky,
             scale: 1.0,
+            now: Timestamp::ZERO,
             stand_ins: false,
         };
         let rgba = renderer
@@ -3300,7 +3783,14 @@ fn every_screen_on_the_gpu() {
         ] {
             std::fs::write(dir.join(file), pixmap.encode_png().expect("png")).expect("written");
         }
-        println!("{name:<36} {:>6.2}% differ", differ * 100.0);
+        let (off, at) = furthest(raster.data(), on_gpu.data(), shot.size);
+        println!(
+            "{name:<36} {:>6.2}% differ, {off:.0} levels near {at:?}",
+            differ * 100.0
+        );
+        if off > UNLIKE {
+            unlike.push(format!("{name}: {off:.0} levels off near {at:?}"));
+        }
         drawn += 1;
     }
     println!(
@@ -3310,8 +3800,8 @@ fn every_screen_on_the_gpu() {
     );
     // What the frames cost the GPU, one frame each, so a shader's change can be
     // weighed.
-    if let Some(timer) = &renderer.timer {
-        let mut ms = timer.samples.clone();
+    if let Some(timer) = &mut renderer.timer {
+        let mut ms: Vec<f64> = timer.take().map(|t| t.ms).collect();
         ms.sort_by(f64::total_cmp);
         if let Some(mid) = ms.get(ms.len() / 2) {
             let total: f64 = ms.iter().sum();
@@ -3321,4 +3811,26 @@ fn every_screen_on_the_gpu() {
             );
         }
     }
+    assert!(unlike.is_empty(), "not as the reference: {unlike:#?}");
+}
+
+/// How far apart two pictures are, 0 to 255, on average over the 16 px square where
+/// they are furthest, and where that is.
+fn furthest(a: &[u8], b: &[u8], (w, h): (u32, u32)) -> (f64, (u32, u32)) {
+    const SIDE: u32 = 16;
+    let across = w.div_ceil(SIDE) as usize;
+    let mut sums = vec![0u64; across * h.div_ceil(SIDE) as usize];
+    let pixels = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
+    for (i, (a, b)) in pixels.enumerate() {
+        let (x, y) = (i as u32 % w / SIDE, i as u32 / w / SIDE);
+        let off: u64 = (0..3).map(|c| u64::from(a[c].abs_diff(b[c]))).sum();
+        sums[y as usize * across + x as usize] += off;
+    }
+    let (at, most) = sums
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, sum)| **sum)
+        .expect("a picture");
+    let place = ((at % across) as u32 * SIDE, (at / across) as u32 * SIDE);
+    (*most as f64 / f64::from(3 * SIDE * SIDE), place)
 }

@@ -6,6 +6,17 @@
 //! under is unknown (a picture), both renderers blend as the window does, with the
 //! same numbers, so they agree whatever is under.
 
+/// What light of luminance `lum` behind glass is dimmed by, so none shows through
+/// brighter than `most`: nothing up to half of that, then ever more, with no edge where
+/// it starts. `most` 0 dims nothing.
+pub fn held_back(lum: f32, most: f32) -> f32 {
+    let knee = 0.5 * most;
+    if most <= 0.0 || lum <= knee {
+        return 1.0;
+    }
+    (knee + knee * (1.0 - (-(lum - knee) / knee).exp())) / lum
+}
+
 /// A color's luminance in linear light.
 pub fn luminance(c: glint_core::tokens::Color) -> f64 {
     let [r, g, b] = c.to_linear();
@@ -97,5 +108,35 @@ mod tests {
         assert_eq!(cover(0.4, 0.2, 0.2), 0.4);
         assert_eq!(cover(0.0, 0.9, 0.01), 0.0);
         assert!((cover(1.0, 0.9, 0.01) - 1.0).abs() < 1e-12);
+    }
+
+    /// Over a white game as over a black one, what is on the lightest glass reads: its
+    /// text, and the quieter ink of its icons.
+    #[test]
+    fn ink_on_glass_reads_over_any_picture() {
+        use glint_core::tokens::{Color, Theme, Tokens};
+        let tokens = Tokens::builtin();
+        let clearest = tokens.glass.surface.chrome.alpha;
+        for theme in [Theme::Dark, Theme::Light] {
+            let (glass, p) = (tokens.glass_theme(theme), tokens.palette(theme));
+            for picture in [0.0, 0.05, 0.2, 0.5, 1.0] {
+                let held = f64::from(held_back(picture as f32, glass.behind as f32));
+                let behind = picture * held;
+                let ground = behind + (luminance(glass.tint) - behind) * clearest;
+                let reads = |ink: Color| {
+                    let (a, b) = (luminance(ink) + 0.05, ground + 0.05);
+                    a.max(b) / a.min(b)
+                };
+                let (text, icon) = (reads(p.text_primary), reads(p.text_secondary));
+                assert!(text >= 4.5, "{theme:?} over {picture}: {text:.1}");
+                assert!(icon >= 3.0, "{theme:?} over {picture}: {icon:.1}");
+            }
+        }
+        // Dark pictures are as they were, and brighter is never darker.
+        assert_eq!(held_back(0.07, 0.16), 1.0);
+        let shown = |lum: f32| lum * held_back(lum, 0.16);
+        for i in 0..100 {
+            assert!(shown(i as f32 / 100.0) < shown((i + 1) as f32 / 100.0) + 1e-6);
+        }
     }
 }

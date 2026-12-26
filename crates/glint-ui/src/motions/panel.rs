@@ -62,14 +62,10 @@ impl NamedMotion for PanelSpring {
             scale.retarget(at(release), 1.0);
         }
 
-        Scene {
-            pointer: None,
-            backdrop: Vec::new(),
-            fades: Vec::new(),
-            sky: crate::sky::Sky::default(),
-            width: 480.0,
-            height: 280.0,
-            items: vec![Item::Glass {
+        Scene::new(
+            480.0,
+            280.0,
+            vec![Item::Glass {
                 id: "panel",
                 rect: Rect::new(x.value(at(t)), 90.0, 160.0, 100.0),
                 radius: tokens.shape.radius_md,
@@ -79,7 +75,7 @@ impl NamedMotion for PanelSpring {
                 brightness: 1.0,
                 glint: None,
             }],
-        }
+        )
     }
 
     fn reduced(&self) -> bool {

@@ -26,14 +26,14 @@ use glint_core::events::{Hud, OverlayEvent};
 use glint_core::ipc::Failure;
 use glint_core::tokens::{EasingName, SpringName, Theme, Tokens};
 use glint_ui::icons::{self, Icon};
-use glint_ui::motion::{Glint, GlintKind, GlintSample, Rest, Spring, Tween};
+use glint_ui::motion::{Changes, Glint, GlintKind, GlintSample, Rest, Spring, Tween};
 use glint_ui::motions::convergence::Anchor;
 use glint_ui::motions::orbit;
 use glint_ui::motions::{Carry, Catch, CatchResult, Moment, Place, Plan, Saved, Style};
 use glint_ui::scene::{Ink, Item, Light, Picture, Rect, Scene, Tone};
 use glint_ui::sheet::raster::ink;
 use glint_ui::strings;
-use glint_ui::text::{Fonts, Weight};
+use glint_ui::text::{Fonts, TextRun, Weight};
 
 /// Most chips shown at once; older ones leave early.
 pub const MAX_CHIPS: usize = 4;
@@ -64,6 +64,7 @@ impl CatchRun {
                 requested_s: seconds(requested_ms),
                 saved_s: seconds(requested_ms.min(held_ms)),
                 result: None,
+                unshown: None,
                 hold,
                 thumbnail: None,
                 from_foot: false,
@@ -74,6 +75,11 @@ impl CatchRun {
             clip: None,
             reduced,
         }
+    }
+
+    /// Whether it waits for the save's answer.
+    fn waiting(&self) -> bool {
+        self.plan.result.is_none() && self.plan.unshown.is_none()
     }
 }
 
@@ -135,8 +141,6 @@ pub struct Board {
     held: Option<Timestamp>,
     /// How awake what takes a click is, 0 to 1: it wakes while the keys are held.
     wake: Option<Tween>,
-    /// The pointer over the overlay, stage px, while the keys are held.
-    pointer: Option<(f64, f64)>,
     /// What the pointer is over, and since when: its light rises.
     hover: Option<(Hit, Timestamp)>,
     /// What it last left, and when: its light falls back.
@@ -240,7 +244,8 @@ impl Board {
         self.revision
     }
 
-    /// `event` happened at `now`; `picture` is a saved clip's thumbnail, if read.
+    /// `event` happened at `now`; `picture` is a saved clip's thumbnail, if read. One
+    /// `settings` do not show is [`Board::unshown`].
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "every other event is a chip"
@@ -254,12 +259,16 @@ impl Board {
         settings: &Overlay,
         reduced: bool,
     ) {
+        if !settings.shows(event.name()) {
+            self.unshown(&event, now, tokens);
+            return;
+        }
         self.revision += 1;
         let hold = Duration::from_secs_f32(settings.seconds.max(0.1));
         self.reduced = reduced;
         // A result goes to the drawer card waiting for it; otherwise, as Convergence,
         // to the composition, pressed first if its press was not seen.
-        let drawer = self.catch.as_ref().is_some_and(|c| c.plan.result.is_none());
+        let drawer = self.catch.as_ref().is_some_and(CatchRun::waiting);
         let moment = style(settings).filter(|_| !drawer);
         if let (Some(style), OverlayEvent::Saved { .. } | OverlayEvent::SaveFailed(_)) =
             (moment, &event)
@@ -326,35 +335,54 @@ impl Board {
                 run.word = (failure == Failure::DiskFull).then_some(strings::DISK_FULL);
                 run.plan.result = Some((CatchResult::Failed, now.saturating_since(run.start)));
             }
-            event => {
-                let until = now + hold;
-                match self
-                    .chips
-                    .iter_mut()
-                    .find(|c| c.event.name() == event.name())
-                {
-                    // The same event again: its stay restarts, with the new content.
-                    Some(chip) if chip.until > now && !chip.forced => {
-                        chip.event = event;
-                        chip.until = until;
-                    }
-                    _ => {
-                        self.chips.retain(|c| c.event.name() != event.name());
-                        self.chips.push(Chip {
-                            event,
-                            start: now,
-                            until,
-                            forced: false,
-                        });
-                        // Too many: the oldest leave now.
-                        let excess = self.chips.len().saturating_sub(MAX_CHIPS);
-                        for chip in self.chips.iter_mut().take(excess) {
-                            chip.until = chip.until.min(now);
-                            chip.forced = true;
-                        }
-                    }
+            event => self.chip(event, now, now + hold),
+        }
+    }
+
+    /// `event` shows as a chip from `now`, staying until `until`.
+    fn chip(&mut self, event: OverlayEvent, now: Timestamp, until: Timestamp) {
+        match self
+            .chips
+            .iter_mut()
+            .find(|c| c.event.name() == event.name())
+        {
+            // The same event again: its stay restarts, with the new content.
+            Some(chip) if chip.until > now && !chip.forced => {
+                chip.event = event;
+                chip.until = until;
+            }
+            _ => {
+                self.chips.retain(|c| c.event.name() != event.name());
+                self.chips.push(Chip {
+                    event,
+                    start: now,
+                    until,
+                    forced: false,
+                });
+                // Too many: the oldest leave now.
+                let excess = self.chips.len().saturating_sub(MAX_CHIPS);
+                for chip in self.chips.iter_mut().take(excess) {
+                    chip.until = chip.until.min(now);
+                    chip.forced = true;
                 }
             }
+        }
+    }
+
+    /// `event` came at `now` and is not to show: switched off, or over a game no window
+    /// can draw on. A save it answers is over all the same, so what its press began
+    /// leaves instead of waiting on.
+    pub fn unshown(&mut self, event: &OverlayEvent, now: Timestamp, tokens: &Tokens) {
+        if !matches!(
+            event,
+            OverlayEvent::Saved { .. } | OverlayEvent::SaveFailed(_)
+        ) {
+            return;
+        }
+        self.revision += 1;
+        self.moment.unshown(tokens, now);
+        if let Some(run) = self.catch.as_mut().filter(|c| c.waiting()) {
+            run.plan.unshown = Some(now.saturating_since(run.start));
         }
     }
 
@@ -368,6 +396,10 @@ impl Board {
 
     /// The mini HUD's state from `now`, or `None` to take it away.
     pub fn hud(&mut self, reading: Option<Hud>, now: Timestamp, reduced: bool) {
+        // One that stays leaves as motion is set by then.
+        if let Some(run) = self.hud.as_mut().filter(|run| run.until.is_none()) {
+            run.reduced = reduced;
+        }
         match (reading, &mut self.hud) {
             (Some(r), Some(run)) if run.until.is_none() => {
                 if run.reading == r {
@@ -414,7 +446,6 @@ impl Board {
         if let Some(since) = self.held.take() {
             self.extend(since, now);
             self.rouse(now, 0.0, tokens);
-            self.pointer = None;
             self.left = self.hover.take().map(|(hit, _)| (hit, now)).or(self.left);
             self.revision += 1;
         }
@@ -442,10 +473,6 @@ impl Board {
         fonts: &mut Fonts,
     ) {
         let pointer = pointer.filter(|_| self.held.is_some());
-        if pointer != self.pointer {
-            self.pointer = pointer;
-            self.revision += 1;
-        }
         let hit = pointer.and_then(|p| self.hit(p, now, tokens, settings, fonts));
         if hit != self.hover.map(|(h, _)| h) {
             self.left = self.hover.map(|(h, _)| (h, now)).or(self.left);
@@ -467,21 +494,24 @@ impl Board {
         }
     }
 
-    /// The scale `hit` is at, at `now`: a click dips it and it springs back (not
-    /// with reduced motion, which keeps only the light).
+    /// What was clicked last, and its scale: it dips and springs back (not with
+    /// reduced motion, which keeps only the light).
+    fn dip(&self, tokens: &Tokens) -> Option<(Hit, Spring)> {
+        let (hit, at) = self.pressed.filter(|_| !self.reduced)?;
+        let mut spring = Spring::new(
+            tokens.spring(SpringName::Snappy),
+            Rest::UNIT,
+            tokens.overlay.press,
+        );
+        spring.retarget(at, 1.0);
+        Some((hit, spring))
+    }
+
+    /// The scale `hit` is at, at `now`.
     fn squish(&self, hit: Hit, now: Timestamp, tokens: &Tokens) -> f64 {
-        match self.pressed {
-            Some((h, at)) if h == hit && now >= at && !self.reduced => {
-                let mut spring = Spring::new(
-                    tokens.spring(SpringName::Snappy),
-                    Rest::UNIT,
-                    tokens.overlay.press,
-                );
-                spring.retarget(at, 1.0);
-                spring.value(now)
-            }
-            _ => 1.0,
-        }
+        self.dip(tokens)
+            .filter(|(h, _)| *h == hit)
+            .map_or(1.0, |(_, dip)| dip.value(now))
     }
 
     /// A plate's brightness for `hit` at `now`: awake while the keys are held, so what
@@ -546,7 +576,7 @@ impl Board {
         reduced: bool,
     ) -> &mut CatchRun {
         // A finished catch gives way to a new one.
-        if self.catch.as_ref().is_some_and(|c| c.plan.result.is_some()) {
+        if self.catch.as_ref().is_some_and(|c| !c.waiting()) {
             self.catch = None;
         }
         self.catch
@@ -570,26 +600,13 @@ impl Board {
         tokens.beats(tokens.tiers.common.max_beats * 2.0 / 3.0)
     }
 
-    /// Whether the catch or a chip is on, so frames must come.
+    /// Whether the catch or a chip is on.
     fn events_on(&self, now: Timestamp, tokens: &Tokens) -> bool {
         let catch_on = self.catch_ends(tokens).is_some_and(|end| now < end);
         let leave = Self::chip_leave(tokens);
         catch_on
             || self.moment.shown(tokens, now)
             || self.chips.iter().any(|c| now < c.until + leave)
-    }
-
-    /// Whether the HUD is entering or leaving at `now`.
-    fn hud_moving(&self, now: Timestamp, tokens: &Tokens) -> bool {
-        self.hud.is_some_and(|run| {
-            now < run.start + Self::enter(tokens)
-                || run
-                    .until
-                    .is_some_and(|until| now < until + Self::chip_leave(tokens))
-                || run
-                    .was
-                    .is_some_and(|(_, at)| now < at + Self::hand_over(tokens))
-        })
     }
 
     /// How long the HUD's light takes to turn from one state to the next (constant
@@ -613,12 +630,64 @@ impl Board {
         !board.events_on(now, tokens) && !board.hud_on(now, tokens)
     }
 
-    /// Whether frames must keep coming at `now`: something moves, or will leave on
-    /// its own, or the keys are held. The HUD alone is still: it is drawn when its
-    /// readings change, not on a timer.
-    pub fn animating(&self, now: Timestamp, tokens: &Tokens) -> bool {
-        let board = self.at(now);
-        self.held.is_some() || board.events_on(now, tokens) || board.hud_moving(now, tokens)
+    /// When the picture seen at `seen` is next another one on its own: `seen` itself
+    /// while something moves, else when the next thing begins to; `None` where it stands
+    /// until something happens to the board.
+    pub fn next_change(&self, seen: Timestamp, tokens: &Tokens) -> Option<Timestamp> {
+        self.changes(tokens).next(seen)
+    }
+
+    /// Whether the picture at `now` is another than the one seen at `seen`, nothing
+    /// having happened to the board between.
+    pub fn changed(&self, seen: Timestamp, now: Timestamp, tokens: &Tokens) -> bool {
+        self.changes(tokens).between(seen, now)
+    }
+
+    /// Everything on the board that moves, by when it does. A stay is still, and so is
+    /// the HUD; while the keys are held nothing they keep has an end to its stay.
+    fn changes(&self, tokens: &Tokens) -> Changes {
+        let board = self.at(Timestamp::from_nanos(u64::MAX));
+        let (enter, leave) = (Self::enter(tokens), Self::chip_leave(tokens));
+        let mut out = Changes::default();
+        if let Some(run) = &board.hud {
+            out.over(run.start, enter);
+            if let Some(until) = run.until {
+                out.over(until, leave);
+            }
+            if let Some((_, turned)) = run.was {
+                out.over(turned, Self::hand_over(tokens));
+            }
+        }
+        for chip in &board.chips {
+            out.over(chip.start, enter);
+            out.over(chip.until, leave);
+        }
+        if let Some(run) = &board.catch {
+            Catch::new(CatchResult::Saved, run.reduced)
+                .changes(tokens, run.start, &run.plan, &mut out);
+        }
+        // The drawer card gone, the chips take its place.
+        if let Some(end) = board.catch_ends(tokens) {
+            out.over(end, Duration::ZERO);
+        }
+        board.moment.changes(tokens, &mut out);
+        // What takes a click wakes, lifts under the pointer and dips to a click.
+        let lift = tokens.beats(tokens.overlay.lift_beats);
+        if let Some(wake) = &board.wake {
+            out.tween(wake);
+        }
+        if let Some((hit, over)) = board.hover {
+            let sweeps = hit == Hit::Card && !board.reduced;
+            let sweep = Glint::duration(tokens, GlintKind::Selection, false);
+            out.over(over, if sweeps { lift.max(sweep) } else { lift });
+        }
+        if let Some((_, left)) = board.left {
+            out.over(left, lift);
+        }
+        if let Some((_, dip)) = board.dip(tokens) {
+            out.spring(&dip);
+        }
+        out
     }
 
     /// Drops what has finished.
@@ -956,30 +1025,25 @@ impl Board {
             let offset = hud_h + catch_height + pushed * step;
             let y = if bottom { h - offset - row } else { offset };
             let (glyph, label) = chip_content(&chip.event);
-            let text = label.map(|l| {
-                fonts.layout(
-                    &l,
-                    tokens.type_.body as f32,
-                    Weight::Medium,
-                    tokens.type_.line as f32,
-                    scale,
-                )
-            });
-            let text_w = text.as_ref().map_or(0.0, |t| gap + f64::from(t.width));
-            // The one action an event offers, as its key (wrong target: retarget).
-            let key = chip_key(&chip.event).map(|k| {
-                fonts.layout(
-                    k,
-                    tokens.type_.label as f32,
-                    Weight::Medium,
-                    tokens.type_.line as f32,
-                    scale,
-                )
-            });
+            let mut shape = |text: &str, size: f64| {
+                let line = tokens.type_.line as f32;
+                fonts.layout(text, size as f32, Weight::Medium, line, scale)
+            };
+            // The one action an event offers, as its key (wrong target: retarget). It
+            // keeps its room; the name takes what is left, so the chip stays whole.
             let key_pad = o.chip_gap;
+            let room = w - 2.0 * pad - icon;
+            let key = chip_key(&chip.event).and_then(|k| {
+                shorten(k, room - gap - 2.0 * key_pad, |t| {
+                    shape(t, tokens.type_.label)
+                })
+            });
             let key_w = key
                 .as_ref()
                 .map_or(0.0, |k| gap + f64::from(k.width) + 2.0 * key_pad);
+            let text = label
+                .and_then(|l| shorten(&l, room - key_w - gap, |t| shape(t, tokens.type_.body)));
+            let text_w = text.as_ref().map_or(0.0, |t| gap + f64::from(t.width));
             let chip_w = pad + icon + text_w + key_w + pad;
             let inward = (1.0 - presence) * slide;
             let x = if right { w - chip_w + inward } else { -inward };
@@ -1267,6 +1331,19 @@ fn length_text(ms: u64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// `text` as `shape` lays it out; one wider than `room` gives way at its end, to an
+/// ellipsis, and is `None` where not even a letter of it fits.
+fn shorten(text: &str, room: f64, mut shape: impl FnMut(&str) -> TextRun) -> Option<TextRun> {
+    let whole = shape(text);
+    if f64::from(whole.width) <= room {
+        return Some(whole);
+    }
+    let mut cut = |end: usize| shape(&format!("{}{}", &text[..end], strings::ELLIPSIS));
+    let ends: Vec<usize> = text.char_indices().skip(1).map(|(end, _)| end).collect();
+    let fit = ends.partition_point(|&end| f64::from(cut(end).width) <= room);
+    (fit > 0).then(|| cut(ends[fit - 1]))
+}
+
 /// A written clip's game and length on its picture's foot, over the scrim: the game
 /// at the left, giving way to the length at the right.
 fn caption(
@@ -1290,17 +1367,10 @@ fn caption(
     };
     let length = shape(fonts, &length_text(length), Weight::Medium);
     let room = card.w - 2.0 * inset - f64::from(length.width) - gap;
-    // The name gives way: characters drop until it fits beside the length.
-    let mut chars: Vec<char> = game.chars().collect();
-    let mut name = shape(fonts, game, Weight::SemiBold);
-    while !chars.is_empty() && f64::from(name.width) > room {
-        chars.pop();
-        let text = chars.iter().collect::<String>() + strings::ELLIPSIS;
-        name = shape(fonts, &text, Weight::SemiBold);
-    }
+    let name = shorten(game, room, |text| shape(fonts, text, Weight::SemiBold));
     let foot = card.y + card.h - inset;
     let mut items = Vec::new();
-    if !chars.is_empty() {
+    if let Some(name) = name {
         items.push(Item::Text {
             id: "caption game",
             x: card.x + inset,

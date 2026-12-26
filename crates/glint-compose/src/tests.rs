@@ -1,6 +1,10 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
+use glint_capture::apart::Apart;
 use glint_capture::{CaptureError, CaptureSource, Frame};
 use glint_core::clock::{FakeClock, Timestamp};
 use glint_core::media::Bgra;
@@ -328,6 +332,57 @@ fn a_display_lands_where_its_source_sits() {
     assert_eq!(out.time, at(1));
 }
 
+/// The desktop captured only for a display the scene shows: the game's place
+/// stays empty, and the display alone is drawn, even where the game would fill
+/// the frame by itself.
+#[test]
+fn a_hidden_game_leaves_its_place_empty_and_the_display_shows_alone() {
+    let clock = FakeClock::new();
+    let asked = Arc::default();
+    let (c, _) = composed(vec![game_frame(1, 64, 36)], &display_scene(""));
+    let mut c = c
+        .with_game_shown(false)
+        .with_captures(opener(0, &asked), Arc::new(clock));
+    let out = c.latest().unwrap().expect("a frame");
+    assert_eq!(out.image.pixel(10, 8), GREEN);
+    assert_ne!(out.image.pixel(40, 8), BLUE);
+    assert_ne!(out.image.pixel(10, 30), BLUE);
+    assert!(!c.passthrough());
+    // The game alone, hidden: never passed through as it is.
+    let (c, _) = composed(vec![game_frame(1, 64, 36)], &[Source::game()]);
+    let mut c = c.with_game_shown(false);
+    let out = c.latest().unwrap().expect("a frame");
+    assert!(!c.passthrough());
+    assert_ne!(out.image.pixel(32, 18), BLUE);
+}
+
+/// A display source showing the display that is captured anyway takes its frames:
+/// the display is not captured twice. Another display still gets its own.
+#[test]
+fn the_display_captured_already_is_not_captured_again() {
+    let clock = FakeClock::new();
+    let asked = Arc::default();
+    let mut scene = display_scene("");
+    let frames = vec![game_frame(1, 64, 36), game_frame(2, 64, 36)];
+    let (c, stage) = composed(frames, &scene);
+    let mut c = c
+        .with_game_shown(false)
+        .holding(vec!["display:".into(), r"display:\\.\DISPLAY1".into()])
+        .with_captures(opener(0, &asked), Arc::new(clock));
+    let out = c.latest().unwrap().expect("a frame");
+    assert_eq!(out.image.pixel(10, 8), BLUE, "the capture's own picture");
+    assert_ne!(out.image.pixel(40, 8), BLUE);
+    assert!(asked.lock().unwrap().is_empty(), "nothing else opened");
+    assert_eq!(c.captures(), ["display:"]);
+    let out = c.latest().unwrap().expect("the display moved on");
+    assert_eq!(out.time, at(2));
+    scene[1].target = r"\\.\DISPLAY2".into();
+    stage.set_sources(&scene);
+    let out = c.latest().unwrap().expect("another display");
+    assert_eq!(out.image.pixel(10, 8), GREEN);
+    assert_eq!(*asked.lock().unwrap(), [r"\\.\DISPLAY2"]);
+}
+
 #[test]
 fn a_display_that_fails_is_left_out_and_tried_again_later() {
     let clock = FakeClock::new();
@@ -413,6 +468,56 @@ fn a_color_fills_its_place_in_the_frame_s_shape() {
     stage.set_sources(&[Source::game(), color]);
     let out = c.latest().unwrap().expect("a frame");
     assert_eq!(out.image.pixel(1, 1), BLUE);
+}
+
+/// A title changed while nobody sees it is not shown with the words it had, not even
+/// for the first frames, while the new ones are drawn. One only hidden and shown is
+/// there at once.
+#[test]
+fn a_title_changed_while_hidden_never_shows_its_old_words() {
+    let mut title = Source::text("A");
+    title.placement = Placement {
+        anchor: Anchor::TopLeft,
+        x: 0.0,
+        y: 0.0,
+        height: 0.5,
+        width: 0.0,
+    };
+    let (mut c, stage) = composed(
+        (1..=6).map(|i| game_frame(i, 64, 36)).collect(),
+        &[Source::game(), title.clone()],
+    );
+    let drawing = || {
+        Some(Stamped {
+            time: Timestamp::from_nanos(5),
+            value: Bgra {
+                width: 2,
+                height: 1,
+                data: Arc::from([0, 255, 0, 255, 0, 255, 0, 255]),
+            },
+        })
+    };
+    let a = title.text_key().unwrap();
+    stage.set_image(&a, drawing());
+    let mut lit = |title: &Source| {
+        stage.set_sources(&[Source::game(), title.clone()]);
+        let out = c.latest().unwrap().expect("a frame");
+        out.image.pixel(1, 1) == GREEN
+    };
+    assert!(lit(&title));
+    // Hidden, its drawing leaves the stage; shown again, it is drawn anew.
+    title.visible = false;
+    stage.set_image(&a, None);
+    assert!(!lit(&title));
+    title.visible = true;
+    assert!(lit(&title), "the same words, at once");
+    title.opacity = 0.0;
+    title.text.words = "B".into();
+    assert!(!lit(&title));
+    title.opacity = 1.0;
+    assert!(!lit(&title), "nothing of A while B is drawn");
+    stage.set_image(&title.text_key().unwrap(), drawing());
+    assert!(lit(&title), "B");
 }
 
 #[test]
@@ -509,6 +614,120 @@ fn a_video_plays_as_a_capture_opened_by_its_file_and_closed_while_hidden() {
     stage.set_sources(&scene);
     c.latest().unwrap().expect("the video left");
     assert!(c.captures().is_empty());
+}
+
+/// A source that opens, or not, as `works` says, and then gives green frames.
+struct Flaky(Arc<AtomicBool>);
+
+impl CaptureSource for Flaky {
+    type Image = Bgra;
+
+    fn describe(&self) -> String {
+        "flaky".into()
+    }
+
+    fn latest(&mut self) -> Result<Option<Frame<Bgra>>, CaptureError> {
+        if !self.0.load(Ordering::SeqCst) {
+            return Err(CaptureError::Failed("not plugged in".into()));
+        }
+        Ok(Some(Frame {
+            image: solid(16, 9, GREEN),
+            time: at(1),
+            width: 16,
+            height: 9,
+        }))
+    }
+}
+
+/// A capture card that is not plugged in opens at once and fails its first frame. It
+/// is tried every five seconds for as long as the scene shows it, and told once.
+#[test]
+fn a_source_that_opens_and_fails_is_told_once_until_it_shows() {
+    let clock = FakeClock::new();
+    let works = Arc::new(AtomicBool::new(false));
+    let card = Arc::clone(&works);
+    let (c, _) = composed(
+        vec![game_frame(1, 64, 36)],
+        &[Source::game(), Source::device("Card")],
+    );
+    let mut c = c.with_captures(
+        Box::new(move |_, _| Ok(Box::new(Flaky(Arc::clone(&card))))),
+        Arc::new(clock.clone()),
+    );
+    let mut told = || {
+        c.latest().expect("the game goes on");
+        clock.advance(crate::CAPTURE_RETRY);
+        c.screens.values().next().expect("the card").told
+    };
+    assert!(told() && told() && told(), "told, and not again");
+    works.store(true, Ordering::SeqCst);
+    assert!(!told(), "it shows: the next time it goes is news");
+    works.store(false, Ordering::SeqCst);
+    assert!(told());
+}
+
+/// A video on a share that is off takes many seconds to say so. The game's frames go
+/// on meanwhile, and the video joins them once it is open.
+#[test]
+fn a_video_slow_to_open_never_holds_the_game_up() {
+    let long = Duration::from_secs(3);
+    let (word, wait) = channel::<()>();
+    let mut wait = Some(wait);
+    let mut video = Source::video("//nas/intro.mp4");
+    video.placement.height = 1.0;
+    let (c, _) = composed(vec![game_frame(1, 64, 36)], &[Source::game(), video]);
+    let mut c = c.with_captures(
+        Box::new(move |_, name| {
+            let wait = wait.take().expect("opened once");
+            let video = Apart::open(name, move || {
+                let _ = wait.recv_timeout(long);
+                Ok(Flaky(Arc::new(AtomicBool::new(true))))
+            })?;
+            Ok(Box::new(video))
+        }),
+        Arc::new(FakeClock::new()),
+    );
+    let began = Instant::now();
+    let out = c.latest().unwrap().expect("the game's frame");
+    assert!(began.elapsed() < long / 2, "it waited for the video");
+    assert_eq!(out.image.pixel(32, 18), BLUE);
+    drop(word);
+    let late = Instant::now() + long * 2;
+    let out = loop {
+        if let Some(out) = c.latest().unwrap() {
+            break out;
+        }
+        assert!(Instant::now() < late, "the video never came");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(out.image.pixel(32, 18), GREEN);
+}
+
+/// A camera recorded to its own file but hidden in the scene changes nothing the
+/// frame shows: its frames draw none.
+#[test]
+fn a_hidden_webcam_s_frames_draw_nothing() {
+    let mut scene = webcam_scene();
+    scene[1].visible = false;
+    let mut title = Source::color("#00FF00");
+    title.placement.height = 0.25;
+    scene.push(title);
+    let (mut c, stage) = composed(vec![game_frame(1, 64, 36)], &scene);
+    let camera = |ms| {
+        Some(Stamped {
+            time: at(ms),
+            value: solid(16, 9, RED),
+        })
+    };
+    stage.set_webcam(camera(1));
+    assert!(c.latest().unwrap().is_some());
+    stage.set_webcam(camera(34));
+    assert!(c.latest().unwrap().is_none(), "nothing seen changed");
+    scene[1].visible = true;
+    stage.set_sources(&scene);
+    assert!(c.latest().unwrap().is_some());
+    stage.set_webcam(camera(67));
+    assert!(c.latest().unwrap().is_some());
 }
 
 #[test]

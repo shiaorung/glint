@@ -15,7 +15,7 @@ pub const MOMENTS: usize = 24;
 
 /// Strips kept: the card under the pointer and the last few it left, so going
 /// back to one shows it at once.
-const STRIPS: usize = 3;
+pub const STRIPS: usize = 3;
 
 /// One clip's moments, read or being read.
 #[derive(Clone, Debug)]

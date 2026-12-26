@@ -7,6 +7,7 @@
 //! being typed in, or with its menu open, takes the accent edge; menus are glass
 //! over everything. State changes are immediate (constant tier).
 
+use glint_core::clock::Timestamp;
 use glint_core::tokens::Tokens;
 use glint_ui::icons::Icon;
 use glint_ui::scene::{Ink, Rect, Surface};
@@ -51,7 +52,12 @@ pub fn menu_layout(
         (size.1 - s.sm - h).max(s.sm)
     };
     let w = under.w.max(t.row * 3.0);
-    let rect = Rect::new(under.x, y, w, h);
+    let x = if under.x + w > size.0 - s.sm {
+        (under.x + under.w - w).max(s.sm)
+    } else {
+        under.x
+    };
+    let rect = Rect::new(x, y, w, h);
     let items = (0..menu.entries().len())
         .map(|i| {
             Rect::new(
@@ -283,7 +289,22 @@ pub(crate) fn segments(
             );
         }
         let ink = if lit[i] { Ink::OnAccent } else { Ink::Primary };
-        p.centered("segment", part.word, part.rect, ink);
+        // A word is the user's in places (a game's name): cut to its part.
+        let (r, size) = (part.rect, tokens.type_.body);
+        let room = (r.w - 2.0 * s.xs).max(0.0);
+        let width = p.text_width(part.word, size, Weight::Medium).min(room);
+        let (x, cy) = (r.x + (r.w - width) / 2.0, r.y + r.h / 2.0);
+        p.text_within(
+            "segment",
+            part.word,
+            size,
+            Weight::Medium,
+            x,
+            cy,
+            room,
+            ink,
+            1.0,
+        );
     }
     p.alpha = whole;
 }
@@ -321,13 +342,7 @@ pub(crate) fn field(p: &mut Painter<'_>, app: &App, field: Field, r: Rect, stren
     if let Some(ty) = typing {
         let width = p.text_width(&ty.text, size, Weight::Regular);
         if ty.fresh && !ty.text.is_empty() {
-            let line = size * tokens.type_.line;
-            p.chosen(
-                "field chosen text",
-                Rect::new(x - s.xs / 2.0, cy - line / 2.0, width + s.xs, line),
-                tokens.shape.radius_xs,
-                1.0,
-            );
+            p.chosen_text("field chosen text", x, cy, width, size);
         }
         p.text(
             "field text",
@@ -351,7 +366,7 @@ pub(crate) fn field(p: &mut Painter<'_>, app: &App, field: Field, r: Rect, stren
         }
     } else {
         let value = app.field_value(field);
-        let text = field.text(value);
+        let text = app.field_label(field, value);
         p.text_within(
             "field value",
             &text,
@@ -373,8 +388,8 @@ pub(crate) fn field(p: &mut Painter<'_>, app: &App, field: Field, r: Rect, stren
 }
 
 /// A field's menu over everything: each preset, the one set marked, the one under
-/// the pointer or the keyboard lit.
-pub(crate) fn menu(p: &mut Painter<'_>, app: &App, m: &MenuLayout) {
+/// the hand or the keys came to last lit.
+pub(crate) fn menu(p: &mut Painter<'_>, app: &App, m: &MenuLayout, now: Timestamp) {
     let tokens = p.tokens;
     let (t, s) = (&tokens.layout, &tokens.space);
     let (Some(field), Some(menu)) = (m.field, app.menu) else {
@@ -383,21 +398,21 @@ pub(crate) fn menu(p: &mut Painter<'_>, app: &App, m: &MenuLayout) {
     p.glass_item("menu", m.rect, tokens.shape.radius_lg, Surface::Menu);
     let value = app.field_value(field);
     for (i, (r, preset)) in m.items.iter().zip(menu.entries()).enumerate() {
-        let lit = menu.at == i || app.hover == Target::Pick(field, i);
-        if lit {
+        let light = app.line_light(Target::Pick(field, i), now);
+        if light > 0.0 {
             p.fill(
                 "menu lit",
                 *r,
                 tokens.shape.radius_sm,
                 Ink::Fill,
-                tokens.look.hover,
+                tokens.look.hover * light,
             );
         }
         let set = (preset - value).abs() < 1e-9;
         let ink = if set { Ink::Accent } else { Ink::Primary };
         p.text_within(
             "menu entry",
-            &field.text(preset),
+            &app.field_label(field, preset),
             tokens.type_.body,
             Weight::Regular,
             r.x + s.sm,

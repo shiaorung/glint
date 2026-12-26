@@ -60,9 +60,29 @@ pub fn order(
     out
 }
 
+/// The longest side a graphics card's H.264 encoder takes.
+const H264_SIDE: u32 = 4096;
+
+/// The size to ask `who` for in `codec`, for a clip of `size`: its own, but H.264 is
+/// made no larger than [`H264_SIDE`] on a side, the whole picture scaled down and its
+/// sides even. For a main display 5120 wide no graphics card's encoder would open, and
+/// Windows' own would encode it all on the processor beside the game. x264, chosen by
+/// hand, takes any size.
+pub fn fit(who: EncoderChoice, codec: Codec, size: (u32, u32)) -> (u32, u32) {
+    let longest = size.0.max(size.1);
+    if codec != Codec::H264 || who == EncoderChoice::X264 || longest <= H264_SIDE {
+        return size;
+    }
+    let scaled = |side: u32| {
+        let side = u64::from(side) * u64::from(H264_SIDE) / u64::from(longest);
+        (u32::try_from(side).unwrap_or(H264_SIDE) & !1).max(2)
+    };
+    (scaled(size.0), scaled(size.1))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::order;
+    use super::{fit, order};
     use glint_core::config::EncoderChoice::{self, Amd, Auto, Intel, Nvidia, Software, X264};
     use glint_core::ipc::EncoderOffer;
     use glint_core::media::Codec::{self, Av1, H264, Hevc};
@@ -106,6 +126,32 @@ mod tests {
         assert_eq!(order(Software, Hevc, &offers)[0], (Software, H264));
         // One the machine lacks is left out: Glint's order runs.
         assert_eq!(order(Amd, H264, &offers)[0], (Nvidia, H264));
+    }
+
+    /// A 32:9, a 5K or an 8K display: no H.264 encoder of a graphics card opens at
+    /// their size, and H.264 is what Glint records in unless told otherwise.
+    #[test]
+    fn a_display_too_wide_for_h264_is_scaled_whole() {
+        let fits = [
+            ((5120, 1440), (4096, 1152)),
+            ((5120, 2160), (4096, 1728)),
+            ((5120, 2880), (4096, 2304)),
+            ((7680, 2160), (4096, 1152)),
+            ((7680, 4320), (4096, 2304)),
+            ((1440, 5120), (1152, 4096)),
+            ((3840, 2160), (3840, 2160)),
+            ((4096, 2304), (4096, 2304)),
+            ((5000, 1410), (4096, 1154)),
+        ];
+        for (display, wanted) in fits {
+            for who in [Auto, Amd, Nvidia, Intel, Software] {
+                assert_eq!(fit(who, H264, display), wanted, "{who:?} {display:?}");
+            }
+            for codec in [Hevc, Av1] {
+                assert_eq!(fit(Nvidia, codec, display), display, "{codec:?}");
+            }
+            assert_eq!(fit(X264, H264, display), display);
+        }
     }
 
     #[test]

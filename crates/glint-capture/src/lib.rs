@@ -3,7 +3,9 @@
 //! - [`synthetic::Synthetic`]: generated frames, any OS, for tests and the self-test.
 //! - `wgc::Wgc` (Windows): Windows Graphics Capture of a window or a monitor. No
 //!   injection, no hooks.
+//! - [`apart::Apart`]: any of them opened and closed off the caller's thread.
 
+pub mod apart;
 pub mod synthetic;
 
 #[cfg(windows)]
@@ -12,6 +14,8 @@ pub mod camera;
 pub mod d3d;
 #[cfg(windows)]
 pub mod wgc;
+
+use std::task::Poll;
 
 use glint_core::clock::Timestamp;
 use glint_core::media::Bgra;
@@ -43,6 +47,31 @@ pub enum CaptureError {
     /// Capture cannot start or continue. Carries the reason.
     #[error("capture: {0}")]
     Failed(String),
+    /// The graphics card failed, whatever is captured. Carries the reason.
+    #[error("graphics: {0}")]
+    Graphics(String),
+}
+
+/// A CPU copy of a frame on its way from where the frame lives. Each call asks whether
+/// it came and never waits; `None` in it when it will not come.
+pub type Reading = Box<dyn FnMut() -> Poll<Option<Bgra>>>;
+
+/// A copy that is here already.
+pub fn read(image: Bgra) -> Reading {
+    let mut image = Some(image);
+    Box::new(move || Poll::Ready(image.take()))
+}
+
+/// `reading`'s picture once it comes, waited for a quarter of a second at most: for
+/// when no frame is due, as with the last one as capture ends.
+pub fn waited(mut reading: Reading) -> Option<Bgra> {
+    for _ in 0..250 {
+        if let Poll::Ready(image) = reading() {
+            return image;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    None
 }
 
 /// A source of frames. `Image` is what frames are made of; the pipeline pairs the
@@ -58,23 +87,23 @@ pub trait CaptureSource: Send {
     /// The newest frame since the last call, if the content changed. Never blocks.
     fn latest(&mut self) -> Result<Option<Frame<Self::Image>>, CaptureError>;
 
-    /// A CPU copy of `image` at least [`THUMBNAIL`] in size where the source can
-    /// make one cheaply; the caller fits it exactly. `None` when it cannot.
-    fn thumbnail(&mut self, _image: &Self::Image) -> Option<Bgra> {
+    /// Asks for a CPU copy of `image` at least [`THUMBNAIL`] in size where the source
+    /// can make one cheaply; the caller fits it exactly. `None` when it cannot.
+    fn thumbnail(&mut self, _image: &Self::Image) -> Option<Reading> {
         None
     }
 
     /// Like [`CaptureSource::thumbnail`], of the newest frame of the source itself
     /// before anything was drawn over it. Only a compositing source differs from
     /// its frames; the rest have none.
-    fn source_thumbnail(&mut self) -> Option<Bgra> {
+    fn source_thumbnail(&mut self) -> Option<Reading> {
         None
     }
 
     /// Like [`CaptureSource::thumbnail`], of the newest frame of a display or window
     /// the source draws, by its capture key. Only a compositing source has
     /// any.
-    fn capture_thumbnail(&mut self, _key: &str) -> Option<Bgra> {
+    fn capture_thumbnail(&mut self, _key: &str) -> Option<Reading> {
         None
     }
 }

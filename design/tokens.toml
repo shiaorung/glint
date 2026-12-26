@@ -151,6 +151,18 @@ spring = "smooth"
 timeline_delay_beats = 0.125  # the timeline grows from the player just after it lands
 timeline_spring = "smooth"
 keyboard_beats = 0.125        # keyboard open: faster, no overshoot
+picture_beats = 0.25          # the clip's first picture comes over its thumbnail (125 ms), and the ring comes and goes
+ring_beats = 0.75             # a picture this long in coming (375 ms) has a ring turn over the thumbnail
+turn_beats = 2.0              # one turn of the ring (1 s)
+close_beats = 0.5             # closed, the picture goes back to its card over this (250 ms)...
+close_fade = 0.3              # ...whole but for this last share of the time, when its card's own picture takes over
+chrome_beats = 0.25           # the timeline and the controls leave ahead of it (125 ms)...
+chrome_shift = 12.0           # ...sinking this far, px, as they fade
+wait_beats = 4.0              # a clip whose picture never comes sets off without it (2 s), so its sound still plays
+
+[motion.theatre]              # a clip full screen: its controls over the picture
+idle_beats = 5.0              # they go once the pointer has rested this long (2.5 s), and it with them
+spring = "firm"               # they fade in and out, from wherever they are: common, no flash past the end
 
 [motion.reduced]      # travel and overshoot become short fades
 fade_beats = 0.25
@@ -163,8 +175,9 @@ arrival_spring = "smooth" # a new clip lands at the top of its day, with the gli
 arrival_from = 0.9    # from this size
 lift = 0.03           # a card under the hand grows by this share of its size, toward it
 lift_spring = "snappy" # and back when the hand leaves: constant tier, from wherever it is
+glow_spring = "firm"  # the light of the one lit card, coming and going: slower than the lift, so it is seen to turn up and down, and with no flash past its end
 lens_from = 0.85      # a card's beads grow from this size out of its top right corner as it lifts, fading in, and back as it settles
-lift_light = 1.06     # a lifted card's glass this much brighter; it comes and goes with the lift, its hover edge with it
+lift_light = 1.06     # a lifted card's glass this much brighter; it comes and goes with the card's light, its hover edge with it
 scrub_dwell_beats = 0.5 # the pointer rests on a card this long before its moments are read, so a sweep across the list reads none
 arrange_beats = 0.3125 # the arrangement popover fades in and out over this (156 ms at 120 bpm, within 140 to 180 ms), from wherever it is
 arrange_from = 0.96   # and grows from this share of its size as it comes: a subtle scale, never travel
@@ -177,7 +190,7 @@ panel_spring = "brisk"    # the export panel grows from its button and closes in
 panel_keyboard = "snappy" # opened or closed from the keyboard: faster
 panel_content_from = 0.8  # its content comes in over the spring's last fifth, once its glass is nearly there, so it never spills past it
 page_spring = "firm"      # the export page comes in over the editor and goes, the picture carried between their stages: common, with no overshoot, as a page change
-page_shift = 24.0         # its columns come in from this far toward their sides, px, and the editor's chrome leaves the same way
+page_shift = 24.0         # its panel comes in from this far toward its side, px, and the editor's chrome leaves the same way
 ember_beats = 1.5     # a failed export: its button's edge turns the warm gold over this, an ember, and rests warm until the next export (rare)
 ember_flare = 0.3     # the share of that at which the ember's halo is brightest
 ember_rest = 0.5      # the halo's light once it rests: still plain at a glance
@@ -282,6 +295,7 @@ flip_spring = "brisk"  # a switch's thumb travels to its new side within the tog
 stretch = 0.35        # pressed, the thumb stretches toward where it will go by this share of itself
 turn = [0.3, 0.7]     # its color turns over this part of its travel, quickly mid-way, so it stands out from the track, which turns across the whole
 scroll_spring = "snappy" # a wheel's notch glides the page there, not a jump in one frame: constant tier
+pan = 0.5             # a drag held past the zoomed timeline's end moves its view by this much of itself a beat, `layout.edge` past it or further; nearer, less
 
 [motion.presence]     # what leaves animates. A surface or mark the state removes stays drawn, taking no input, until its way out ends; turned back, it comes back from where it is
 leave_spring = "snappy"   # its way out: about 120 ms, shorter than any way in
@@ -357,11 +371,11 @@ use = "mint"
 
 [accent.options.mint]    # sage green
 dark = "#A3E4CD"
-light = "#2E7A63"
+light = "#276A56"           # 4.5 as text on its own tint (look.chosen), which is where it is read
 
 [accent.options.ice]     # mist blue
 dark = "#AACDE6"
-light = "#2F6787"
+light = "#2C6180"
 
 [accent.options.violet]  # lilac
 dark = "#C4B7E8"
@@ -394,7 +408,8 @@ reach = 112.0            # px: how far past its edge its light goes: wide and so
 samples = 4              # points read across and down in each quarter of the picture
 gain = 1.3               # its colors' chroma times this: a screen's light is more vivid than its picture
 fade_beats = 2.0         # the open clip's and the canvas's light changes over a second, read when the sky reads them
-card = 0.5               # a card's light, the chosen one's and the hovered one's, at this share of a screen's: a hint, not a glow
+card = 0.5               # the one lit card's light, at this share of a screen's: a hint, not a glow
+player = 0.5             # the open clip's, at this share: quieter than Studio's canvas, so the eye stays on the picture
 
 # The translucent surfaces, lowest first. Higher ones read apart from what
 # they float over by a nearer shadow and a clearer edge, never by being brighter.
@@ -424,6 +439,7 @@ contact = 1.0
 
 [glass.dark]
 tint = "#0C1530"         # the sky's own navy, deeper
+behind = 0.16            # the brightest a picture shows through, in linear light (past half of it, ever less): over a white game what is on the glass still reads
 specular = 0.03          # the edge facing the light, white, in linear light: a hairline of light, no glossy band
 reflection = 0.0         # the far edge: none, its edge is the rim alone
 sheen = 0.006            # the curved bezel gathering light: the lens's thickness, barely
@@ -440,6 +456,7 @@ shadow_color = "#03040A"
 
 [glass.light]
 tint = "#FFFFFF"
+behind = 0.0             # 0: as bright as it is; dark ink on white glass reads over anything
 specular = 0.6
 reflection = 0.0
 sheen = 0.10
@@ -613,7 +630,7 @@ scrim = 0.78             # the navy under a picture's foot, at the foot, so its 
 drift_seconds = 120.0    # one breath, out and back: slow enough to read as the sky breathing
 drift = [0.03, 0.02]     # how far a light moves either way
 breathe = 0.06           # how much it grows at the far end of its breath
-ambient_fps = 30.0       # the sky alone redraws at most this often
+ambient_fps = 30.0       # the sky alone redraws about this often: the nearest whole number of the display's refreshes
 # The lights are Gaussians over a layer 130 % of the window, so each stays a light in a corner
 # and the navy between them stays navy.
 lights = [
@@ -666,6 +683,7 @@ xl = 24.0
 
 [layout]              # px
 window_min = [960.0, 600.0]
+window_open = [1344.0, 840.0] # the window as it first opens, where the display has room for it
 tab_bar = 44.0
 side_panel = 300.0
 row = 32.0
@@ -713,12 +731,13 @@ fact_icon = 16.0      # a glyph that says a fact beside a caption's words (a cli
 hit = 32.0            # the least a control takes the pointer across, either way: one drawn smaller (a bead, a lane's mute) reaches this far about its middle where no other control is drawn
 menu = 176.0          # a right-click menu: a glyph, a one-word name and a check
 export_panel = 304.0  # the share panel's width, its destinations across
-export_dests = 188.0  # the export page's destinations, a column at its left
-export_settings = 352.0 # and how they are made, a column at its right
+export_settings = 352.0 # the export page's panel at its right: where, how, and export
+export_names = 72.0   # its settings' names, at the head of their rows
 export_tile = 48.0    # a destination's tile in it, its glyph in the middle and its name under it
 export_button = 96.0  # the head row's export button: its glyph and its one word
 
 [look]                # strengths, 0 to 1 unless noted
+theatre = "#000000"      # behind a clip full screen, day or night: a dark room
 disabled = 0.3        # a control that cannot act now
 hidden = 0.25         # a hidden source in Studio, so it can be found and shown again
 hover = 2.0           # a fill deepened (a badge, a meter's thin track, a picture's quadrant under the hand), times fill_alpha; a wash under the hand is the fill itself
@@ -730,6 +749,7 @@ chosen_edge = 0.55    # its accent hairline
 lit_edge = 0.8        # a card under the hand: its edge in glacier light this strong, as it lifts
 lit_halo = 0.4        # and the lavender just outside it this strong: a luminous edge, never a glow at rest
 keyline = 0.55        # Studio's selection line, handles and turn stem sit on a line of the accent's own ink (on_accent) this strong, a pixel each side, so they read on a bright picture as on a dark one
+swatch_rim = 0.7      # a color's swatch is ringed in secondary ink this strong, so white shows on light glass and black on dark
 mask_radius = 0.08    # a new mask's corner, fraction of the shorter side
 crop_dim = 0.6        # what a crop leaves out stays visible, washed this far toward the background
 rename_line = 0.22    # the clip's title rests on a line of its own ink this strong, so it reads as a name to change
@@ -737,6 +757,7 @@ lifted = 0.7          # a piece carried along the timeline, so what it passes ov
 meter_floor_db = -60.0 # a mixer strip's axis starts here, dBFS; the far left is silence (a fader there is off)
 meter_top_db = 12.0   # and ends here: the fader's most gain (+12 dB); a level past 0 dBFS clips and shows red
 meter_peak = 0.4      # a meter's peaks, past its loudness (RMS), this strong
+meter_fps = 60.0      # the meters alone redraw the window about this often (whole refreshes): smooth, and a sixth of a 360 Hz display's work
 unity_snap_db = 0.5   # a fader dragged this close to 0 dB lands on it, so as-recorded is easy to find again
 wave_floor_db = -48.0 # the editor's waveform lanes draw on a decibel scale from this (dBFS, an empty lane) to full scale, so quiet game sound still shows
 tick = 0.5            # the time ruler's labelled ticks, in secondary ink at this strength

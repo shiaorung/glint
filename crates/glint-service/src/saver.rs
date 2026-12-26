@@ -32,6 +32,7 @@ use glint_encode::Settings;
 use glint_mux::{ClipAudio, MuxError, Summary, write_aligned, write_clip};
 
 use crate::logic::machine::{RequestId, SaveTrack};
+use crate::worker::caught;
 
 /// Saves queued beyond this are refused as busy rather than piling up.
 pub const MAX_QUEUED: usize = 4;
@@ -180,6 +181,13 @@ impl Saver {
     }
 }
 
+/// However the service ends, the clips asked for are written first.
+impl Drop for Saver {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
 fn failure(error: &io::Error) -> Failure {
     // ERROR_HANDLE_DISK_FULL (39) and ERROR_DISK_FULL (112) on Windows.
     if error.kind() == io::ErrorKind::StorageFull || matches!(error.raw_os_error(), Some(39 | 112))
@@ -267,9 +275,12 @@ pub fn write(job: &SaveJob, clock: &dyn Clock) -> (Game, Result<Saved, Failure>)
     let Some(newest) = parts.next() else {
         return (Game::default(), Err(Failure::BufferEmpty));
     };
-    let result = write_part(job, newest, clock);
+    let write = |part| {
+        caught(|| write_part(job, part, clock)).unwrap_or_else(|said| Err(Failure::Io(said)))
+    };
+    let result = write(newest);
     for part in parts {
-        if let Err(error) = write_part(job, part, clock) {
+        if let Err(error) = write(part) {
             tracing::warn!(game = %part.game.name, ?error, "an older game's clip not written");
         }
     }

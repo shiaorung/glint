@@ -37,12 +37,12 @@ pub enum AudioNews {
 /// What the camera recording reports.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WebcamNews {
-    /// Recording began.
+    /// The camera runs.
     Started {
-        /// Encoder backend.
+        /// Encoder backend; empty while it only shows in the clip.
         backend: String,
-        /// The encoded stream.
-        stream: StreamInfo,
+        /// The encoded stream, where it is also a file of its own.
+        stream: Option<StreamInfo>,
         /// Camera name.
         device: String,
     },

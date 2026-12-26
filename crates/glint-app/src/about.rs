@@ -90,6 +90,8 @@ pub enum About {
     Meters,
     /// Window: Studio's preview away.
     Canvas,
+    /// Window: the open clip's rounded corners.
+    Rounded,
     /// Performance: a frame's picture.
     Render,
     /// Performance: a frame's hand-off to the encoder.
@@ -98,10 +100,16 @@ pub enum About {
     Load,
     /// Performance: frames skipped.
     Dropped,
+    /// Performance: the service's priority.
+    Priority,
     /// Studio: a source's box.
     Bounds,
     /// Studio: a sound in both ears.
     Mono,
+    /// Studio: the camera as a file of its own.
+    SeparateFile,
+    /// Studio: the PC's sound with the desktop.
+    DesktopSound,
     /// Studio: a sound held back.
     Delay,
     /// Studio: the tracks a sound is in.
@@ -110,7 +118,7 @@ pub enum About {
 
 /// Every one, for the tests that read them all.
 #[cfg(test)]
-pub(crate) const ALL: [About; 47] = [
+pub(crate) const ALL: [About; 51] = [
     About::Webhook,
     About::Filter,
     About::ColorSpace,
@@ -150,12 +158,16 @@ pub(crate) const ALL: [About; 47] = [
     About::Layout,
     About::Meters,
     About::Canvas,
+    About::Rounded,
     About::Render,
     About::Encode,
     About::Load,
     About::Dropped,
+    About::Priority,
     About::Bounds,
     About::Mono,
+    About::SeparateFile,
+    About::DesktopSound,
     About::Delay,
     About::Tracks,
 ];
@@ -183,6 +195,7 @@ impl About {
                 Field::CleanSize => Self::CleanSize,
                 Field::Bounds => Self::Bounds,
                 Field::Delay => Self::Delay,
+                Field::Priority => Self::Priority,
                 _ => return None,
             },
             Target::Mode(_) => Self::Capture,
@@ -205,7 +218,10 @@ impl About {
             Target::Arrange(_) => Self::Layout,
             Target::Meters(_) => Self::Meters,
             Target::CanvasRuns(_) => Self::Canvas,
+            Target::Rounded => Self::Rounded,
             Target::Mono => Self::Mono,
+            Target::SeparateFile => Self::SeparateFile,
+            Target::DesktopSound => Self::DesktopSound,
             Target::Route(..) => Self::Tracks,
             _ => return None,
         })
@@ -263,12 +279,16 @@ impl About {
             Self::Layout => s::ABOUT_LAYOUT,
             Self::Meters => s::ABOUT_METERS,
             Self::Canvas => s::ABOUT_CANVAS,
+            Self::Rounded => s::ABOUT_ROUNDED,
             Self::Render => s::ABOUT_RENDER,
             Self::Encode => s::ABOUT_ENCODE,
             Self::Load => s::ABOUT_LOAD,
             Self::Dropped => s::ABOUT_DROPPED,
+            Self::Priority => s::ABOUT_PRIORITY,
             Self::Bounds => s::ABOUT_BOUNDS,
             Self::Mono => s::ABOUT_MONO,
+            Self::SeparateFile => s::ABOUT_SEPARATE_FILE,
+            Self::DesktopSound => s::ABOUT_DESKTOP_SOUND,
             Self::Delay => s::ABOUT_DELAY,
             Self::Tracks => s::ABOUT_TRACKS,
         }

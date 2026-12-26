@@ -13,10 +13,11 @@
 use std::time::Duration;
 
 use glint_core::clock::Timestamp;
+use glint_core::config::TrackRole;
 use glint_core::edits::{
     Aspect, CropKey, EditList, Grid, History, Span, Spot, Title, TrackEdit, snap,
 };
-use glint_core::ipc::Request;
+use glint_core::ipc::{ExportState, ExportStatus, Failure, Request};
 use glint_core::library::{ClipId, Entry};
 use glint_core::peaks::Peaks;
 use glint_core::presets::{Ladder, Preset};
@@ -104,12 +105,28 @@ impl Feed {
 pub struct Loaded {
     /// The clip.
     pub id: ClipId,
-    /// The edit list saved beside it, if any.
-    pub edits: Option<EditList>,
+    /// The edit list saved beside it, if there is one; or why it cannot be read.
+    pub edits: Result<Option<EditList>, String>,
     /// Its waveform peaks, if any.
     pub peaks: Option<Peaks>,
     /// Its webcam file's picture size, if it has one.
     pub webcam: Option<(u32, u32)>,
+    /// What its own file says of it, where its sidecar says no length: one lost, or
+    /// never written.
+    pub measured: Option<Entry>,
+}
+
+/// The edit list beside a clip, as reading its file went: `None` where its folder
+/// answers and has no such file; the reason where there is one that cannot be read or
+/// was not understood (a newer Glint's, or damaged), or its drive is away.
+pub fn saved_edits(read: std::io::Result<String>) -> Result<Option<EditList>, String> {
+    match read {
+        Ok(text) => glint_core::schema::load::<EditList>(&text)
+            .map(|l| Some(l.value))
+            .map_err(|e| e.to_string()),
+        Err(e) if glint_core::fsx::not_there(&e) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// An export the editor asked for.
@@ -146,6 +163,81 @@ impl Export {
             attempt: u32::from(preset.is_some()),
         }
     }
+
+    /// One already running when its clip opens, as the status shows it; `None` when
+    /// it does not run.
+    pub fn found(news: &ExportStatus, preset: Option<usize>) -> Option<Self> {
+        let ExportState::Running(share) = news.state else {
+            return None;
+        };
+        Some(Self {
+            job: Some(news.job),
+            share,
+            attempt: news.attempt,
+            ..Self::asked(None, preset)
+        })
+    }
+
+    /// The service was started again, and counts its jobs from the first: this one, not
+    /// begun, may have any number; begun, it went with the service, so none is its.
+    pub fn restarted(&mut self) {
+        self.after = None;
+        self.job = self.job.map(|_| u64::MAX);
+    }
+
+    /// Takes the status's export `news` in, and says what it means for this one, of
+    /// `clip`.
+    pub fn hear(&mut self, clip: &str, news: Option<&ExportStatus>, now: Timestamp) -> Heard {
+        if self.done_at.is_some() {
+            return Heard::Nothing;
+        }
+        let ours = |n: &&ExportStatus| {
+            n.clip == clip && n.job > self.after.unwrap_or(0) && self.job.is_none_or(|j| j == n.job)
+        };
+        let Some(ours) = news.filter(ours) else {
+            return match (self.job, news) {
+                // Not in the status yet.
+                (None, _) => Heard::Nothing,
+                // Another since: this one ended unseen.
+                (Some(job), Some(n)) if n.job > job => Heard::Stopped,
+                // The service was started again, and knows of none: it went with it.
+                (Some(_), _) => Heard::Failed { disk_full: false },
+            };
+        };
+        self.job = Some(ours.job);
+        match &ours.state {
+            ExportState::Running(share) => {
+                self.share = *share;
+                self.attempt = ours.attempt;
+                Heard::Nothing
+            }
+            ExportState::Done(made) => {
+                self.share = 1.0;
+                self.done_at = Some(now);
+                Heard::Done(made.clone())
+            }
+            ExportState::Failed(why) => Heard::Failed {
+                disk_full: *why == Failure::DiskFull,
+            },
+            ExportState::Cancelled => Heard::Stopped,
+        }
+    }
+}
+
+/// What the service's news means for an export.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Heard {
+    /// It runs on, or none of it is about this one.
+    Nothing,
+    /// It is made: its library id.
+    Done(ClipId),
+    /// It ended without a file.
+    Failed {
+        /// The drive had no room for it.
+        disk_full: bool,
+    },
+    /// It was stopped, or ended unseen.
+    Stopped,
 }
 
 /// A finished render's trip to the webhook.
@@ -155,6 +247,22 @@ pub enum Sending {
     Running,
     /// The webhook took it, at this time.
     Sent(Timestamp),
+    /// It did not, at this time: its button stays warm until it is sent again.
+    Failed(Timestamp),
+}
+
+/// A render sent to the webhook. It is the app's, not its clip's editor's: the clip may
+/// be closed, and another's sent, before the answer comes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trip {
+    /// The clip it is of.
+    pub clip: ClipId,
+    /// The render's library id.
+    pub made: ClipId,
+    /// Its file, as it was sent.
+    pub path: std::path::PathBuf,
+    /// How it goes.
+    pub state: Sending,
 }
 
 /// Where a transition is set on the timeline: piece `piece`'s way in
@@ -323,8 +431,22 @@ pub struct Editor {
     pub film_from: Option<std::path::PathBuf>,
     /// The clip's waveform peaks.
     pub peaks: Option<Peaks>,
-    /// The edit list beside the clip was read (or there is none).
+    /// What the clip's own file said of it, where the library knows no length.
+    pub measured: Option<Entry>,
+    /// The edit list beside the clip could not be read, and is being read once more.
+    pub reading: bool,
+    /// The edit list beside the clip was read (or there is none, or it cannot be).
+    /// Nothing changes the edits before.
     pub loaded: bool,
+    /// The edit list beside the clip is there but cannot be read, or its drive is
+    /// away: nothing changes the edits, so none are saved over it.
+    pub locked: bool,
+    /// Edits made before the clip was closed, still on their way to that file as it
+    /// opened: what is read of it may be older than they are.
+    pub newer: Option<EditList>,
+    /// The tools used before it was read, each with the playhead's timeline time
+    /// then: they wait for it.
+    pub early: Vec<(Tool, u64)>,
     /// The stretch the decoder was last sent to.
     pub synced: Option<(bool, usize)>,
     /// What the second decoder was last told: the piece, playing or not,
@@ -334,19 +456,27 @@ pub struct Editor {
     pub faded: (f32, f32),
     /// The drag under way, and whether it has made its undo step yet.
     pub drag: Option<(Drag, bool)>,
+    /// A drag held past the timeline's end: how fast its view moves, views a beat
+    /// (back below 0), and when it last did.
+    pub pan: Option<(f64, Timestamp)>,
     /// The piece selected on the timeline: its edges trim it, and it can
     /// be carried; delete takes it.
     pub selected: Option<usize>,
     /// The export asked for.
     pub export: Option<Export>,
-    /// The last export or share of this clip finished while it was open: its
-    /// library id, for copy, reveal and send.
+    /// The last export or share of this clip finished while it was open, or on its way
+    /// to the webhook as it opened: its library id, for copy, reveal and send.
     pub made: Option<ClipId>,
     /// When the last export failed: its button holds the warm ember until the next
     /// export.
     pub ember: Option<Timestamp>,
-    /// Its trip to the webhook.
-    pub sending: Option<Sending>,
+    /// The last export failed for want of room on the disk: the button says so.
+    pub disk_full: bool,
+    /// The edits could not be kept beside the clip, since then: the head row's
+    /// button is warm until some are.
+    pub unsaved: Option<Timestamp>,
+    /// It is on the clipboard, to paste.
+    pub copied: bool,
     /// The export panel is open: where the render goes, the picture's
     /// shape, and export. The crop shows on the picture, to be moved, only while
     /// it is.
@@ -387,16 +517,24 @@ impl Editor {
             film: Vec::new(),
             film_from: None,
             peaks: None,
+            measured: None,
+            reading: false,
             loaded: false,
+            locked: false,
+            newer: None,
+            early: Vec::new(),
             synced: None,
             other_synced: None,
             faded: (1.0, 0.0),
             drag: None,
+            pan: None,
             selected: None,
             export: None,
             made: None,
             ember: None,
-            sending: None,
+            disk_full: false,
+            unsaved: None,
+            copied: false,
             panel: false,
             panel_motion: crate::reveal::Reveal::default(),
             page: false,
@@ -541,13 +679,43 @@ impl Editor {
         Duration::from_micros(self.edits().duration())
     }
 
+    /// The clip's length and shape are `entry`'s, read from its file: the library had
+    /// none, and the timeline was empty. Its tracks, as the peaks beside it name them: a
+    /// mix repeats the others, and is not heard over them.
+    pub fn measure(&mut self, mut entry: Entry) {
+        let named = self
+            .peaks
+            .iter()
+            .flat_map(|p| &p.tracks)
+            .map(|(role, _)| *role);
+        let several = entry.tracks.len() > 1;
+        for (track, role) in entry.tracks.iter_mut().zip(named) {
+            track.role = role;
+            track.derived = several && role == TrackRole::Mix;
+        }
+        let fresh = Self::new(&entry);
+        self.history = fresh.history;
+        self.grid = fresh.grid;
+        self.source_us = fresh.source_us;
+        self.clip_frame = fresh.clip_frame;
+        self.measured = Some(entry);
+    }
+
+    /// Where the clip ends, where it is known: edits held to a length of nothing would
+    /// all go.
+    fn end(&self) -> Option<u64> {
+        Some(self.source_us).filter(|us| *us > 0)
+    }
+
     /// The edit list saved beside the clip was read: it replaces the fresh one,
-    /// with no undo step (there was nothing to undo yet).
-    pub fn take_saved(&mut self, saved: Option<EditList>) {
+    /// with no undo step (there was nothing to undo yet). One that cannot be read
+    /// locks the edits.
+    pub fn take_saved(&mut self, saved: Result<Option<EditList>, String>) {
         self.loaded = true;
-        if let Some(mut edits) = saved {
+        self.locked = saved.is_err();
+        if let Ok(Some(mut edits)) = saved {
             edits.source.clone_from(&self.id);
-            edits.tidy_to(Some(self.source_us));
+            edits.tidy_to(self.end());
             if edits.tracks.len() < self.edits().tracks.len() {
                 edits
                     .tracks
@@ -555,6 +723,11 @@ impl Editor {
             }
             self.history = History::new(edits);
         }
+    }
+
+    /// Whether the edits can change: once the saved ones are read.
+    pub fn editable(&self) -> bool {
+        self.loaded && !self.locked
     }
 
     fn save(&self) -> Request {
@@ -565,29 +738,40 @@ impl Editor {
     }
 
     /// Changes the edits with `change`: one undo step, saved. Returns the request
-    /// to send, if anything changed.
+    /// to send, if anything changed. A drag under way ends with it, what it made
+    /// kept and saved here: going on, it would fold into this step, or move another
+    /// piece than the one it took.
     pub fn change(&mut self, change: impl FnOnce(&mut EditList, Grid) -> bool) -> Option<Request> {
+        if !self.editable() {
+            return None;
+        }
         let mut next = self.edits().clone();
         if !change(&mut next, self.grid) {
             return None;
         }
-        next.tidy_to(Some(self.source_us));
-        self.history.push(next).then(|| self.save())
+        next.tidy_to(self.end());
+        self.history.push(next).then(|| self.stepped())
     }
 
-    /// Takes the last change back.
+    /// Takes the last change back; a drag under way ends, as in [`Self::change`].
     pub fn undo(&mut self) -> Option<Request> {
-        self.history.undo().then(|| self.save())
+        self.history.undo().then(|| self.stepped())
     }
 
     /// Puts the last undone change back.
     pub fn redo(&mut self) -> Option<Request> {
-        self.history.redo().then(|| self.save())
+        self.history.redo().then(|| self.stepped())
     }
 
-    /// A drag begins.
+    /// The history took a step: no drag goes on over it.
+    fn stepped(&mut self) -> Request {
+        self.drag = None;
+        self.save()
+    }
+
+    /// A drag begins, where the edits can change.
     pub fn begin(&mut self, drag: Drag) {
-        self.drag = Some((drag, false));
+        self.drag = self.editable().then_some((drag, false));
     }
 
     /// The drag moves: the first move makes its undo step, later ones amend it.
@@ -610,6 +794,14 @@ impl Editor {
     pub fn end_drag(&mut self) -> Option<Request> {
         let (_, stepped) = self.drag.take()?;
         stepped.then(|| self.save())
+    }
+
+    /// The drag is called off: what it held is back as it was taken, and nothing is
+    /// saved. Whether it had changed anything.
+    pub fn call_off(&mut self) -> bool {
+        self.pan = None;
+        let stepped = self.drag.take().is_some_and(|(_, stepped)| stepped);
+        stepped && self.history.forget()
     }
 
     /// What plays at timeline time `t`.
@@ -800,14 +992,25 @@ impl Editor {
         self.view_us = from;
     }
 
-    /// Scrolls so timeline time `t` is in view (the playhead while playing).
+    /// Scrolls so timeline time `t` is in view (the playhead while playing), with
+    /// most of the view ahead of it the way it left.
     pub fn follow(&mut self, t: u64) {
         let (from, span) = self.window();
         if t < from || t >= from + span {
-            self.view_us = t.saturating_sub(span / 8);
+            let lead = if t < from { span - span / 8 } else { span / 8 };
+            self.view_us = t.saturating_sub(lead);
             let (from, _) = self.window();
             self.view_us = from;
         }
+    }
+
+    /// Moves the view `by` of its own length along the timeline, kept inside it.
+    /// Whether it moved: at either end, or showing all of it, it does not.
+    pub fn pan_by(&mut self, by: f64) -> bool {
+        let (from, span) = self.window();
+        self.view_us = (from as f64 + by * span as f64).round().max(0.0) as u64;
+        (self.view_us, _) = self.window();
+        self.view_us != from
     }
 
     /// The filmstrip picture for clip time `source_us`: the keyframe at or before.
@@ -933,10 +1136,11 @@ impl Editor {
         });
     }
 
-    /// The crop closer (`notches` > 0) or wider, about its centre.
+    /// The crop closer (`notches` > 0) or wider, about its centre. In a drag it is part
+    /// of it: saved as that is let go, and taken back with it.
     pub fn zoom_crop(&mut self, notches: f64) -> Option<Request> {
         let frame = self.frame();
-        self.change(|e, _| {
+        let zoom = |e: &mut EditList| {
             let Some(k) = e.crop() else {
                 return false;
             };
@@ -945,7 +1149,12 @@ impl Editor {
             };
             let zoom = k.zoom(frame) * CROP_ZOOM_STEP.powf(notches);
             e.set_crop(Some(CropKey::framed(aspect, frame, zoom, k.center())))
-        })
+        };
+        if self.drag.is_some() {
+            self.drag_to(zoom);
+            return None;
+        }
+        self.change(|e, _| zoom(e))
     }
 
     // ---- the export -----------------------------------------------------------
@@ -1042,7 +1251,6 @@ pub fn level(amplitude: f64, floor_db: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glint_core::config::TrackRole;
 
     /// The waveform floor the built-in tokens use.
     const FLOOR: f64 = -48.0;
@@ -1073,13 +1281,20 @@ mod tests {
         }
     }
 
+    /// The clip open, with no edits saved beside it.
+    fn editor() -> Editor {
+        let mut e = Editor::new(&entry());
+        e.take_saved(Ok(None));
+        e
+    }
+
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
 
     #[test]
     fn hotkey_markers_start_on_the_timeline_and_every_change_is_saved() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         assert_eq!(e.edits().markers, vec![4_000_000]);
         let saved = e.change(|l, g| l.razor(3_000_000, g));
         assert!(matches!(saved, Some(Request::SaveEdits { .. })));
@@ -1098,7 +1313,7 @@ mod tests {
 
     #[test]
     fn undo_and_redo_are_exact_over_many_steps() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         let mut states = vec![e.edits().clone()];
         e.change(|l, g| l.razor(2_000_000, g));
         states.push(e.edits().clone());
@@ -1131,7 +1346,7 @@ mod tests {
 
     #[test]
     fn a_drag_is_one_undo_step() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         e.begin(Drag::Volume(0));
         for v in [0.9, 0.7, 0.5] {
             e.drag_to(|l| {
@@ -1162,7 +1377,7 @@ mod tests {
 
     #[test]
     fn the_timeline_plays_pieces_jumps_at_cuts_and_holds_in_gaps() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         e.change(|l, _| {
             l.pieces = vec![
                 Piece {
@@ -1203,7 +1418,7 @@ mod tests {
 
     #[test]
     fn edits_snap_to_frames_and_when_on_to_edges_and_markers() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         e.change(|l, g| l.razor(2_000_000, g));
         assert_eq!(e.snapped(2_030_000, 50_000), 2_000_000, "the cut");
         assert_eq!(e.snapped(3_990_000, 50_000), 4_000_000, "the marker");
@@ -1218,7 +1433,7 @@ mod tests {
 
     #[test]
     fn zoom_keeps_its_anchor_and_follow_keeps_the_playhead_in_view() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         let lane = Rect::new(100.0, 0.0, 1000.0, 40.0);
         assert_eq!(e.window(), (0, 10_000_000));
         assert_eq!(e.t_of(600.0, lane), 5_000_000);
@@ -1240,7 +1455,7 @@ mod tests {
 
     #[test]
     fn waveforms_follow_the_edit_and_the_track_settings() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         // A peak per 0.5 s (24000 frames at 48 kHz): value = bucket index * 1000.
         e.peaks = Some(Peaks {
             bucket_frames: 24_000,
@@ -1302,7 +1517,7 @@ mod tests {
 
     #[test]
     fn the_crop_toggles_by_aspect_moves_and_zooms_inside_the_picture() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         assert!(e.toggle_aspect(Aspect::Tall).is_some());
         assert_eq!(e.aspect(), Some(Aspect::Tall));
         let video = Rect::new(0.0, 0.0, 1920.0, 1080.0);
@@ -1336,7 +1551,7 @@ mod tests {
 
     #[test]
     fn the_webcam_pictures_keep_the_crop_shape_and_are_one_undo_step() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         assert_eq!(e.toggle_webcam(), None, "no webcam file");
         e.webcam_frame = Some((640, 480));
         e.toggle_aspect(Aspect::Square);
@@ -1358,10 +1573,10 @@ mod tests {
 
     #[test]
     fn a_saved_edit_list_replaces_the_fresh_one_without_an_undo_step() {
-        let mut e = Editor::new(&entry());
+        let mut e = editor();
         let mut saved = EditList::new("elsewhere.mp4", 99_000_000, 1);
         saved.pieces[0].from_us = 1_000_000;
-        e.take_saved(Some(saved));
+        e.take_saved(Ok(Some(saved)));
         assert!(e.loaded);
         assert_eq!(e.edits().source, "Clips/Halo/a.mp4");
         assert_eq!(
@@ -1371,5 +1586,60 @@ mod tests {
         );
         assert_eq!(e.edits().tracks.len(), 2);
         assert!(!e.history.can_undo());
+    }
+
+    /// Only a folder that answers says a clip has no edits: with its drive or share away
+    /// they are unknown, never none, as the first change would then replace them.
+    #[test]
+    fn a_drive_that_is_away_is_no_word_of_the_clip_s_edits() {
+        // Windows' "path not found", "not ready" and "network path not found".
+        for away in [3, 21, 53] {
+            let read = saved_edits(Err(std::io::Error::from_raw_os_error(away)));
+            assert!(read.is_err(), "{away}: {read:?}");
+        }
+        let dir = tempfile::tempdir().expect("dir");
+        let list = |folder: &str| {
+            let path = dir.path().join(folder).join("a.edits.json");
+            saved_edits(std::fs::read_to_string(path))
+        };
+        assert_eq!(list(""), Ok(None));
+        if cfg!(windows) {
+            assert!(list("unplugged").is_err());
+        }
+    }
+
+    /// A lost clip's first track, a mix by its peaks, is not played over the tracks it
+    /// mixes.
+    #[test]
+    fn a_measured_clip_s_mix_is_not_heard_twice() {
+        let mut e = Editor::new(&Entry::bare("a.mp4", 0));
+        let peaks = |role| (role, Vec::new());
+        e.peaks = Some(Peaks {
+            bucket_frames: 1,
+            rate: 48_000,
+            tracks: vec![peaks(TrackRole::Mix), peaks(TrackRole::Mic)],
+        });
+        e.measure(entry());
+        let read = e.measured.iter().flat_map(|m| &m.tracks);
+        let read: Vec<_> = read.map(|t| (t.role, t.derived)).collect();
+        assert_eq!(read, [(TrackRole::Mix, true), (TrackRole::Mic, false)]);
+        assert_eq!(e.duration(), ms(10_000));
+    }
+
+    /// A clip of unknown length: its saved edits stay as they are, through a change too,
+    /// until the length is known.
+    #[test]
+    fn a_clip_of_unknown_length_keeps_its_saved_edits() {
+        let mut e = Editor::new(&Entry {
+            duration_ms: 0,
+            ..entry()
+        });
+        let mut saved = EditList::new("a.mp4", 10_000_000, 2);
+        saved.razor(4_000_000, Grid::new(50));
+        e.take_saved(Ok(Some(saved)));
+        assert_eq!(e.edits().pieces.len(), 2);
+        assert!(e.toggle_aspect(Aspect::Square).is_some());
+        assert_eq!(e.edits().pieces.len(), 2);
+        assert_eq!(e.duration(), ms(10_000));
     }
 }

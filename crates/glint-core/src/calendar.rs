@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 /// A local calendar date and time, to the second.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CivilTime {
@@ -130,6 +132,52 @@ pub struct WallTime {
     pub local: CivilTime,
 }
 
+/// A day, ms.
+pub const DAY_MS: i64 = 86_400_000;
+
+/// The wall clock as seen from one look to the next, to tell when it can say how
+/// old something is. A dead battery, a wrong year typed in, or a clock set ahead
+/// for a game makes everything look years old. After such a jump the clock has to
+/// be seen running for a week before it is believed; until then nothing is judged by
+/// age.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClockWatch {
+    /// The clock at the last look, ms since 1970 UTC.
+    pub seen_unix_ms: i64,
+    /// How long it was seen running since its last jump, ms; no more than
+    /// [`Self::SETTLES`].
+    pub ran_ms: i64,
+}
+
+impl ClockWatch {
+    /// How long the clock is seen running before it is believed.
+    const SETTLES: i64 = 7 * DAY_MS;
+    /// The furthest it moves between two looks (a long weekend with the PC off) and
+    /// still counts as having run.
+    const AHEAD: i64 = 3 * DAY_MS;
+
+    /// Whether the clock was believed at the last look.
+    fn settled(self) -> bool {
+        self.ran_ms >= Self::SETTLES
+    }
+
+    /// The clock reads `now_unix_ms`: whether it is believed.
+    pub fn look(&mut self, now_unix_ms: i64) -> bool {
+        let moved = now_unix_ms.saturating_sub(self.seen_unix_ms);
+        self.seen_unix_ms = now_unix_ms;
+        if (-DAY_MS..=Self::AHEAD).contains(&moved) {
+            let ran = self.ran_ms.saturating_add(moved.max(0));
+            self.ran_ms = ran.min(Self::SETTLES);
+        } else {
+            // What it ran before says nothing of a clock that was moved: the wrong one
+            // would need only the rest of the week.
+            self.ran_ms = 0;
+        }
+        self.settled()
+    }
+}
+
 /// A source of wall-clock time.
 pub trait WallClock: Send + Sync {
     /// Now.
@@ -165,7 +213,84 @@ impl WallClock for FixedWallClock {
 
 #[cfg(test)]
 mod tests {
-    use super::CivilTime;
+    use super::{CivilTime, ClockWatch, DAY_MS};
+
+    /// Looks at the clock each day of `days`: the days it is believed on.
+    fn believed(watch: &mut ClockWatch, days: impl Iterator<Item = i64>) -> Vec<i64> {
+        days.filter(|d| watch.look(1_800_000_000_000 + d * DAY_MS))
+            .collect()
+    }
+
+    #[test]
+    fn a_clock_is_believed_a_week_after_it_jumps() {
+        let mut w = ClockWatch::default();
+        assert_eq!(believed(&mut w, 0..10), [7, 8, 9], "never seen before");
+        // A long weekend is no jump; a wrong year is, and so is putting it right.
+        assert_eq!(believed(&mut w, 12..14), [12, 13]);
+        assert!(believed(&mut w, 4000..4007).is_empty());
+        assert_eq!(believed(&mut w, 14..23), [21, 22]);
+        // Set back: a jump too. An hour back (a time zone, a small correction) is not.
+        assert!(believed(&mut w, -4000..-3995).is_empty());
+        let mut w = ClockWatch::default();
+        let _ = believed(&mut w, 0..10);
+        assert!(w.look(1_800_000_000_000 + 9 * DAY_MS - DAY_MS / 24));
+    }
+
+    /// A month typed wrong in the first week is not the week itself.
+    #[test]
+    fn a_jump_while_the_clock_settles_is_no_week_seen() {
+        for ahead in [8, 20, 30, 31, 4000] {
+            let mut w = ClockWatch::default();
+            let _ = believed(&mut w, 0..1);
+            assert!(believed(&mut w, ahead..ahead + 7).is_empty(), "{ahead}");
+            assert_eq!(believed(&mut w, ahead + 7..ahead + 8), [ahead + 7]);
+        }
+        // Nor does what was seen before one count, whatever kept the clock away.
+        let after = |then: std::ops::Range<i64>| {
+            let mut w = ClockWatch::default();
+            let _ = believed(&mut w, 0..6);
+            believed(&mut w, then)
+        };
+        assert_eq!(after(19..27), [26]);
+        assert_eq!(after(100..108), [107]);
+        assert_eq!(after(-10..-2), [-3]);
+    }
+
+    /// The date set ahead for a game when the week is nearly over: the wrong clock
+    /// needs a week of its own, not the hour that was left.
+    #[test]
+    fn a_jump_as_the_week_ends_starts_it_over() {
+        let hour = |h: i64| 1_800_000_000_000 + h * DAY_MS / 24;
+        for ahead in [4, 14, 30] {
+            let mut w = ClockWatch::default();
+            assert!((0..7 * 24 - 2).all(|h| !w.look(hour(h))));
+            let wrong = |h: i64| hour(ahead * 24 + 7 * 24 + h);
+            let hours = (0..7 * 24).find(|h| w.look(wrong(*h)));
+            assert_eq!(hours, None, "{ahead} days ahead");
+            assert!(w.look(wrong(7 * 24)));
+        }
+    }
+
+    /// A PC used less often than every three days never settles its clock.
+    #[test]
+    fn a_seldom_used_pc_s_clock_never_settles() {
+        let settles = |days: &mut dyn Iterator<Item = i64>| {
+            let mut w = ClockWatch::default();
+            !believed(&mut w, days).is_empty()
+        };
+        assert!(settles(&mut (0..10).map(|i| i * 3)));
+        assert!(!settles(&mut (0..100).map(|i| i * 4)));
+        assert!(!settles(&mut (0..100).flat_map(|i| [
+            i * 7,
+            i * 7 + 1,
+            i * 7 + 2
+        ])));
+        let mut w = ClockWatch::default();
+        // The ends of the range overflow nothing.
+        for now in [i64::MIN, i64::MAX, 0, i64::MIN] {
+            let _ = w.look(now);
+        }
+    }
 
     #[test]
     fn parses_what_it_prints() {

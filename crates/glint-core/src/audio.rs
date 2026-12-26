@@ -11,7 +11,8 @@
 //! - more than [`GAP`] early: the overlap is dropped;
 //! - more than [`SLIP`] off: one frame is repeated or skipped, which corrects clock
 //!   drift far faster than any real device drifts (up to 1 frame per block, about
-//!   2,000 ppm at 10 ms blocks) without an audible gap.
+//!   2,000 ppm at 10 ms blocks) without an audible gap. The first block is filled or
+//!   trimmed instead: there is no sound before it to break.
 
 use std::time::Duration;
 
@@ -75,6 +76,13 @@ impl Aligner {
         frames
     }
 
+    /// How far the stream ends short of `time`: none when it reaches it, or has not
+    /// started.
+    pub fn short_of(&self, time: Timestamp) -> Duration {
+        self.time_of(self.frames)
+            .map_or(Duration::ZERO, |end| time.saturating_since(end))
+    }
+
     /// When frame `frame` of the stream belongs, or `None` before the first block.
     pub fn time_of(&self, frame: u64) -> Option<Timestamp> {
         let nanos = u128::from(frame) * 1_000_000_000 / u128::from(RATE);
@@ -101,7 +109,9 @@ impl Aligner {
             return pushed;
         };
         let error = i128::from(time.as_nanos()) - i128::from(expected.as_nanos());
-        let gap = i128::try_from(GAP.as_nanos()).unwrap_or(i128::MAX);
+        // The first block goes right where it belongs.
+        let gap = if self.frames == 0 { SLIP } else { GAP };
+        let gap = i128::try_from(gap.as_nanos()).unwrap_or(i128::MAX);
         let slip = i128::try_from(SLIP.as_nanos()).unwrap_or(i128::MAX);
         let to_frames = |nanos: i128| -> usize {
             usize::try_from((nanos.unsigned_abs() * u128::from(RATE) + 500_000_000) / 1_000_000_000)
@@ -152,6 +162,7 @@ pub fn peaks(samples: &[f32]) -> Vec<u16> {
 mod tests {
     use super::{Aligner, CHANNELS, GAP, RATE, SLIP, peaks};
     use crate::clock::Timestamp;
+    use std::time::Duration;
 
     /// Multiplies every sample by `gain` (0 mutes).
     fn apply_gain(samples: &mut [f32], gain: f32) {
@@ -261,6 +272,36 @@ mod tests {
         assert_eq!(p.filled, 24_000);
         assert_eq!(a.time_of(a.frames()), Some(nanos(11.01)));
         assert_eq!(Aligner::new().fill_to(nanos(1.0), &mut out), 0);
+    }
+
+    /// A device's first block comes a little after the track started, and belongs there:
+    /// not at the start, sliding into place over the next twenty seconds.
+    #[test]
+    fn the_first_block_lands_on_its_time_to_the_sample() {
+        for late in [0.002, 0.030, -0.004] {
+            let mut a = Aligner::starting_at(nanos(10.0));
+            let mut out = Vec::new();
+            a.push(nanos(10.0 + late), &block(1.0), &mut out);
+            assert_eq!(a.time_of(a.frames()), Some(nanos(10.01 + late)), "{late}");
+            for i in 1..100u32 {
+                let time = nanos(10.0 + late + f64::from(i) * 0.01);
+                let p = a.push(time, &block(1.0), &mut out);
+                assert_eq!((p.filled, p.dropped, p.repeated), (0, 0, 0), "{late}: {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stream_says_how_far_it_ends_short_of_a_time() {
+        let mut a = Aligner::starting_at(nanos(10.0));
+        a.push(nanos(10.0), &block(0.3), &mut Vec::new());
+        let hours = 8.0 * 3600.0;
+        assert_eq!(
+            a.short_of(nanos(10.01 + hours)),
+            Duration::from_secs(8 * 3600)
+        );
+        assert_eq!(a.short_of(nanos(10.0)), Duration::ZERO, "it reaches that");
+        assert_eq!(Aligner::new().short_of(nanos(10.0)), Duration::ZERO);
     }
 
     #[test]

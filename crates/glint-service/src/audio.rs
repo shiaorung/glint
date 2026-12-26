@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use glint_audio::{AudioError, AudioSource};
+use glint_audio::{AudioError, AudioSource, Block};
 use glint_core::audio::{Aligner, CHANNELS, PEAK_FRAMES, RATE};
 use glint_core::audio_ring::AudioRing;
 use glint_core::clock::{Clock, Timestamp};
@@ -43,6 +43,10 @@ pub const TAP_KEEP: Duration = Duration::from_secs(10);
 /// silence [`IDLE_LAG`] behind, so it holds a mix this far behind at most; a save
 /// waits 350 ms for every ring.
 pub const MIX_WAIT: Duration = Duration::from_millis(200);
+/// A hole in a track longer than this is no quiet moment: the PC slept. The track ends
+/// there and starts anew, and the ring's cut fills the hole. Filling it here instead
+/// made hours of silence in memory at once, more than a PC has.
+const HOLE: Duration = TAP_KEEP;
 /// How long one read waits for the device.
 const READ_WAIT: Duration = Duration::from_millis(20);
 /// How often a mix looks for sound to mix.
@@ -296,7 +300,9 @@ where
                     std::thread::sleep(MIX_STEP); // edge: the mix's pace
                     let until = behind(clock.now(), MIX_LAG);
                     let keys = shared.sources.lock().map(|k| k.clone()).unwrap_or_default();
-                    mix.until(until, &keys, &outlets, &ring, &*clock, &|e| events(id, e))?;
+                    if !mix.until(until, &keys, &outlets, &ring, &*clock, &|e| events(id, e))? {
+                        break;
+                    }
                 }
                 Ok(())
             });
@@ -332,14 +338,13 @@ struct Packer {
 
 impl Packer {
     /// Encodes `samples` (continuing the stream) into `ring`. `time_of` says when a
-    /// stream frame belongs; `each` hears each packet's time and loudest peak.
+    /// stream frame belongs.
     fn pack<E: AudioEncoder>(
         &mut self,
         encoder: &mut E,
         samples: &[f32],
         ring: &Mutex<AudioRing>,
         time_of: impl Fn(i64) -> Timestamp,
-        mut each: impl FnMut(Timestamp, f32),
     ) -> Result<(), String> {
         for frame in samples.chunks(CHANNELS) {
             let loudest = frame.iter().fold(0.0f32, |m, s| m.max(s.abs()));
@@ -363,8 +368,6 @@ impl Packer {
                         .unwrap_or(0)
                 })
                 .collect();
-            let loudest = peaks.iter().copied().max().unwrap_or(0);
-            each(time, f32::from(loudest) / 32767.0);
             // Buckets before this packet are no longer needed.
             while self.first_bucket < first && self.buckets.pop_front().is_some() {
                 self.first_bucket += 1;
@@ -457,36 +460,50 @@ impl<'a, S: AudioSource, E: AudioEncoder> Run<'a, S, E> {
                 Err(AudioError::Closed) => return Err("the audio source closed".into()),
                 Err(AudioError::Failed(e)) => return Err(e),
             };
-            let strip = self.strip();
-            // The sync offset holds the source back: its sound belongs that much later.
-            let offset = strip.offset();
-            let mut samples = Vec::new();
-            if blocks.is_empty() && asked.saturating_since(self.last_data) > IDLE_LAG {
-                self.aligner
-                    .fill_to(behind(asked + offset, IDLE_LAG), &mut samples);
-            }
-            for block in &blocks {
-                self.aligner
-                    .push(block.time + offset, &block.samples, &mut samples);
-                self.last_data = self.clock.now();
-            }
-            if !samples.is_empty() {
-                self.feed(samples, &strip, events)?;
+            let idle = blocks.is_empty() && asked.saturating_since(self.last_data) > IDLE_LAG;
+            if !self.take(&blocks, idle.then(|| behind(asked, IDLE_LAG)), events)? {
+                return Ok(());
             }
         }
         // What the device captured before the stop still belongs in the buffer.
         if let Ok(blocks) = self.track.source.read(Duration::ZERO) {
-            let strip = self.strip();
-            let mut samples = Vec::new();
-            for block in &blocks {
-                self.aligner
-                    .push(block.time + strip.offset(), &block.samples, &mut samples);
-            }
-            if !samples.is_empty() {
-                self.feed(samples, &strip, events)?;
-            }
+            self.take(&blocks, None, events)?;
         }
         Ok(())
+    }
+
+    /// Places `blocks` on the stream, or silence up to `quiet_to`, and feeds them on.
+    /// `false` where the stream ends: at a hole longer than [`HOLE`].
+    fn take(
+        &mut self,
+        blocks: &[Block],
+        quiet_to: Option<Timestamp>,
+        events: &dyn Fn(AudioNews),
+    ) -> Result<bool, String> {
+        let strip = self.strip();
+        // The sync offset holds the source back: its sound belongs that much later.
+        let offset = strip.offset();
+        let mut samples = Vec::new();
+        let mut whole = true;
+        if let Some(to) = quiet_to {
+            whole = self.aligner.short_of(to + offset) <= HOLE;
+            if whole {
+                self.aligner.fill_to(to + offset, &mut samples);
+            }
+        }
+        for block in blocks {
+            whole = self.aligner.short_of(block.time + offset) <= HOLE;
+            if !whole {
+                break;
+            }
+            self.aligner
+                .push(block.time + offset, &block.samples, &mut samples);
+            self.last_data = self.clock.now();
+        }
+        if !samples.is_empty() {
+            self.feed(samples, &strip, events)?;
+        }
+        Ok(whole)
     }
 
     fn feed(
@@ -497,28 +514,23 @@ impl<'a, S: AudioSource, E: AudioEncoder> Run<'a, S, E> {
     ) -> Result<(), String> {
         let began = self.clock.now();
         let frames = (samples.len() / CHANNELS) as u64;
+        let first = self.aligner.frames().saturating_sub(frames);
+        // Judged before the strip: a source muted here is not a silent one.
+        let loudest = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        let from = self.aligner.time_of(first);
+        let silent = from.and_then(|from| self.silence.update(from, loudest));
         strip.apply(&mut samples);
         if let Ok(mut meter) = self.outlet.meter.lock() {
             meter.add(&samples);
         }
-        let first = self.aligner.frames().saturating_sub(frames);
         if let (Some(origin), Ok(mut tap)) = (self.aligner.time_of(0), self.outlet.tap.lock()) {
             tap.push(origin, first, &samples);
         }
         let aligner = &self.aligner;
-        let silence = &mut self.silence;
-        let mut silent = None;
-        self.packer.pack(
-            &mut self.track.encoder,
-            &samples,
-            self.ring,
-            |frame| time_of(aligner, frame),
-            |time, loudest| {
-                if let Some(s) = silence.update(time, loudest) {
-                    silent = Some(s);
-                }
-            },
-        )?;
+        self.packer
+            .pack(&mut self.track.encoder, &samples, self.ring, |frame| {
+                time_of(aligner, frame)
+            })?;
         if let Some(silent) = silent {
             events(AudioNews::Silent(silent));
         }
@@ -553,7 +565,8 @@ struct Mix<E: AudioEncoder> {
 }
 
 impl<E: AudioEncoder> Mix<E> {
-    /// Mixes and encodes every whole block that belongs before `until`.
+    /// Mixes and encodes every whole block that belongs before `until`. `false` where
+    /// the mix ends: with more due than [`HOLE`], which no tap still holds.
     fn until(
         &mut self,
         until: Timestamp,
@@ -562,7 +575,7 @@ impl<E: AudioEncoder> Mix<E> {
         ring: &Mutex<AudioRing>,
         clock: &dyn Clock,
         events: &dyn Fn(AudioNews),
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let began = clock.now();
         let sources: Vec<Arc<Mutex<Tap>>> = outlets
             .lock()
@@ -580,9 +593,12 @@ impl<E: AudioEncoder> Mix<E> {
             .fold(until, Timestamp::min)
             .max(floor);
         let due = frames_in(until.saturating_since(self.origin)).saturating_sub(self.frames);
+        if due > frames_in(HOLE) {
+            return Ok(false);
+        }
         let blocks = due / MIX_BLOCK as u64;
         if blocks == 0 {
-            return Ok(());
+            return Ok(true);
         }
         let mut mixed = vec![0.0f32; blocks as usize * MIX_BLOCK * CHANNELS];
         let from = frames_from(self.origin, i64::try_from(self.frames).unwrap_or(i64::MAX));
@@ -592,19 +608,15 @@ impl<E: AudioEncoder> Mix<E> {
             }
         }
         let origin = self.origin;
-        self.packer.pack(
-            &mut self.encoder,
-            &mixed,
-            ring,
-            |frame| frames_from(origin, frame),
-            |_, _| {},
-        )?;
+        self.packer.pack(&mut self.encoder, &mixed, ring, |frame| {
+            frames_from(origin, frame)
+        })?;
         let made = blocks * MIX_BLOCK as u64;
         self.frames += made;
         let rate = self.encoder.info().rate;
         let spent = clock.now().saturating_since(began);
         account(&mut self.busy, spent, made, rate, events);
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -613,10 +625,14 @@ mod tests {
     use super::{AudioNews, MIX_LAG, Outlet, Outlets, Track, spawn, spawn_mix};
     use crate::logic::machine::TrackKey;
     use glint_audio::synthetic::SyntheticAudio;
+    use glint_audio::{AudioError, AudioSource, Block};
     use glint_core::audio_ring::AudioRing;
     use glint_core::clock::{Clock, FakeClock, Timestamp};
+    use glint_core::media::AudioInfo;
     use glint_core::mixer::Strip;
-    use glint_encode::audio::PcmEncoder;
+    use glint_encode::EncodeError;
+    use glint_encode::audio::{AudioEncoder, AudioPacket, PcmEncoder};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -804,8 +820,8 @@ mod tests {
     ) {
         let keys = [TrackKey::Game, TrackKey::Mic];
         let until = super::behind(clock.now(), MIX_LAG);
-        mix.until(until, &keys, outlets, ring, clock, &|_| {})
-            .unwrap();
+        let goes_on = mix.until(until, &keys, outlets, ring, clock, &|_| {});
+        assert_eq!(goes_on, Ok(true));
     }
 
     /// Where the mix in `ring` clicks over `seconds` from `origin`, ms from `origin`.
@@ -816,17 +832,20 @@ mod tests {
             .unwrap()
             .cut(origin, origin + Duration::from_secs(seconds))
             .unwrap();
+        // The cut lasts to the end it was asked for, whatever holes it had.
+        assert!(cut.frames() - u64::from(cut.skip) >= seconds * rate);
         let mut heard = Vec::new();
-        let mut frame = 0u64;
+        let mut first = 0u64;
         for packet in &cut.packets {
-            for f in packet.data.as_chunks::<4>().0 {
+            let sound: &[u8] = if packet.filler { &[] } else { &packet.data };
+            for (i, f) in sound.as_chunks::<4>().0.iter().enumerate() {
                 if i16::from_le_bytes([f[0], f[1]]) > 10_000
-                    && let Some(at) = frame.checked_sub(u64::from(cut.skip))
+                    && let Some(at) = (first + i as u64).checked_sub(u64::from(cut.skip))
                 {
                     heard.push(at * 1000 / rate);
                 }
-                frame += 1;
             }
+            first += u64::from(packet.frames);
         }
         heard.retain(|ms| *ms < seconds * 1000);
         heard
@@ -882,5 +901,320 @@ mod tests {
         let heard = clicks_heard(&ring, origin, 4);
         assert!(heard.iter().all(|ms| ms % 1000 == 0), "{heard:?}");
         assert_eq!(heard, [0, 1000, 2000, 3000], "clicks lost from the mix");
+    }
+
+    /// The PC sleeps this long in the tests below.
+    const SLEEP: Duration = Duration::from_secs(8 * 3600);
+
+    /// A source with nothing to say, as a quiet process is.
+    struct Quiet;
+
+    impl AudioSource for Quiet {
+        fn describe(&self) -> String {
+            "quiet".into()
+        }
+
+        fn read(&mut self, _: Duration) -> Result<Vec<Block>, AudioError> {
+            std::thread::sleep(Duration::from_millis(1));
+            Ok(Vec::new())
+        }
+    }
+
+    /// A PCM encoder that adds up the frames it is given.
+    struct Counting(PcmEncoder, Arc<AtomicU64>);
+
+    impl AudioEncoder for Counting {
+        fn info(&self) -> AudioInfo {
+            self.0.info()
+        }
+
+        fn backend(&self) -> String {
+            self.0.backend()
+        }
+
+        fn silence(&self) -> Arc<[u8]> {
+            self.0.silence()
+        }
+
+        fn encode(&mut self, samples: &[f32]) -> Result<Vec<AudioPacket>, EncodeError> {
+            let frames = (samples.len() / glint_core::audio::CHANNELS) as u64;
+            self.1.fetch_add(frames, Ordering::SeqCst);
+            self.0.encode(samples)
+        }
+    }
+
+    /// A track's news, and where to send it from its thread.
+    fn news() -> (
+        impl Fn(u64, AudioNews) + Send + 'static,
+        mpsc::Receiver<AudioNews>,
+    ) {
+        let (tx, rx) = mpsc::channel();
+        (
+            move |_, e| {
+                let _ = tx.send(e);
+            },
+            rx,
+        )
+    }
+
+    /// How the track ended, `None` if it goes on.
+    fn ended(rx: &mpsc::Receiver<AudioNews>) -> Option<Result<(), String>> {
+        std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(5)).ok()).find_map(|e| match e {
+            AudioNews::Stopped(result) => Some(result),
+            AudioNews::Started { .. } | AudioNews::Silent(_) | AudioNews::Cost { .. } => None,
+        })
+    }
+
+    /// Hours asleep are not hours of silence to make: the track ends well, to be
+    /// started anew at once, having made a moment of sound at most.
+    #[test]
+    fn a_sleep_ends_a_track_instead_of_filling_it_with_silence() {
+        let clock = FakeClock::new();
+        let start = Timestamp::from_nanos(10_000_000_000);
+        clock.set(start);
+        let ring = Arc::new(Mutex::new(AudioRing::new(Duration::from_secs(60))));
+        let made = Arc::new(AtomicU64::new(0));
+        let (tell, rx) = news();
+        let encoder = Counting(PcmEncoder::new(), Arc::clone(&made));
+        let handle = spawn(
+            1,
+            start,
+            Arc::new(clock.clone()),
+            &Strip::default(),
+            Arc::clone(&ring),
+            Outlet::new(),
+            move || {
+                Ok(Track {
+                    source: Quiet,
+                    encoder,
+                })
+            },
+            tell,
+        );
+        clock.advance(Duration::from_secs(1));
+        // Silence is filled half a second behind: the second is under way.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while made.load(Ordering::SeqCst) < 23_000 {
+            assert!(Instant::now() < deadline, "silence never came");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        clock.advance(SLEEP);
+        let ended = ended(&rx);
+        let frames = made.load(Ordering::SeqCst);
+        assert!(frames <= 48_000, "{frames} frames for a second awake");
+        assert_eq!(ended, Some(Ok(())));
+        handle.stop();
+    }
+
+    #[test]
+    fn a_sleep_ends_a_mix_instead_of_filling_it_with_silence() {
+        let clock = FakeClock::new();
+        clock.set(Timestamp::from_nanos(10_000_000_000));
+        let ring = Arc::new(Mutex::new(AudioRing::new(Duration::from_secs(60))));
+        let made = Arc::new(AtomicU64::new(0));
+        let (tell, rx) = news();
+        let encoder = Counting(PcmEncoder::new(), Arc::clone(&made));
+        let handle = spawn_mix(
+            1,
+            Arc::new(clock.clone()),
+            vec![TrackKey::Game, TrackKey::Mic],
+            Outlets::default(),
+            ring,
+            move || Ok(encoder),
+            tell,
+        );
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_secs(20)).expect("starts"),
+            AudioNews::Started { .. }
+        ));
+        clock.advance(SLEEP);
+        let ended = ended(&rx);
+        let frames = made.load(Ordering::SeqCst);
+        assert!(frames <= 48_000, "{frames} frames for no time awake");
+        assert_eq!(ended, Some(Ok(())));
+        handle.stop();
+    }
+
+    /// A device that delivers 10 ms blocks, a click on each whole second from `origin`,
+    /// and nothing while the PC is asleep.
+    struct Napping {
+        clock: FakeClock,
+        origin: Timestamp,
+        next: Duration,
+        asleep: std::ops::Range<Duration>,
+    }
+
+    impl AudioSource for Napping {
+        fn describe(&self) -> String {
+            "napping".into()
+        }
+
+        fn read(&mut self, _: Duration) -> Result<Vec<Block>, AudioError> {
+            let step = Duration::from_millis(10);
+            let mut out = Vec::new();
+            loop {
+                if self.asleep.contains(&self.next) {
+                    self.next = self.asleep.end;
+                }
+                let time = self.origin + self.next;
+                if time + step > self.clock.now() {
+                    break;
+                }
+                out.push(Block {
+                    time,
+                    samples: block(glint_core::mixer::frames_in(self.next)),
+                });
+                self.next += step;
+            }
+            if out.is_empty() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(out)
+        }
+    }
+
+    /// A track over three seconds awake, `asleep`, and three more awake: started anew
+    /// when it ends, as the service does. Its ring.
+    fn track_across(asleep: Duration, origin: Timestamp) -> Arc<Mutex<AudioRing>> {
+        let clock = FakeClock::new();
+        clock.set(origin);
+        let ring = Arc::new(Mutex::new(AudioRing::new(Duration::from_secs(60))));
+        let awake = Duration::from_secs(3);
+        let track = |start: Duration| {
+            let (tell, rx) = news();
+            let source = Napping {
+                clock: clock.clone(),
+                origin,
+                next: start,
+                asleep: awake..awake + asleep,
+            };
+            let handle = spawn(
+                1,
+                origin + start,
+                Arc::new(clock.clone()),
+                &Strip::default(),
+                Arc::clone(&ring),
+                Outlet::new(),
+                move || {
+                    Ok(Track {
+                        source,
+                        encoder: PcmEncoder::new(),
+                    })
+                },
+                tell,
+            );
+            (handle, rx)
+        };
+        let filled = |to: Duration| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            // Whole packets: the last one is not full yet.
+            let to = origin + to.saturating_sub(Duration::from_millis(22));
+            while !ring.lock().unwrap().reaches(to) {
+                assert!(Instant::now() < deadline, "the ring never filled");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        let (first, rx) = track(Duration::ZERO);
+        clock.advance(awake);
+        filled(awake);
+        clock.advance(asleep);
+        // Awake again: the device's next block says when it is.
+        clock.advance(Duration::from_millis(10));
+        assert_eq!(ended(&rx), Some(Ok(())));
+        first.stop();
+        let (second, _rx) = track(awake + asleep);
+        clock.advance(awake);
+        filled(awake + asleep + awake);
+        second.stop();
+        ring
+    }
+
+    /// A save over a nap holds the sound before it, silence for as long as it lasted,
+    /// and the sound after it where the picture has it.
+    #[test]
+    fn a_save_across_a_nap_is_silent_for_its_length_and_on_time_after() {
+        let origin = Timestamp::from_nanos(10_000_000_000);
+        let ring = track_across(Duration::from_secs(30), origin);
+        let heard = clicks_heard(&ring, origin, 35);
+        assert_eq!(heard, [0, 1000, 2000, 33_000, 34_000]);
+    }
+
+    /// The same over a night. What came before it has aged out of the buffer, as the
+    /// picture's has.
+    #[test]
+    fn a_save_across_a_night_is_silent_until_the_sound_after_it() {
+        let origin = Timestamp::from_nanos(10_000_000_000);
+        let ring = track_across(SLEEP, origin);
+        let night = SLEEP.as_secs();
+        let heard = clicks_heard(&ring, origin, 3 + night + 2);
+        assert_eq!(heard, [(3 + night) * 1000, (4 + night) * 1000]);
+        // A save after waking is the sound since.
+        let woke = origin + Duration::from_secs(3 + night);
+        assert_eq!(clicks_heard(&ring, woke, 2), [0, 1000]);
+        let bytes = ring.lock().unwrap().stats().1;
+        assert!(bytes < 60 * 48_000 * 4, "{bytes} bytes held");
+    }
+
+    /// Whether a source of `level` through `strip` is told silent within 11 s.
+    fn told_silent(level: f32, strip: &Strip) -> bool {
+        struct Steady(FakeClock, Timestamp, f32);
+        impl AudioSource for Steady {
+            fn describe(&self) -> String {
+                "steady".into()
+            }
+
+            fn read(&mut self, _: Duration) -> Result<Vec<Block>, AudioError> {
+                let mut out = Vec::new();
+                while self.1 + Duration::from_millis(10) <= self.0.now() {
+                    out.push(Block {
+                        time: self.1,
+                        samples: vec![self.2; super::MIX_BLOCK * 2],
+                    });
+                    self.1 = self.1 + Duration::from_millis(10);
+                }
+                Ok(out)
+            }
+        }
+        let clock = FakeClock::new();
+        let start = Timestamp::from_nanos(10_000_000_000);
+        clock.set(start);
+        let ring = Mutex::new(AudioRing::new(Duration::from_secs(60)));
+        let strip = Mutex::new(strip.clone());
+        let track = Track {
+            source: Steady(clock.clone(), start, level),
+            encoder: PcmEncoder::new(),
+        };
+        let mut run = super::Run::new(track, start, &clock, &ring, &strip, Outlet::new());
+        let silent = std::cell::Cell::new(false);
+        for _ in 0..11 {
+            clock.advance(Duration::from_secs(1));
+            let blocks = run.track.source.read(Duration::ZERO).unwrap();
+            run.take(&blocks, None, &|news| {
+                if let AudioNews::Silent(now) = news {
+                    silent.set(now);
+                }
+            })
+            .unwrap();
+        }
+        silent.get()
+    }
+
+    /// A game muted in Studio, or its fader pulled down, is not a silent game: what
+    /// the game makes is judged, not what is left of it.
+    #[test]
+    fn only_the_source_s_own_silence_is_told() {
+        let heard = Strip::default();
+        let muted = Strip {
+            muted: true,
+            ..Strip::default()
+        };
+        let down = Strip {
+            gain: 0.0,
+            ..Strip::default()
+        };
+        assert!(told_silent(0.0, &heard));
+        assert!(!told_silent(0.5, &heard));
+        assert!(!told_silent(0.5, &muted));
+        assert!(!told_silent(0.5, &down));
     }
 }

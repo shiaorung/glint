@@ -3,6 +3,7 @@
 //! clip's own pixels); the view maps them to the screen. The math is glint-core's
 //! (`scene`, `studio`), the same the service composites with.
 
+use glint_core::config::{Webcam, pick_camera};
 use glint_core::ipc::{AppWindow, Display, display_named};
 use glint_core::profiles::{MAX_SCENES, Output, Profile, Scene};
 use glint_core::scene::{
@@ -152,12 +153,30 @@ pub struct Studio {
     pub config_height: u32,
     drag: Option<Drag>,
     /// A source's row being dragged in the layers panel: the order before it.
-    lifted: Option<Snapshot>,
+    lifted: Option<(usize, Snapshot)>,
     history: History<Snapshot>,
     /// The selected source moved along the list, forward, back or by its row:
     /// where it was and where it is, until [`Studio::take_moved`] reads it, so its
     /// lens and box stay its own.
     moved: Option<(usize, usize)>,
+}
+
+/// One thing a source can capture, in its chooser.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Capture {
+    /// What it is, as the source or the camera's setting names it; none is the camera
+    /// off.
+    pub target: Option<String>,
+    /// Whether it is what the source captures now.
+    pub on: bool,
+}
+
+/// Whether what a source of `kind` captures is chosen.
+pub fn chooses(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Webcam | Kind::Device | Kind::Display | Kind::Window
+    )
 }
 
 impl Studio {
@@ -469,7 +488,7 @@ impl Studio {
     /// step for the whole drag) and sent.
     pub fn release(&mut self) -> Edit {
         self.guides.clear();
-        if let Some(before) = self.lifted.take()
+        if let Some((_, before)) = self.lifted.take()
             && before != self.snapshot()
         {
             self.history.record(&before);
@@ -484,12 +503,30 @@ impl Studio {
         }
     }
 
+    /// The drag is called off: the source is back where, and on the layer, it was
+    /// taken, still selected; nothing is recorded or sent. Which one, and its box
+    /// where it was let go of and where it is, for one moved on the canvas.
+    pub fn call_off(&mut self) -> Option<(usize, PxRect, PxRect)> {
+        self.guides.clear();
+        if let Some((from, before)) = self.lifted.take() {
+            if let Some(at) = self.selected.filter(|at| *at != from) {
+                self.went(at, from);
+            }
+            self.restore(before);
+            self.selected = Some(from);
+            return None;
+        }
+        let drag = self.drag.take()?;
+        self.restore(drag.before);
+        drag.last.map(|(at, _)| (drag.index, at, drag.start))
+    }
+
     /// A press on source `index`'s row in the layers panel: selects it, ready to be
     /// dragged to another layer.
     pub fn lift(&mut self, index: usize) {
         if index < self.profile.sources().len() {
             self.selected = Some(index);
-            self.lifted = Some(self.snapshot());
+            self.lifted = Some((index, self.snapshot()));
         }
     }
 
@@ -749,16 +786,18 @@ impl Studio {
     }
 
     /// Brings the selected source one layer forward (`forward`) or back. The
-    /// selection follows it.
+    /// selection follows it. One in the hand is let go of first: the hand holds what is
+    /// at its place.
     pub fn reorder(&mut self, forward: bool) -> Edit {
+        let moved = self.release();
         let Some(i) = self.selected else {
-            return Edit::None;
+            return moved;
         };
         let n = self.profile.sources().len();
         let j = match forward {
             true if i + 1 < n => i + 1,
             false if i > 0 && i < n => i - 1,
-            _ => return Edit::None,
+            _ => return moved,
         };
         let edit = self.change(|sources, _| {
             sources.swap(i, j);
@@ -773,6 +812,91 @@ impl Studio {
     /// can be added).
     pub fn has(&self, kind: Kind) -> bool {
         self.profile.sources().iter().any(|s| s.kind == kind)
+    }
+
+    /// The kind of the source selected.
+    pub fn selected_kind(&self) -> Option<Kind> {
+        self.profile.sources().get(self.selected?).map(|s| s.kind)
+    }
+
+    /// What the selected source can capture, where that is chosen: `webcam` is the
+    /// camera's own setting, as the config has it. None for any other source.
+    pub fn captures(&self, webcam: &Webcam) -> Vec<Capture> {
+        let Some((at, source)) = self
+            .selected
+            .and_then(|i| Some((i, self.profile.sources().get(i)?)))
+        else {
+            return Vec::new();
+        };
+        // Each is shown once: what another source has is not offered.
+        let taken = |name: &str| {
+            let mut others = self.profile.sources().iter().enumerate();
+            others.any(|(i, s)| {
+                i != at && s.kind == source.kind && s.target.eq_ignore_ascii_case(name)
+            })
+        };
+        let named = |names: Vec<String>| {
+            let mut names: Vec<String> = names.into_iter().filter(|n| !taken(n)).collect();
+            let same = |n: &String| n.eq_ignore_ascii_case(&source.target);
+            // One not connected now stays the choice, last.
+            if !names.iter().any(same) {
+                names.push(source.target.clone());
+            }
+            names
+                .into_iter()
+                .map(|n| Capture {
+                    on: same(&n),
+                    target: Some(n),
+                })
+                .collect()
+        };
+        match source.kind {
+            Kind::Webcam => {
+                let mut names = self.devices.clone();
+                let mut on = pick_camera(&webcam.device, &names);
+                if on.is_none() && !webcam.device.is_empty() {
+                    on = Some(names.len());
+                    names.push(webcam.device.clone());
+                }
+                let on = on.filter(|_| webcam.enabled);
+                let off = Capture {
+                    target: None,
+                    on: !webcam.enabled,
+                };
+                let each = names.into_iter().enumerate().map(|(i, n)| Capture {
+                    on: on == Some(i),
+                    target: Some(n),
+                });
+                std::iter::once(off).chain(each).collect()
+            }
+            Kind::Device => named(self.devices.clone()),
+            Kind::Display => {
+                let each = self.displays.iter();
+                named(
+                    each.map(|d| {
+                        if d.primary {
+                            String::new()
+                        } else {
+                            d.name.clone()
+                        }
+                    })
+                    .collect(),
+                )
+            }
+            Kind::Window => named(self.windows.iter().map(|w| w.exe.clone()).collect()),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Points the selected source at `target`, where it stands.
+    pub fn capture(&mut self, target: String) -> Edit {
+        self.change(|sources, selected| {
+            let Some(s) = selected.and_then(|i| sources.get_mut(i)) else {
+                return false;
+            };
+            s.target = target;
+            true
+        })
     }
 
     /// The video capture devices that can be added: each not yet shown, in
@@ -806,10 +930,11 @@ impl Studio {
             .collect()
     }
 
-    /// The display a new display source shows: the main one first (named
-    /// by nothing, so it stays the main one when displays are renumbered), then
-    /// each other display not yet shown, in order. `None` once every display is.
-    pub fn next_display(&self) -> Option<String> {
+    /// The displays a new display source can show, each as its source names it:
+    /// the main one first (named by nothing, so it stays the main one when
+    /// displays are renumbered), then each other display not yet shown, in
+    /// order. Empty once every display is.
+    pub fn addable_displays(&self) -> Vec<String> {
         let shown: Vec<&str> = self
             .profile
             .sources()
@@ -820,11 +945,15 @@ impl Studio {
             })
             .collect();
         if self.displays.is_empty() {
-            return (!self.has(Kind::Display)).then(String::new);
+            return if self.has(Kind::Display) {
+                Vec::new()
+            } else {
+                vec![String::new()]
+            };
         }
         self.displays
             .iter()
-            .find(|d| !shown.iter().any(|n| n.eq_ignore_ascii_case(&d.name)))
+            .filter(|d| !shown.iter().any(|n| n.eq_ignore_ascii_case(&d.name)))
             .map(|d| {
                 if d.primary {
                     String::new()
@@ -832,10 +961,13 @@ impl Studio {
                     d.name.clone()
                 }
             })
+            .collect()
     }
 
-    /// Removes the selected source; undo brings it back.
+    /// Removes the selected source; undo brings it back. One in the hand is let go of
+    /// first, so the hand never holds the source that takes its place.
     pub fn delete(&mut self) -> Edit {
+        let moved = self.release();
         let edit = self.change(|sources, selected| match selected {
             Some(i) if i < sources.len() => {
                 sources.remove(i);
@@ -843,9 +975,10 @@ impl Studio {
             }
             _ => false,
         });
-        if edit == Edit::Scene {
-            self.selected = None;
+        if edit == Edit::None {
+            return moved;
         }
+        self.selected = None;
         edit
     }
 
@@ -1013,25 +1146,28 @@ impl Studio {
         Edit::Scene
     }
 
-    /// Steps back through edits.
+    /// Steps back through edits. A drag under way ends first, a step of its own: going
+    /// on, it would write over what this went back to, or hold another source.
     pub fn undo(&mut self) -> Edit {
+        let moved = self.release();
         match self.history.undo(&self.snapshot()) {
             Some(before) => {
                 self.restore(before);
                 Edit::Scene
             }
-            None => Edit::None,
+            None => moved,
         }
     }
 
-    /// Steps forward again.
+    /// Steps forward again; a drag under way ends first, as in [`Self::undo`].
     pub fn redo(&mut self) -> Edit {
+        let moved = self.release();
         match self.history.redo(&self.snapshot()) {
             Some(after) => {
                 self.restore(after);
                 Edit::Scene
             }
-            None => Edit::None,
+            None => moved,
         }
     }
 
@@ -1053,14 +1189,18 @@ impl Studio {
         Edit::Output
     }
 
-    /// The service's copy of the profile. While a drag is under way the local one
-    /// wins; the drop sends it.
+    /// The service's copy of the profile. While a source is dragged on the canvas or
+    /// by its row the local one wins; the drop sends it.
     pub fn replace(&mut self, profile: Profile) {
-        if self.drag.is_some() {
+        if self.drag.is_some() || self.lifted.is_some() {
             return;
         }
         if profile.exe != self.profile.exe {
             self.history = History::new();
+            self.selected = None;
+        }
+        // Another scene, stepped to by a hotkey: the selection was the other's.
+        if profile.shown().map(|s| s.id) != self.profile.shown().map(|s| s.id) {
             self.selected = None;
         }
         self.profile = profile;

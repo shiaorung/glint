@@ -12,7 +12,7 @@ Glint keeps the last few minutes of your game in memory. Press **Alt+F10** and t
 
 - Recording to memory starts when a game comes to the front and stops when it closes. No setup per game.
 - Games are captured through Windows Graphics Capture. Glint never injects code into a game or hooks it.
-- Encoding runs on the GPU: AMD through AMF, NVIDIA and Intel through Windows Media Foundation, in HEVC, H.264 or AV1 where the GPU supports it.
+- Encoding runs on the GPU: AMD through AMF, NVIDIA and Intel through Windows Media Foundation, in H.264, HEVC or AV1 where the GPU supports it.
 - Saving is instant because nothing is re-encoded.
 - Game audio, the microphone and individual apps such as Discord are recorded as separate tracks.
 - The buffer is released a few minutes after the last game closes. The delay is a setting.
@@ -24,12 +24,13 @@ Glint keeps the last few minutes of your game in memory. Press **Alt+F10** and t
 - Scenes for each game, built from a webcam, images and GIFs, text, slideshows, video files, other windows and displays.
 - Sources are arranged directly on the canvas: drag, resize, rotate and snap to guides.
 - A mixer with live meters, volume and routing to up to six audio tracks.
-- The webcam is drawn into the clip, and the raw camera is also saved beside it.
+- The webcam is drawn into the clip, and the full camera picture can also be saved as its own video beside it.
 
 ### Clips
 
 - The library is grouped by game, newest first. Resting the pointer on a clip scrubs through it.
 - Search, favorites, tags and titles.
+- Clips play in the app, full screen too. HEVC and AV1 play without a codec from the Microsoft Store.
 - Deleted clips go to the Recycle Bin and can be restored with Undo.
 - Old clips can be cleaned up automatically by age and total size. Starred clips are always kept.
 
@@ -116,3 +117,5 @@ The platform-independent crates build and test on any OS.
 Copyright © 2026 shiaorung. All rights reserved.
 
 The bundled fonts (Inter, Geist Mono and Great Vibes) are licensed under the SIL Open Font License. Their licenses are in `crates/glint-ui/fonts`.
+
+Glint ships FFmpeg's decoding libraries, licensed under the LGPL. The build script and notice are in `crates/glint-setup/ffmpeg`.

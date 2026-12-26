@@ -3,16 +3,22 @@
 //! picks it up. Pure.
 
 use glint_core::clock::Timestamp;
+use glint_core::config::Config;
 use glint_core::hotkey::Modifiers;
 use glint_core::tokens::Tokens;
 
+use glint_ui::icons::Icon;
+use glint_ui::strings;
+
 use super::{App, Cmd, Key, Mods, cue};
 use crate::coast::Scroller;
+use crate::context::{Context, Entry};
 use crate::settings::Section;
 use crate::system::{
     DISPLAY_LIST, Dial, Pick, combo, games, games_mut, set_combo, step_length, toggle_track,
 };
 use crate::view::{Layout, Target};
+use crate::writer::Change;
 use glint_core::ipc::Request;
 
 /// What a key does to a key combination being set.
@@ -40,6 +46,13 @@ pub(super) fn write(sections: Vec<Section>, cue: &'static str) -> Vec<Cmd> {
         .collect();
     cmds.push(Cmd::Cue(cue));
     cmds
+}
+
+/// Turns starting with Windows from what Windows says it is, where it says.
+pub(super) fn turn_startup(is: Option<bool>) -> Vec<Cmd> {
+    is.map_or_else(Vec::new, |on| {
+        vec![Cmd::SetStartup(!on), Cmd::Cue(cue::SELECT)]
+    })
 }
 
 impl App {
@@ -72,7 +85,7 @@ impl App {
                 write(vec![Section::Audio(c.audio.clone())], cue::DELETE)
             }
             Target::AddApp => vec![Cmd::PickExe(Pick::AppTrack)],
-            Target::AddGame(list) => vec![Cmd::PickExe(Pick::Games(list))],
+            Target::BrowseGame(list) => vec![Cmd::PickExe(Pick::Games(list))],
             // The service keeps this list: it is asked, and the copy here follows.
             Target::DropGame(DISPLAY_LIST, k) => {
                 let Some(exe) = self
@@ -95,10 +108,7 @@ impl App {
                 games_mut(c, list).remove(k);
                 write(vec![Section::Games(c.games.clone())], cue::DELETE)
             }
-            Target::Startup => match self.system.startup {
-                Some(on) => vec![Cmd::SetStartup(!on), Cmd::Cue(cue::SELECT)],
-                None => Vec::new(),
-            },
+            Target::Startup => turn_startup(self.system.startup),
             Target::UpdateCheck => {
                 c.system.update_check = !c.system.update_check;
                 if !c.system.update_check {
@@ -127,9 +137,7 @@ impl App {
                     return Some(Vec::new());
                 }
                 c.studio.canvas = runs;
-                let section = Section::Studio(c.studio);
-                self.frost_to(!self.canvas_runs(), now, tokens);
-                write(vec![section], cue::SELECT)
+                write(vec![Section::Studio(c.studio)], cue::SELECT)
             }
             Target::Meters(runs) => {
                 if c.studio.meters == runs {
@@ -137,6 +145,10 @@ impl App {
                 }
                 c.studio.meters = runs;
                 write(vec![Section::Studio(c.studio)], cue::SELECT)
+            }
+            Target::Rounded => {
+                c.window.rounded = !c.window.rounded;
+                write(vec![Section::Window(c.window.clone())], cue::SELECT)
             }
             Target::IslandOpens(opens) => {
                 if c.window.island == opens {
@@ -283,7 +295,93 @@ impl App {
         }) else {
             return Vec::new();
         };
-        if pick == Pick::Games(DISPLAY_LIST) {
+        let section = match pick {
+            Pick::AppTrack => match self.list_app(name) {
+                Some(section) => section,
+                None => return Vec::new(),
+            },
+            Pick::Games(list) => return self.add_game(list, name),
+        };
+        write(vec![section], cue::CONFIRM)
+    }
+
+    /// A game list's add, pressed: a menu of the games seen that it does not hold,
+    /// under the button and lined up with its right, as many as the window fits,
+    /// then Browse; with none, the program picker at once.
+    pub(super) fn add_game_pressed(
+        &mut self,
+        list: usize,
+        now: Timestamp,
+        layout: &Layout,
+        tokens: &Tokens,
+    ) -> Vec<Cmd> {
+        let games = self.addable_games(list);
+        let button = layout
+            .regions()
+            .iter()
+            .rev()
+            .find(|(_, t)| *t == Target::AddGame(list))
+            .map(|(r, _)| *r);
+        let Some(button) = button.filter(|_| !games.is_empty()) else {
+            return vec![Cmd::PickExe(Pick::Games(list))];
+        };
+        let (t, s) = (&tokens.layout, &tokens.space);
+        let fits = ((layout.size.1 - 2.0 * (s.sm + s.xs)) / t.row)
+            .floor()
+            .max(2.0) as usize;
+        let games: Vec<_> = games.into_iter().take(fits - 1).collect();
+        let offered = games.iter().map(|g| g.exe.clone()).collect();
+        let mut entries: Vec<Entry> = games
+            .into_iter()
+            .enumerate()
+            .map(|(k, g)| {
+                let name = if g.name.trim().is_empty() {
+                    g.exe
+                } else {
+                    g.name
+                };
+                Entry::named(Icon::Gamepad, name.into(), Target::AddSeenGame(list, k))
+            })
+            .collect();
+        entries.push(Entry::press(
+            Icon::Folder,
+            strings::BROWSE,
+            Target::BrowseGame(list),
+        ));
+        self.context = None;
+        let mut out = self.close_for_menu(now);
+        self.context = Some(Context {
+            at: (button.x + button.w - t.menu, button.y + button.h + s.xs),
+            entries,
+            lit: None,
+            clip: None,
+            offered,
+        });
+        out.push(Cmd::Cue(cue::SELECT));
+        out
+    }
+
+    /// The games seen that game list `list` does not hold yet, the most recently
+    /// captured first: what its menu offers.
+    pub fn addable_games(&self, list: usize) -> Vec<glint_core::profiles::Seen> {
+        let Some(profiles) = &self.profiles else {
+            return Vec::new();
+        };
+        let held: &[String] = if list == DISPLAY_LIST {
+            &profiles.display
+        } else {
+            games(&self.config, list)
+        };
+        profiles
+            .known()
+            .into_iter()
+            .filter(|g| !held.iter().any(|h| h.eq_ignore_ascii_case(&g.exe)))
+            .collect()
+    }
+
+    /// Lists program `name` on game list `list`, once (names compare without case).
+    pub(super) fn add_game(&mut self, list: usize, name: String) -> Vec<Cmd> {
+        if list == DISPLAY_LIST {
             let added = self
                 .profiles
                 .as_mut()
@@ -299,21 +397,25 @@ impl App {
                 Cmd::Cue(cue::CONFIRM),
             ];
         }
-        let section = match pick {
-            Pick::AppTrack => match self.list_app(name) {
-                Some(section) => section,
-                None => return Vec::new(),
-            },
-            Pick::Games(list) => {
-                let c = &mut self.config;
-                if games(c, list).iter().any(|g| g.eq_ignore_ascii_case(&name)) {
-                    return Vec::new();
-                }
-                games_mut(c, list).push(name);
-                Section::Games(c.games.clone())
-            }
-        };
-        write(vec![section], cue::CONFIRM)
+        let c = &mut self.config;
+        if games(c, list).iter().any(|g| g.eq_ignore_ascii_case(&name)) {
+            return Vec::new();
+        }
+        games_mut(c, list).push(name);
+        write(vec![Section::Games(c.games.clone())], cue::CONFIRM)
+    }
+
+    /// Puts program `exe` on Ignore from Studio's chooser, and off Record, which
+    /// would otherwise win over it; Studio leaves it if it was edited.
+    pub(super) fn ignore_game(&mut self, exe: &str) -> Vec<Cmd> {
+        let c = &mut self.config;
+        c.games.allow.retain(|g| !g.eq_ignore_ascii_case(exe));
+        if !c.games.ignore.iter().any(|g| g.eq_ignore_ascii_case(exe)) {
+            c.games.ignore.push(exe.to_owned());
+        }
+        let mut out = write(vec![Section::Games(c.games.clone())], cue::CONFIRM);
+        out.extend(self.left_chooser(exe));
+        out
     }
 
     /// Every key while the overlay's interact keys are being set, as a
@@ -428,6 +530,65 @@ impl App {
         None
     }
 
+    /// `changes` could not be written: each control shows what its setting is again
+    /// (`had`), and the failed cue says so, once for all of them.
+    pub(super) fn unwritten(&mut self, changes: &[Change], had: &Config) -> Vec<Cmd> {
+        let mut back = false;
+        for change in changes {
+            back |= self.put_back(change, had);
+        }
+        back.then_some(Cmd::Cue(cue::FAILED)).into_iter().collect()
+    }
+
+    /// What `change` set shows as `had` has it again, unless it was changed since: that
+    /// has its own answer. Whether anything shows otherwise now.
+    fn put_back(&mut self, change: &Change, had: &Config) -> bool {
+        match change {
+            Change::SaveHotkey(keys) => {
+                let back = self.hotkey == *keys && *keys != had.hotkeys.save;
+                if back {
+                    // The welcome keeps the keys that were pressed: those the file has may
+                    // be another program's, and it would never go on.
+                    if self.first_run.is_none() {
+                        self.hotkey.clone_from(&had.hotkeys.save);
+                    }
+                    self.config.hotkeys.save.clone_from(&had.hotkeys.save);
+                }
+                back
+            }
+            Change::ClipsFolder(folder) => {
+                let back = self.folder == *folder && *folder != had.clips.folder;
+                if back {
+                    // Without one of the user's own, the service says where clips go.
+                    let own = Some(&had.clips.folder).filter(|f| !f.is_empty());
+                    let root = self.status.as_ref().map(|s| &s.clips_root);
+                    self.folder = own.or(root).cloned().unwrap_or_default();
+                }
+                back
+            }
+            Change::Overlay(overlay) => {
+                let back = self.overlay == **overlay && self.overlay != had.overlay;
+                if back {
+                    self.overlay = had.overlay.clone();
+                }
+                back
+            }
+            Change::Section(section) => {
+                let keys = self.config.hotkeys.save.clone();
+                let back = section.put_back(&mut self.config, had);
+                // Shown beside the settings too.
+                if self.hotkey == keys {
+                    self.hotkey.clone_from(&self.config.hotkeys.save);
+                }
+                self.studio.config_height = self.config.encode.height;
+                back
+            }
+            // A size chosen for a share is the app's own to send along, kept or not; and
+            // the cache is not a setting.
+            Change::Cap { .. } | Change::Cache(_) => false,
+        }
+    }
+
     /// An arrow on a focused System slider or save length: one step. `None` when
     /// the focus is on neither.
     pub(super) fn system_arrow(&mut self, key: Key) -> Option<Vec<Cmd>> {
@@ -473,7 +634,7 @@ impl App {
         tokens: &Tokens,
     ) -> Vec<Cmd> {
         use crate::system_view::{changed, reading, switched_with};
-        use glint_core::config::{Config, Overlay};
+        use glint_core::config::Overlay;
         let Some(mark) = layout.system.marks.get(i) else {
             return Vec::new();
         };

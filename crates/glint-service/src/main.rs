@@ -21,11 +21,8 @@ fn main() {
 }
 
 #[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "one DPI-awareness call at startup, with a SAFETY note"
-)]
 mod windows_main {
+    use std::path::PathBuf;
     use std::process::ExitCode;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, mpsc};
@@ -36,20 +33,16 @@ mod windows_main {
     use glint_core::config::Config;
     use glint_core::fsx::atomic_write;
     use glint_core::paths;
+    use glint_core::profiles::Profiles;
     use glint_core::schema::{load, to_text};
     use glint_core::tokens::Tokens;
     use glint_service::ipc_server;
     use glint_service::service::{Deps, Event, Service};
-    use glint_service::win::{instance::Instance, pipe, platform, shell, time};
-    use windows::Win32::UI::HiDpi::{
-        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-    };
+    use glint_service::win::{detect, instance::Instance, pipe, platform, shell, time};
+    use glint_service::worker::caught;
 
     pub(crate) fn run() -> ExitCode {
-        // SAFETY: called once before any window exists, so window and monitor
-        // rectangles are all in physical pixels.
-        let _ =
-            unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        detect::see_physical_pixels();
         let _log = match glint_core::logging::init("glint-service", &paths::log_dir()) {
             Ok(guard) => Some(guard),
             Err(error) => {
@@ -63,29 +56,15 @@ mod windows_main {
         };
         tracing::info!(version = env!("CARGO_PKG_VERSION"), "service starting");
 
-        let config_path = paths::config_file();
-        let config = load_config(&config_path);
+        let (config, config_file) = open_config(paths::config_file());
         seed_presets(&paths::presets_file());
-        let profiles_path = paths::profiles_file();
-        let profiles = shell::read_profiles(&profiles_path);
+        let (profiles, profiles_file) = open_profiles(paths::profiles_file());
         let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
         let tokens = Tokens::builtin();
         let cues = Arc::new(WasapiPlayer::start(
             Arc::clone(&clock),
             config.sound.master_volume.get(),
-            Box::new(move |rate| {
-                let mut tokens = tokens.clone();
-                tokens.sfx.sample_rate = rate;
-                tokens
-                    .sfx
-                    .cue
-                    .iter()
-                    .map(|(name, cue)| {
-                        let rendered = glint_ui::sfx::render(&tokens, cue);
-                        (name.clone(), Arc::from(rendered.samples))
-                    })
-                    .collect()
-            }),
+            Box::new(move |rate| glint_ui::sfx::render_all(&tokens, rate)),
         ));
 
         let (tx, rx) = mpsc::channel();
@@ -94,8 +73,8 @@ mod windows_main {
             tx.clone(),
             Arc::clone(&clock),
             Arc::clone(&shared),
-            config_path,
-            profiles_path,
+            config_file,
+            profiles_file,
         ) {
             Ok(hwnd) => hwnd,
             Err(error) => {
@@ -103,7 +82,10 @@ mod windows_main {
                 return ExitCode::FAILURE;
             }
         };
-        let platform = platform::WindowsPlatform::new(hwnd, shared, Arc::clone(&clock));
+        let window = hwnd.0 as isize;
+        let closing = Arc::clone(&shared);
+        let platform =
+            platform::WindowsPlatform::new(hwnd, Arc::clone(&shared), Arc::clone(&clock));
         let deps = Deps {
             clock,
             wall: Arc::new(time::LocalWallClock),
@@ -113,13 +95,24 @@ mod windows_main {
         let control = std::thread::Builder::new()
             .name("glint-control".into())
             .spawn(move || {
-                let mut service = Service::new(config, platform, deps, control_tx);
-                // Before any window is judged, so the first capture has its profile.
-                if let Some(profiles) = profiles {
-                    service.handle(Event::Profiles(profiles));
+                let ended = caught(|| {
+                    let mut service = Service::new(config, platform, deps, control_tx);
+                    // Before any window is judged, so the first capture has its profile.
+                    if let Some(profiles) = profiles {
+                        service.handle(Event::Profiles(profiles));
+                    }
+                    service.run(&rx);
+                });
+                // Without its loop the service would hold its place and do nothing;
+                // gone, the app starts another.
+                if ended.is_err() {
+                    shell::close(window, &closing);
                 }
-                service.run(&rx);
             });
+        if let Err(error) = &control {
+            tracing::error!(%error, "control thread not started");
+            shell::close(window, &shared);
+        }
 
         let stop = Arc::new(AtomicBool::new(false));
         let pipe_name = pipe::name(None);
@@ -171,20 +164,41 @@ mod windows_main {
         }
     }
 
+    /// The config, and its file to poll. One that could not be used is read again at
+    /// the first poll, which tells why, or finds it let go by who held it.
+    fn open_config(path: PathBuf) -> (Config, shell::SettingsFile) {
+        let taken = shell::modified(&path);
+        let config = load_config(&path);
+        let taken = taken.filter(|_| config.is_some());
+        let file = shell::SettingsFile::new(path, taken, false);
+        (config.unwrap_or_default(), file)
+    }
+
+    /// The profiles, if there are any, and their file to poll, as [`open_config`]
+    /// does the config.
+    fn open_profiles(
+        path: PathBuf,
+    ) -> (Option<Result<Box<Profiles>, String>>, shell::SettingsFile) {
+        let taken = shell::modified(&path);
+        let profiles = shell::read_profiles(&path);
+        let taken = taken.filter(|_| matches!(profiles, Some(Ok(_))));
+        (profiles, shell::SettingsFile::new(path, taken, true))
+    }
+
     /// The config file, created with every default on first run. A file that cannot
-    /// be used is left untouched and the defaults run instead.
-    fn load_config(path: &std::path::Path) -> Config {
+    /// be used is left untouched: `None`, and the defaults run instead.
+    fn load_config(path: &std::path::Path) -> Option<Config> {
         match std::fs::read_to_string(path) {
             Ok(text) => match load::<Config>(&text) {
                 Ok(loaded) => {
                     if !loaded.unknown_keys.is_empty() {
                         tracing::warn!(keys = ?loaded.unknown_keys, "unknown config keys ignored");
                     }
-                    loaded.value
+                    Some(loaded.value)
                 }
                 Err(error) => {
                     tracing::error!(%error, "config.toml not used; running with defaults");
-                    Config::default()
+                    None
                 }
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -200,11 +214,11 @@ mod windows_main {
                     }
                     Err(error) => tracing::warn!(%error, "default config not serialized"),
                 }
-                config
+                Some(config)
             }
             Err(error) => {
                 tracing::error!(%error, "config.toml unreadable; running with defaults");
-                Config::default()
+                None
             }
         }
     }

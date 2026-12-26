@@ -1,8 +1,11 @@
-//! File writes that never leave a half-written file behind.
+//! File writes that never leave a half-written file behind, and the folder
+//! listings the app and the service both read.
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+
+use crate::schema::{Schema, version_of};
 
 /// Writes `bytes` to `path` atomically: write a temporary file in the same directory,
 /// flush it to disk, then rename it over `path`.
@@ -16,6 +19,40 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+/// Writes `text`, a whole file of schema `T`, over the one at `path`, as
+/// [`atomic_write`] does. One of an older version there is kept beside it first, as
+/// `<stem>.v<version>.<extension>`: the Glint that wrote it cannot read the new one, and
+/// would start over from its defaults. Only once: the first kept of a version stays.
+pub fn rewrite<T: Schema>(path: &Path, text: &str) -> io::Result<()> {
+    let old = match fs::read(path) {
+        Ok(old) => old,
+        Err(error) if not_there(&error) => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    let version = std::str::from_utf8(&old).ok().and_then(version_of::<T>);
+    if let Some(version) = version.filter(|version| *version < T::VERSION) {
+        let kept = path.with_extension(format!("v{version}.{}", T::FORMAT.extension()));
+        let written = NewFile::create(&kept).and_then(|mut file| {
+            file.write_all(&old)?;
+            file.commit()
+        });
+        match written {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+            Ok(()) | Err(_) => {}
+        }
+    }
+    atomic_write(path, text.as_bytes())
+}
+
+/// "No such file" to Windows (`ERROR_FILE_NOT_FOUND`) and Unix (`ENOENT`) alike.
+const NO_SUCH_FILE: i32 = 2;
+
+/// Whether `error` says the folder answered and the file is not in it. The error's
+/// kind says so of a drive or a share away for a moment too.
+pub fn not_there(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(NO_SUCH_FILE)
 }
 
 fn write_and_sync(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -39,6 +76,22 @@ fn temp_path(path: &Path) -> io::Result<PathBuf> {
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let temp_name = format!(".{}.{}.{n}.tmp", name.to_string_lossy(), std::process::id());
     Ok(path.with_file_name(temp_name))
+}
+
+/// Whether `name` is a temporary file of [`atomic_write`] or [`NewFile`] made by a
+/// process other than `own_pid`: once that process is gone, a write that never
+/// finished.
+pub fn left_by_another(name: &str, own_pid: u32) -> bool {
+    let Some(inner) = name.strip_prefix('.').and_then(|n| n.strip_suffix(".tmp")) else {
+        return false;
+    };
+    let mut parts = inner.rsplitn(3, '.');
+    let (Some(n), Some(pid), Some(target)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    !target.is_empty()
+        && n.parse::<u64>().is_ok()
+        && pid.parse::<u32>().is_ok_and(|pid| pid != own_pid)
 }
 
 /// A new file written in place of nothing: streamed into a temporary file beside the
@@ -122,7 +175,11 @@ impl Drop for NewFile {
 fn move_no_clobber(from: &Path, to: &Path) -> io::Result<()> {
     match fs::hard_link(from, to) {
         Ok(()) => {
-            fs::remove_file(from)?;
+            // The file has its name: it is written. A temporary name that cannot
+            // go yet (a scanner holding it) is swept when the service next starts.
+            if let Err(error) = fs::remove_file(from) {
+                tracing::warn!(%error, temp = %from.display(), "a temporary name stays");
+            }
             Ok(())
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
@@ -138,11 +195,58 @@ fn move_no_clobber(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// The pictures a slideshow's folder holds, in the order they show, as paths. One on
+/// a share that is off may wait out the network.
+pub fn slides_in(folder: &str) -> io::Result<Vec<String>> {
+    let names = fs::read_dir(folder)?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    let slides = crate::scene::slides_of(names).into_iter();
+    Ok(slides
+        .map(|name| Path::new(folder).join(name).to_string_lossy().into_owned())
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{NewFile, atomic_write};
+    use super::{NewFile, atomic_write, left_by_another, move_no_clobber, slides_in, temp_path};
     use std::fs;
     use std::io::{ErrorKind, Write};
+
+    #[test]
+    fn a_temporary_file_is_known_by_its_maker() {
+        let own = std::process::id();
+        let temp = temp_path(std::path::Path::new("C:/Clips/Game/a.mp4")).expect("a name");
+        let name = temp
+            .file_name()
+            .expect("named")
+            .to_string_lossy()
+            .into_owned();
+        assert!(!left_by_another(&name, own), "{name}: this process's");
+        assert!(
+            left_by_another(&name, own.wrapping_add(1)),
+            "{name}: another's"
+        );
+        assert!(left_by_another(
+            ".a.b.mp4.12.3.tmp",
+            own.wrapping_add(1).max(13)
+        ));
+        for not_temp in [
+            "a.mp4",
+            ".a.mp4",
+            ".a.mp4.tmp",
+            "..12.3.tmp",
+            ".a.mp4.x.3.tmp",
+            "a.mp4.12.3.tmp",
+        ] {
+            assert!(
+                !left_by_another(not_temp, own.wrapping_add(1)),
+                "{not_temp}"
+            );
+        }
+    }
 
     #[test]
     fn writes_and_replaces_without_leftovers() {
@@ -153,6 +257,29 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"second");
         let entries: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert_eq!(entries.len(), 1, "temporary files must not be left behind");
+    }
+
+    /// Once the file has its name it is written, whatever becomes of the
+    /// temporary name: here it is held open as a virus scanner holds a new file,
+    /// reading and writing shared, deleting not.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_has_its_name_is_moved_though_its_temporary_name_stays() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ_WRITE: u32 = 1 | 2;
+        let dir = tempfile::tempdir().unwrap();
+        let temp = dir.path().join(".clip.mp4.1.0.tmp");
+        let target = dir.path().join("clip.mp4");
+        fs::write(&temp, b"clip").unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_WRITE)
+            .open(&temp)
+            .unwrap();
+        let moved = move_no_clobber(&temp, &target);
+        drop(held);
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(fs::read(&target).unwrap(), b"clip");
     }
 
     #[test]
@@ -194,5 +321,28 @@ mod tests {
         file.write_all(b"partial").unwrap();
         drop(file);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_slideshow_shows_its_folder_s_pictures_by_name() {
+        let dir = tempfile::tempdir().expect("a folder");
+        for name in ["b.PNG", "a.jpg", "notes.txt"] {
+            fs::write(dir.path().join(name), b"x").expect("written");
+        }
+        fs::create_dir(dir.path().join("c.png")).expect("a folder named like a picture");
+        let folder = dir.path().to_string_lossy().into_owned();
+        let shown: Vec<String> = slides_in(&folder)
+            .expect("listed")
+            .iter()
+            .map(|p| {
+                std::path::Path::new(p)
+                    .file_name()
+                    .expect("named")
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(shown, ["a.jpg", "b.PNG"]);
+        assert!(slides_in(&dir.path().join("gone").to_string_lossy()).is_err());
     }
 }

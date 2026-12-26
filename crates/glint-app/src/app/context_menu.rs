@@ -28,6 +28,8 @@ enum Thing {
     Title(usize),
     /// A source of Studio's scene, on the canvas or in the list.
     Source(usize),
+    /// A game in Studio's open chooser (an index into [`App::chooser`]).
+    Game(usize),
 }
 
 impl App {
@@ -61,7 +63,9 @@ impl App {
         now: Timestamp,
     ) -> Vec<Cmd> {
         // Not while the hand holds something, the search is open or first run asks.
-        if self.pressed.is_some() || self.palette.open || self.first_run.is_some() {
+        // A clip full screen has its controls alone.
+        let busy = self.pressed.is_some() || self.palette.open || self.first_run.is_some();
+        if busy || self.bare() {
             return Vec::new();
         }
         // An open one closes. On nothing with a menu, that is all: what is being
@@ -74,25 +78,20 @@ impl App {
         if entries.is_empty() {
             return Vec::new();
         }
-        // Whatever else was open closes, what was typed kept, as a press away does.
-        let mut out = self.commit_typing(now);
-        if self.words.is_some() {
-            out.extend(self.commit_words(now));
-        }
-        if self.scene_name.is_some() {
-            out.extend(self.commit_name(now));
-        }
-        if self.editor.as_ref().is_some_and(|e| e.drafting.is_some()) {
-            out.extend(self.commit_title(now));
-        }
-        self.menu = None;
-        self.popover = None;
-        if let Some(e) = self.editor.as_mut() {
-            e.knob = None;
+        // A game's menu opens over the chooser, which stays to show whose it is.
+        let chooser = matches!(thing, Thing::Game(_)).then(|| self.popover.clone());
+        let mut out = self.close_for_menu(now);
+        if let Some(popover) = chooser {
+            self.popover = popover;
         }
         self.choose_thing(thing, now);
         let clip = match thing {
             Thing::Card(i) => self.clips.index.entries.get(i).map(|e| e.id.clone()),
+            _ => None,
+        };
+        // It acts on the game it was opened on, whatever the list becomes.
+        let offered = match thing {
+            Thing::Game(i) => self.chooser().games.into_iter().nth(i).map(|g| g.exe),
             _ => None,
         };
         self.context = Some(Context {
@@ -100,8 +99,21 @@ impl App {
             entries,
             lit: keyboard.then_some(0),
             clip,
+            offered: offered.into_iter().collect(),
         });
         out.push(Cmd::Cue(cue::SELECT));
+        out
+    }
+
+    /// Whatever else is open closes before a menu opens, what was typed kept, as a
+    /// press away does.
+    pub(super) fn close_for_menu(&mut self, now: Timestamp) -> Vec<Cmd> {
+        let out = self.keep_typed(now);
+        self.menu = None;
+        self.popover = None;
+        if let Some(e) = self.editor.as_mut() {
+            e.knob = None;
+        }
         out
     }
 
@@ -114,10 +126,15 @@ impl App {
                 | Target::CardStar(i)
                 | Target::CardRename(i)
                 | Target::CardShare(i)
+                | Target::CardCopy(i)
+                | Target::CardReveal(i)
                 | Target::CardTrash(i),
-            ) if self.clips.opened.is_none() => Some(Thing::Card(i)),
-            (Tab::Clips, _) if self.clips.opened.is_some() => {
+            ) if self.clips.showing().is_none() => Some(Thing::Card(i)),
+            (Tab::Clips, _) if self.clips.showing().is_some() => {
                 self.editor_thing_at(target, layout, tokens)
+            }
+            (Tab::Studio, Target::Choose(i)) if self.popover == Some(super::Popover::Games) => {
+                Some(Thing::Game(i))
             }
             (Tab::Studio, Target::Source(i) | Target::Eye(i)) => Some(Thing::Source(i)),
             (Tab::Studio, Target::Canvas) => {
@@ -152,7 +169,7 @@ impl App {
     /// What is selected, for the menu key, and where it is.
     fn selected_thing(&self, layout: &Layout) -> Option<(Thing, Rect)> {
         match self.tab {
-            Tab::Clips if self.clips.opened.is_none() => {
+            Tab::Clips if self.clips.showing().is_none() => {
                 let id = self.clips.selected.as_ref()?;
                 let i = self.clips.index.entries.iter().position(|e| &e.id == id)?;
                 Some((Thing::Card(i), layout.clips.spot(i)?.rect))
@@ -202,7 +219,7 @@ impl App {
                     self.clips.choose(&id, false);
                 }
             }
-            Thing::Clip => {}
+            Thing::Clip | Thing::Game(_) => {}
             Thing::Piece(i) => {
                 if let Some(e) = self.editor.as_mut() {
                     e.selected = Some(i);
@@ -307,6 +324,30 @@ impl App {
                 Entry::press(Icon::Minus, strings::SMALLER, Target::TitleSize(false)),
                 Entry::key(Icon::Trash, strings::DELETE, Key::Delete, none),
             ],
+            Thing::Game(i) => {
+                let Some(game) = self.chooser().games.into_iter().nth(i) else {
+                    return Vec::new();
+                };
+                if game.exe.is_empty() {
+                    return Vec::new();
+                }
+                // The game being captured is back at once: it is ignored, not
+                // removed.
+                let mut out = Vec::new();
+                if !self.target_exe().eq_ignore_ascii_case(&game.exe) {
+                    out.push(Entry::press(
+                        Icon::Hidden,
+                        strings::REMOVE,
+                        Target::ForgetGame(0),
+                    ));
+                }
+                out.push(Entry::press(
+                    Icon::Ignore,
+                    strings::IGNORE,
+                    Target::IgnoreGame(0),
+                ));
+                out
+            }
             Thing::Source(i) => {
                 let sources = self.studio.profile.sources();
                 let Some(source) = sources.get(i) else {
@@ -365,9 +406,33 @@ impl App {
         layout: &Layout,
         tokens: &Tokens,
     ) -> Vec<Cmd> {
-        let Some(entry) = self.context.take().and_then(|c| c.entries.get(i).copied()) else {
+        let Some(menu) = self.context.take() else {
             return Vec::new();
         };
+        let Some(entry) = menu.entries.get(i).cloned() else {
+            return Vec::new();
+        };
+        // A game list's entry adds the program it showed.
+        // So does a chooser row's, to the game it showed.
+        match entry.does {
+            Does::Press(Target::AddSeenGame(list, k)) => {
+                return match menu.offered.get(k) {
+                    Some(exe) => self.add_game(list, exe.clone()),
+                    None => Vec::new(),
+                };
+            }
+            Does::Press(Target::ForgetGame(k) | Target::IgnoreGame(k)) => {
+                let Some(exe) = menu.offered.get(k).cloned() else {
+                    return Vec::new();
+                };
+                return if matches!(entry.does, Does::Press(Target::ForgetGame(_))) {
+                    self.forget_game(&exe)
+                } else {
+                    self.ignore_game(&exe)
+                };
+            }
+            _ => {}
+        }
         match entry.does {
             Does::Press(target) => self.activate(target, now, layout, tokens),
             Does::Key(key, mods) => self.key(key, mods, now, tokens, layout),

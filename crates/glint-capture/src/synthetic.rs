@@ -7,7 +7,7 @@ use std::time::Duration;
 use glint_core::clock::{Clock, Timestamp};
 use glint_core::media::Bgra;
 
-use crate::{CaptureError, CaptureSource, Frame};
+use crate::{CaptureError, CaptureSource, Frame, Reading, read};
 
 /// Distinct frames generated up front and cycled, so producing a frame costs nothing.
 const CYCLE: u32 = 60;
@@ -78,8 +78,8 @@ impl CaptureSource for Resizing {
         }
     }
 
-    fn thumbnail(&mut self, image: &Bgra) -> Option<Bgra> {
-        Some(image.clone())
+    fn thumbnail(&mut self, image: &Bgra) -> Option<Reading> {
+        Some(read(image.clone()))
     }
 }
 
@@ -199,8 +199,8 @@ impl CaptureSource for Synthetic {
         }))
     }
 
-    fn thumbnail(&mut self, image: &Bgra) -> Option<Bgra> {
-        Some(image.clone())
+    fn thumbnail(&mut self, image: &Bgra) -> Option<Reading> {
+        Some(read(image.clone()))
     }
 }
 

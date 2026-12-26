@@ -18,6 +18,7 @@
 
 pub mod amf_plan;
 pub mod audio;
+pub mod ff_plan;
 pub mod mf_plan;
 pub mod pick;
 pub mod software;
@@ -27,7 +28,13 @@ pub mod x264_plan;
 #[cfg(windows)]
 pub mod amf;
 #[cfg(windows)]
+mod class;
+#[cfg(windows)]
 pub mod download;
+#[cfg(windows)]
+pub mod ff;
+#[cfg(windows)]
+pub mod fine_timer;
 #[cfg(windows)]
 pub mod gpu;
 #[cfg(windows)]
@@ -38,6 +45,8 @@ pub mod mf_decode;
 pub mod mf_encode;
 #[cfg(windows)]
 pub mod mf_video;
+#[cfg(any(windows, test))]
+mod turns;
 #[cfg(windows)]
 pub mod upload;
 
@@ -191,6 +200,12 @@ pub trait Encoder: Send {
     /// The settings it was opened with.
     fn settings(&self) -> Settings;
 
+    /// Whether the graphics card does the work, so that encoding takes next to nothing
+    /// of the thread that asks for it.
+    fn on_the_card(&self) -> bool {
+        false
+    }
+
     /// Encodes one frame captured at `time`. `keyframe` forces a random-access point.
     /// Output arrives through [`Encoder::receive`], possibly a few frames later.
     fn encode(
@@ -224,6 +239,10 @@ impl<E: Encoder + ?Sized> Encoder for Box<E> {
         (**self).settings()
     }
 
+    fn on_the_card(&self) -> bool {
+        (**self).on_the_card()
+    }
+
     fn encode(
         &mut self,
         image: &E::Image,
@@ -239,5 +258,55 @@ impl<E: Encoder + ?Sized> Encoder for Box<E> {
 
     fn flush(&mut self) -> Result<Vec<Packet>, EncodeError> {
         (**self).flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An encoder that makes nothing, on the card or not.
+    struct Stub(bool);
+
+    impl Encoder for Stub {
+        type Image = ();
+
+        fn stream(&self) -> StreamInfo {
+            self.settings().stream()
+        }
+
+        fn backend(&self) -> String {
+            String::new()
+        }
+
+        fn settings(&self) -> Settings {
+            Settings::from_config(&glint_core::config::Encode::default(), 64, 64, 60)
+        }
+
+        fn on_the_card(&self) -> bool {
+            self.0
+        }
+
+        fn encode(&mut self, (): &(), _: Timestamp, _: bool) -> Result<(), EncodeError> {
+            Ok(())
+        }
+
+        fn receive(&mut self) -> Result<Option<Packet>, EncodeError> {
+            Ok(None)
+        }
+
+        fn flush(&mut self) -> Result<Vec<Packet>, EncodeError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_boxed_encoder_works_where_the_one_inside_does() {
+        for card in [true, false] {
+            let boxed: Box<dyn Encoder<Image = ()>> = Box::new(Stub(card));
+            assert_eq!(boxed.on_the_card(), card);
+            // Boxed again, as a recording holds it.
+            assert_eq!(Encoder::on_the_card(&Box::new(boxed)), card);
+        }
     }
 }

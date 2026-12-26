@@ -163,7 +163,7 @@ fn main() -> std::process::ExitCode {
             let held = !glint_core::config::PRE_ANALYSIS
                 && settings != Settings::from_config(&encode, w, h, 60);
             match probe(&device, settings, frames) {
-                Ok(p) => {
+                Ok((p, input)) => {
                     let taken = p.settings == settings;
                     failed |= !taken && !held;
                     if !taken
@@ -186,7 +186,7 @@ fn main() -> std::process::ExitCode {
                         p.bytes,
                         p.keyframes,
                         f64::from(p.frames) / p.elapsed.as_secs_f64().max(1e-9),
-                        p.input,
+                        input,
                     );
                 }
                 Err(error) => {

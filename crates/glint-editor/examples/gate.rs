@@ -6,8 +6,8 @@
 //! - `a-keyframes.mp4`: a cut on keyframes. Every video and audio sample must equal
 //!   the clip's byte for byte, nothing re-encoded; timed.
 //! - `b-mid-gop.mp4`: a cut between keyframes. Only the frames up to the next
-//!   keyframe are re-encoded; each exported frame must look most like the clip's
-//!   frame it should be (PSNR against it and its neighbours).
+//!   keyframe are re-encoded (all of an AV1 clip's); each exported frame must look
+//!   most like the clip's frame it should be (PSNR against it and its neighbours).
 //! - `c-tall.mp4`: a 9:16 crop. Re-encoded whole; it must decode frame for frame at
 //!   the crop's size, each frame matching the clip's frame cropped.
 //! - `d-mix.mp4`: two pieces with a gap and the first track at half volume. The
@@ -21,6 +21,11 @@
 //!   clip's own pictures. It must beat its neighbours' samples, the same frame
 //!   unmixed, and the same frame untitled. That needs a clip whose frames differ
 //!   (`amf_clip ... moving`).
+//!
+//! - `g-small-<encoder>.mp4`: the whole clip as the smallest share, 360p at 30 fps and
+//!   150 kbit/s, on Glint's pick, Windows' software encoder and an x264 where there is
+//!   one. It must last as long as the clip and show each picture when the clip does,
+//!   whatever the encoder left out to hold the bitrate, which it says.
 //!
 //! Then it reads the timeline's filmstrip: a picture per keyframe, fitted
 //! to the lane, in time order; timed.
@@ -54,13 +59,14 @@ mod gate {
     use std::path::{Path, PathBuf};
     use std::time::Instant;
 
+    use glint_core::config::EncoderChoice;
     use glint_core::edits::{
         Aspect, Blend, CropKey, EditList, Piece, Title, TrackEdit, Transition,
     };
-    use glint_core::media::Bgra;
+    use glint_core::media::{Bgra, Codec};
     use glint_editor::plan::Mode;
     use glint_editor::win::WinBackend;
-    use glint_editor::{Exported, Plan, Source, export, plan};
+    use glint_editor::{Exported, Plan, Render, Source, export, plan, render};
     use glint_encode::mf_decode::AacDecoder;
     use glint_mux::mp4::{AudioTrack, File, SampleInfo, index};
 
@@ -104,13 +110,19 @@ mod gate {
         out: &Path,
     ) -> Result<(Exported, Plan, f64), String> {
         let plan = plan(&clip.file, &clip.file.audio, edits).map_err(|e| e.to_string())?;
-        let (done, ms) = run_plan(clip, &plan, out)?;
+        let (done, ms) = run_plan(clip, &plan, out, EncoderChoice::Auto)?;
         Ok((done, plan, ms))
     }
 
-    /// Runs `plan` on `clip` into `out`; returns what was written and how long.
-    fn run_plan(clip: &Clip, plan: &Plan, out: &Path) -> Result<(Exported, f64), String> {
-        let mut backend = backend(clip)?;
+    /// Runs `plan` on `clip` into `out` with `choice`'s encoder; returns what was written
+    /// and how long.
+    fn run_plan(
+        clip: &Clip,
+        plan: &Plan,
+        out: &Path,
+        choice: EncoderChoice,
+    ) -> Result<(Exported, f64), String> {
+        let mut backend = backend(clip)?.choosing(choice);
         let video_data = FsFile::open(&clip.path).map_err(|e| e.to_string())?;
         let audio_data = FsFile::open(&clip.path).map_err(|e| e.to_string())?;
         let target = BufWriter::new(FsFile::create(out).map_err(|e| e.to_string())?);
@@ -144,7 +156,7 @@ mod gate {
     }
 
     /// Each frame `plan` puts in the export, as its steps say.
-    fn wants(plan: &Plan) -> Vec<Want> {
+    fn wants(plan: &Plan, clip: &Clip) -> Vec<Want> {
         use glint_editor::plan::Step;
         let mut out = Vec::new();
         for step in &plan.steps {
@@ -160,10 +172,13 @@ mod gate {
                     mix: None,
                 })),
                 Step::Run { run, frames, mix } => {
+                    let shows = |run: glint_editor::plan::Run, k| {
+                        run.sample(k, &clip.file.samples, plan.frame_ticks)
+                    };
                     for k in 0..u64::from(frames) {
                         out.push(Want {
-                            sample: Some(run.sample(k)),
-                            mix: mix.map(|m| (m.with.map(|w| w.sample(k)), m.ramp.at(k))),
+                            sample: Some(shows(run, k)),
+                            mix: mix.map(|m| (m.with.map(|w| shows(w, k)), m.ramp.at(k))),
                         });
                     }
                 }
@@ -221,7 +236,7 @@ mod gate {
         plan: &Plan,
     ) -> Result<Result<Planned, String>, String> {
         use glint_editor::soft::{blend, overlay};
-        let wants = wants(plan);
+        let wants = wants(plan, clip);
         let mut needed = std::collections::BTreeSet::new();
         let last = clip.file.samples.len() - 1;
         for w in &wants {
@@ -480,6 +495,54 @@ mod gate {
             .collect()
     }
 
+    /// G: the whole clip as the smallest share, on `choice`'s encoder.
+    fn smallest_share(
+        clip: &Clip,
+        out: &Path,
+        choice: EncoderChoice,
+        ok: &mut bool,
+    ) -> Result<(), String> {
+        const SHORT: u32 = 360;
+        const FPS: u32 = 30;
+        let f = &clip.file;
+        let whole = edits(f, &[(0, 0, f.samples.len())]);
+        let base = plan(f, &f.audio, &whole).map_err(|e| e.to_string())?;
+        let ((w, h), short) = (base.size, base.size.0.min(base.size.1));
+        let small = Render {
+            codec: Codec::H264,
+            bitrate: 150_000,
+            size: ((w * SHORT / short) & !1, (h * SHORT / short) & !1),
+            every: base.settings.fps.div_ceil(FPS),
+        };
+        let plan = render(f, &f.audio, &whole, &[], &small).map_err(|e| e.to_string())?;
+        println!("g: {choice:?} at {:?} and 150 kbit/s", small.size);
+        let path = out.join(format!("g-small-{choice:?}.mp4"));
+        let (done, ms) = run_plan(clip, &plan, &path, choice)?;
+        println!(
+            "  {} of {} frames, {} left out, {} bytes, {ms:.0} ms",
+            done.frames,
+            plan.frames,
+            plan.frames - done.frames,
+            done.bytes,
+        );
+        let back = open(&path)?;
+        let us = |ticks: u64, file: &File| ticks * 1_000_000 / u64::from(file.track.timescale);
+        let last = back.file.samples.last().ok_or("no pictures")?;
+        let end = us(last.time + u64::from(last.duration), &back.file);
+        let off = end.abs_diff(plan.duration_us);
+        println!("  ends {off} us from the clip's end");
+        check(ok, off <= 1000, "as long as the clip");
+        let starts: Vec<u64> = f.samples.iter().map(|s| us(s.time, f)).collect();
+        let kept = |s: &SampleInfo| {
+            let at = us(s.time, &back.file);
+            let near = starts.partition_point(|t| t + 500 < at);
+            starts.get(near).is_some_and(|t| t.abs_diff(at) <= 500)
+        };
+        let all = back.file.samples.iter().all(kept);
+        check(ok, all, "each picture starts with one of the clip's");
+        Ok(())
+    }
+
     fn edits(file: &File, list: &[(u64, usize, usize)]) -> EditList {
         let mut e = EditList::new("clip.mp4", 0, file.audio.len());
         e.pieces = pieces_us(file, list);
@@ -557,6 +620,14 @@ mod gate {
         }
         check(&mut ok, ms < 1000.0, "under a second");
 
+        // An AV1 clip's pictures are copied all or none.
+        let whole = f.track.codec == glint_core::media::Codec::Av1;
+        let (partly, partly_says) = if whole {
+            (Mode::Full, "encoded whole")
+        } else {
+            (Mode::Smart, "smart render")
+        };
+
         // B: between keyframes.
         let (from, to) = (k1 + 7, k2 + 11);
         println!("b: mid-GOP cut, samples {from}..{to}");
@@ -570,14 +641,12 @@ mod gate {
             ms,
             String::from_utf8_lossy(&done.sample_entry)
         );
-        check(&mut ok, plan.mode == Mode::Smart, "smart render");
+        check(&mut ok, plan.mode == partly, partly_says);
+        let encoded = if whole { to - from } else { next_key - from };
         check(
             &mut ok,
-            done.encoded as usize == next_key - from,
-            &format!(
-                "only the {} frames to the next keyframe re-encoded",
-                next_key - from
-            ),
+            done.encoded as usize == encoded,
+            &format!("only {encoded} frames re-encoded"),
         );
         let back = open(&b)?;
         check(
@@ -596,7 +665,7 @@ mod gate {
             // In band, a copied keyframe carries the clip's parameter sets first.
             same &= o == s || o.ends_with(&s);
         }
-        check(&mut ok, same, "copied samples keep their bytes");
+        check(&mut ok, same || whole, "copied samples keep their bytes");
         match frames_match(&clip, &back, from, copied + 3, None)? {
             Ok(scores) => {
                 let min = scores[..copied].iter().copied().fold(f64::MAX, f64::min);
@@ -750,12 +819,13 @@ mod gate {
         let at = plan.titles[0].place((w, h), (w / 4, h / 4));
         plan.titles[0].picture = Some((block, at));
         let fb = out.join("f-blends.mp4");
-        let (done, ms) = run_plan(&clip, &plan, &fb)?;
+        let (done, ms) = run_plan(&clip, &plan, &fb, EncoderChoice::Auto)?;
         println!(
             "  {} frames, {} re-encoded, {:.0} ms",
             done.frames, done.encoded, ms
         );
-        check(&mut ok, plan.mode == Mode::Smart, "smart render");
+        // Every frame of it is changed: nothing is left to copy.
+        check(&mut ok, plan.mode == Mode::Full, "encoded whole");
         let back = open(&fb)?;
         match frames_as_planned(&clip, &back, &plan)? {
             Ok(Planned {
@@ -776,6 +846,10 @@ mod gate {
                 check(&mut ok, true, "every frame as planned");
             }
             Err(why) => check(&mut ok, false, &why),
+        }
+
+        for offer in glint_encode::gpu::offers() {
+            smallest_share(&clip, &out, offer.choice, &mut ok)?;
         }
 
         // E: the timeline's filmstrip, a picture per keyframe.

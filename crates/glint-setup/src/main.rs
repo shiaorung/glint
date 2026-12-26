@@ -9,7 +9,11 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+#[cfg(windows)]
+use glint_setup::install::{Quit, World};
 use glint_setup::plan::{self, Mode};
+#[cfg(windows)]
+use glint_setup::win;
 
 /// The payload `cargo xtask package` built in (empty in any other build).
 #[cfg(windows)]
@@ -49,6 +53,17 @@ fn run(mode: &Mode) -> ExitCode {
             };
         }
     };
+    // The copy that uninstalls waits for the kept setup that started it.
+    let wait = match mode {
+        Mode::Uninstall { dir: Some(_) } => CLAIM_WAIT,
+        Mode::Install { .. } | Mode::Uninstall { dir: None } | Mode::Check => {
+            std::time::Duration::ZERO
+        }
+    };
+    let Some(_claim) = win::Claim::take(SETUP_MUTEX, wait) else {
+        tracing::warn!("another setup is at work");
+        return ExitCode::SUCCESS;
+    };
     // Retry runs the whole step again: each part of it is safe to repeat.
     loop {
         let done = match mode {
@@ -74,9 +89,18 @@ fn run(_mode: &Mode) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// How long a running Glint gets to quit.
+/// Held by the setup at work, one in the session.
 #[cfg(windows)]
-const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const SETUP_MUTEX: &str = r"Local\Glint.Setup";
+
+/// How long the copy that uninstalls waits for the setup that started it to end.
+#[cfg(windows)]
+const CLAIM_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long each of a running Glint's programs gets to quit: as long as the app itself
+/// waits for the last edits to be written.
+#[cfg(windows)]
+const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The programs this setup carries, checked whole.
 #[cfg(windows)]
@@ -90,55 +114,113 @@ fn carried() -> Result<Vec<glint_setup::payload::File>, String> {
     Ok(files)
 }
 
+/// This user's Windows, with Glint in `dir`.
+#[cfg(windows)]
+struct Here {
+    dir: PathBuf,
+}
+
+#[cfg(windows)]
+impl World for Here {
+    fn close_app(&mut self) -> Quit {
+        let quit = win::close_app(&self.dir, QUIT_WAIT);
+        if quit == Quit::StillEnding {
+            tracing::warn!("the app did not close");
+        }
+        quit
+    }
+
+    fn stop_service(&mut self) -> Quit {
+        let quit = win::stop_service(&self.dir, plan::SERVICE_WINDOW, QUIT_WAIT);
+        if matches!(quit, Quit::StillEnding | Quit::Hung) {
+            tracing::warn!(?quit, "the service did not quit");
+        }
+        quit
+    }
+
+    fn end(&mut self, program: &str) -> Quit {
+        let quit = win::end(&self.dir, program);
+        tracing::warn!(program, ?quit, "ended, as it did not quit");
+        quit
+    }
+
+    fn start(&mut self, program: &str) -> Result<(), String> {
+        std::process::Command::new(self.dir.join(program))
+            .current_dir(&self.dir)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("open {program}: {e}"))
+    }
+
+    fn add_shortcut(&mut self) -> Result<(), String> {
+        win::shortcut(
+            &win::start_menu()?.join(plan::SHORTCUT),
+            &self.dir.join(plan::APP_EXE),
+            &self.dir,
+            &self.dir.join(plan::ICON),
+        )
+    }
+
+    fn remove_shortcut(&mut self) -> Result<(), String> {
+        let lnk = win::start_menu()?.join(plan::SHORTCUT);
+        if lnk.exists() {
+            std::fs::remove_file(&lnk).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn add_entry(&mut self, bytes: u64) -> Result<(), String> {
+        win::write_values(
+            plan::UNINSTALL_KEY,
+            &plan::uninstall_values(&self.dir, env!("CARGO_PKG_VERSION"), bytes),
+        )
+    }
+
+    fn remove_entry(&mut self) -> Result<(), String> {
+        win::delete_key(plan::UNINSTALL_KEY)
+    }
+
+    fn hand_over(&mut self) -> Result<(), String> {
+        let me = std::env::current_exe().map_err(|e| e.to_string())?;
+        let copy = std::env::temp_dir().join(format!("glint-uninstall-{}.exe", std::process::id()));
+        std::fs::copy(&me, &copy).map_err(|e| format!("copy the setup: {e}"))?;
+        std::process::Command::new(&copy)
+            .args(["--uninstall", "--dir"])
+            .arg(&self.dir)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("start the setup's copy: {e}"))
+    }
+
+    fn remove_startup(&mut self) -> Result<(), String> {
+        // Only if it starts this install's service.
+        if win::read_text(RUN_KEY, RUN_VALUE).is_some_and(|c| plan::runs_from(&c, &self.dir)) {
+            win::delete_value(RUN_KEY, RUN_VALUE)?;
+            win::delete_value(APPROVED_KEY, RUN_VALUE)?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(windows)]
 fn install(quiet: bool) -> Result<(), String> {
-    use glint_setup::{files, win};
     let carried = carried()?;
     let dir = plan::install_dir(&win::user_programs(true)?);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    files::clear_leftovers(&dir);
-
-    // A running Glint is asked to quit first, as its own Quit would.
-    if !win::stop_service(plan::SERVICE_WINDOW, QUIT_WAIT) {
-        tracing::warn!("the service did not quit; its file moves aside");
-    }
-    if !win::close_windows_of(&dir.join(plan::APP_EXE), QUIT_WAIT) {
-        tracing::warn!("the app did not close; its file moves aside");
-    }
-
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let setup = std::fs::read(&me).map_err(|e| e.to_string())?;
-    let mut size = setup.len() as u64;
-    for file in &carried {
-        files::put(&dir, &file.name, &file.bytes).map_err(|e| format!("{}: {e}", file.name))?;
-        size += file.bytes.len() as u64;
-        tracing::info!(name = %file.name, bytes = file.bytes.len(), "installed");
-    }
-    if !same_file(&me, &dir.join(plan::SETUP_EXE)) {
-        files::put(&dir, plan::SETUP_EXE, &setup).map_err(|e| e.to_string())?;
-    }
     let icon = glint_setup::icon::glint_ico();
-    files::put(&dir, plan::ICON, &icon).map_err(|e| e.to_string())?;
-    size += icon.len() as u64;
-
-    let app = dir.join(plan::APP_EXE);
-    win::shortcut(
-        &win::start_menu()?.join(plan::SHORTCUT),
-        &app,
-        &dir,
-        &dir.join(plan::ICON),
-    )?;
-    win::write_values(
-        plan::UNINSTALL_KEY,
-        &plan::uninstall_values(&dir, env!("CARGO_PKG_VERSION"), size),
-    )?;
-    tracing::info!(dir = %dir.display(), bytes = size, "installed");
-    if !quiet {
-        std::process::Command::new(&app)
-            .current_dir(&dir)
-            .spawn()
-            .map_err(|e| format!("open Glint: {e}"))?;
+    let mut files: Vec<(&str, &[u8])> = carried
+        .iter()
+        .map(|f| (f.name.as_str(), f.bytes.as_slice()))
+        .collect();
+    files.extend([(plan::ICON, icon.as_slice()), (plan::SETUP_EXE, &setup)]);
+    let size = files.iter().map(|(_, bytes)| bytes.len() as u64).sum();
+    if same_file(&me, &dir.join(plan::SETUP_EXE)) {
+        files.pop(); // the kept setup is running: it is in place already
     }
+    let mut here = Here { dir: dir.clone() };
+    glint_setup::install::install(&dir, &files, size, !quiet, &mut here)?;
+    tracing::info!(dir = %dir.display(), bytes = size, "installed");
     Ok(())
 }
 
@@ -161,60 +243,18 @@ const RUN_VALUE: &str = "Glint";
 
 #[cfg(windows)]
 fn uninstall(dir: Option<PathBuf>) -> Result<(), String> {
-    use glint_setup::{files, win};
     let dir = match dir {
         Some(dir) => dir,
         None => plan::install_dir(&win::user_programs(false)?),
     };
-    // The kept setup cannot remove itself: a copy in the temporary folder does it.
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut here = Here { dir: dir.clone() };
     if me.parent().is_some_and(|p| same_file(p, &dir)) {
-        let copy = std::env::temp_dir().join(format!("glint-uninstall-{}.exe", std::process::id()));
-        std::fs::copy(&me, &copy).map_err(|e| e.to_string())?;
-        std::process::Command::new(&copy)
-            .args(["--uninstall", "--dir"])
-            .arg(&dir)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        glint_setup::install::uninstall_itself(&dir, &mut here)?;
+        tracing::info!(dir = %dir.display(), "a copy uninstalls the rest");
         return Ok(());
     }
-
-    if !win::stop_service(plan::SERVICE_WINDOW, QUIT_WAIT) {
-        tracing::warn!("the service did not quit");
-    }
-    let _ = win::close_windows_of(&dir.join(plan::APP_EXE), QUIT_WAIT);
-    // Starting with Windows goes if it starts this install's service.
-    if win::read_text(RUN_KEY, RUN_VALUE).is_some_and(|c| plan::runs_from(&c, &dir)) {
-        win::delete_value(RUN_KEY, RUN_VALUE)?;
-        win::delete_value(APPROVED_KEY, RUN_VALUE)?;
-    }
-    let lnk = win::start_menu()?.join(plan::SHORTCUT);
-    if lnk.exists() {
-        std::fs::remove_file(&lnk).map_err(|e| e.to_string())?;
-    }
-    win::delete_key(plan::UNINSTALL_KEY)?;
-
-    // The programs go; the user's clips, settings, library and logs stay.
-    files::clear_leftovers(&dir);
-    for name in plan::INSTALLED {
-        remove_patiently(&dir.join(name))?;
-    }
-    files::clear_leftovers(&dir);
-    let _ = std::fs::remove_dir(&dir);
+    glint_setup::install::uninstall(&dir, &mut here)?;
     tracing::info!(dir = %dir.display(), "uninstalled");
     Ok(())
-}
-
-/// Removes `path`, waiting a little while the program that ran from it (the kept
-/// setup that started this copy) finishes ending.
-#[cfg(windows)]
-fn remove_patiently(path: &Path) -> Result<(), String> {
-    for _ in 0..50 {
-        match std::fs::remove_file(path) {
-            Ok(()) => return Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
-        }
-    }
-    std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))
 }

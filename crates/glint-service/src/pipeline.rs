@@ -10,10 +10,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use glint_capture::{CaptureError, CaptureSource, Frame};
+use glint_capture::{CaptureError, CaptureSource, Frame, Reading, waited};
 use glint_core::clock::{Clock, FakeClock, Timestamp};
 use glint_core::media::{Bgra, Packet};
 use glint_core::ring::RingBuffer;
@@ -27,6 +28,8 @@ impl From<CaptureError> for PipelineError {
         match error {
             CaptureError::Closed => PipelineError::TargetClosed,
             CaptureError::Failed(message) => PipelineError::Capture(message),
+            // Not the window's fault: another way to capture it would fail too.
+            CaptureError::Graphics(message) => PipelineError::Start(message),
         }
     }
 }
@@ -51,11 +54,23 @@ where
     arrival: Arc<dyn Clock>,
     last: Option<Frame<C::Image>>,
     encoded: u64,
+    /// Frames since the last keyframe asked for, that one included.
+    in_group: u64,
+    /// The time of the newest frame encoded.
+    last_encoded: Option<Timestamp>,
+    /// The time of the last tick.
+    last_tick: Option<Timestamp>,
     /// The tick that took the newest new frame; before any, the first tick, so a
     /// source that never sends a frame that fits reads as stalled too.
     last_new_frame: Option<Timestamp>,
     stalled: bool,
+    /// Thumbnails asked of the card and not here yet, with who wants each.
+    readings: Vec<(Sender<Bgra>, Reading)>,
 }
+
+/// The most thumbnails on their way at once: a few asks' worth for a scene showing
+/// several displays and windows.
+const READINGS: usize = 32;
 
 /// What one tick did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -99,8 +114,12 @@ where
                 arrival,
                 last: None,
                 encoded: 0,
+                in_group: 0,
+                last_encoded: None,
+                last_tick: None,
                 last_new_frame: None,
                 stalled: false,
+                readings: Vec::new(),
             },
             cleared,
         )
@@ -122,7 +141,8 @@ where
     }
 
     /// One frame at `time`: take the newest capture (or repeat the last), encode it,
-    /// move finished packets into the buffer. Every `gop_frames`-th frame is a keyframe.
+    /// move finished packets into the buffer. Every `gop_frames`-th frame is a
+    /// keyframe, and so is the first after a break as long as a group.
     pub fn tick(&mut self, time: Timestamp) -> Result<Tick, PipelineError> {
         let mut tick = self.take(time)?;
         self.encode(time, &mut tick)?;
@@ -147,6 +167,15 @@ where
                 tick.fresh = true;
             }
         }
+        // A break in the ticks themselves (the PC slept) says nothing of the source:
+        // it has as long as ever to send a frame.
+        let slept = self
+            .last_tick
+            .replace(time)
+            .is_some_and(|last| time.saturating_since(last) >= STALL_AFTER);
+        if slept && !self.stalled {
+            self.last_new_frame = Some(time);
+        }
         let since = *self.last_new_frame.get_or_insert(time);
         let stalled = time.saturating_since(since) >= STALL_AFTER;
         if stalled != self.stalled {
@@ -167,10 +196,22 @@ where
         let Some(frame) = &self.last else {
             return Ok(()); // nothing captured yet
         };
-        let gop = u64::from(self.encoder.settings().gop_frames.max(1));
-        let keyframe = self.encoded.is_multiple_of(gop);
+        let settings = self.encoder.settings();
+        let gop = u64::from(settings.gop_frames.max(1));
+        // A group never holds a break of its own length (the PC slept, the GPU hung):
+        // a clip starts on a keyframe, so it would start before the break.
+        let length = Duration::from_secs(gop) / settings.fps.max(1);
+        let broken = self
+            .last_encoded
+            .is_some_and(|last| time.saturating_since(last) > length);
+        if broken || self.in_group == gop {
+            self.in_group = 0;
+        }
+        let keyframe = self.in_group == 0;
         self.encoder.encode(&frame.image, time, keyframe)?;
         self.encoded += 1;
+        self.in_group += 1;
+        self.last_encoded = Some(time);
         tick.encoded = true;
         self.drain()
     }
@@ -192,10 +233,12 @@ where
         }
     }
 
-    /// Answers thumbnail requests with the newest frame.
+    /// Asks for the thumbnails wanted, of the newest frame, and answers with those
+    /// that came since: a picture the card is still making is never waited for, as a
+    /// frame may be due.
     fn serve_previews(&mut self, requests: &Receiver<(PreviewKind, Sender<Bgra>)>) {
         while let Ok((kind, reply)) = requests.try_recv() {
-            let image = match kind {
+            let reading = match kind {
                 PreviewKind::Output => self
                     .last
                     .as_ref()
@@ -203,10 +246,21 @@ where
                 PreviewKind::Game => self.capture.source_thumbnail(),
                 PreviewKind::Capture(key) => self.capture.capture_thumbnail(&key),
             };
-            if let Some(image) = image {
-                let _ = reply.send(image);
-            }
+            self.readings.extend(reading.map(|r| (reply, r)));
         }
+        // Whoever asked has long given up on the oldest of so many.
+        let over = self.readings.len().saturating_sub(READINGS);
+        self.readings.drain(..over);
+        self.readings
+            .retain_mut(|(reply, reading)| match reading() {
+                Poll::Pending => true,
+                Poll::Ready(image) => {
+                    if let Some(image) = image {
+                        let _ = reply.send(image);
+                    }
+                    false
+                }
+            });
     }
 
     /// Finishes the encoder so the last frames reach the buffer.
@@ -313,6 +367,29 @@ impl Drop for PipelineHandle {
     }
 }
 
+/// The tick to go on with when `behind` frame times have passed and `next` is due, and
+/// how many frames were dropped on the way. Late by more than a frame, the missed ticks
+/// are skipped instead of bursting to catch up, and count as dropped; but nobody missed
+/// what a break as long as a stall held (the PC slept).
+fn catch_up(next: u64, behind: u64, fps: u64) -> (u64, u64) {
+    let missed = behind.saturating_sub(next + 1);
+    if missed == 0 {
+        return (next, 0);
+    }
+    let slept = missed >= fps * STALL_AFTER.as_secs();
+    (behind, if slept { 0 } else { missed })
+}
+
+/// Runs a worker thread's `work`, a panic in it an error like any other, which `wrap`
+/// makes of its message: the machine knows a thread only by its last word, so one that
+/// ended without it would read as recording for good.
+pub(crate) fn caught<T, E>(
+    work: impl FnOnce() -> Result<T, E>,
+    wrap: impl FnOnce(String) -> E,
+) -> Result<T, E> {
+    crate::worker::caught(work).unwrap_or_else(|why| Err(wrap(format!("panicked: {why}"))))
+}
+
 /// Starts a pipeline thread. `build` runs on the new thread (GPU and capture objects
 /// are created where they are used); `events` receives `(id, event)`.
 pub fn spawn<C, E, F>(
@@ -334,32 +411,32 @@ where
     let thread = std::thread::Builder::new()
         .name(format!("glint-pipeline-{id}"))
         .spawn(move || {
-            let result = match build() {
-                Ok((mut pipeline, cleared)) => {
-                    let encoder = pipeline.encoder();
-                    events(
-                        id,
-                        PipelineEvent::Started {
-                            stream: encoder.stream(),
-                            backend: encoder.backend(),
-                            settings: encoder.settings(),
-                            buffer_cleared: cleared,
-                        },
-                    );
-                    let result = run(&mut pipeline, &pace, &flag, &requests, &|e| events(id, e));
-                    // Clips saved after the game closed still get a thumbnail.
-                    let image = pipeline
-                        .last
-                        .as_ref()
-                        .and_then(|frame| pipeline.capture.thumbnail(&frame.image));
-                    if let Ok(mut slot) = keep.lock() {
-                        *slot = image;
-                    }
-                    let finished = pipeline.finish();
-                    result.and(finished)
+            let work = || {
+                let (mut pipeline, cleared) = build()?;
+                let encoder = pipeline.encoder();
+                events(
+                    id,
+                    PipelineEvent::Started {
+                        stream: encoder.stream(),
+                        backend: encoder.backend(),
+                        settings: encoder.settings(),
+                        buffer_cleared: cleared,
+                    },
+                );
+                let result = run(&mut pipeline, &pace, &flag, &requests, &|e| events(id, e));
+                // Clips saved after the game closed still get a thumbnail.
+                let image = pipeline
+                    .last
+                    .as_ref()
+                    .and_then(|frame| pipeline.capture.thumbnail(&frame.image))
+                    .and_then(waited);
+                if let Ok(mut slot) = keep.lock() {
+                    *slot = image;
                 }
-                Err(error) => Err(error),
+                let finished = pipeline.finish();
+                result.and(finished)
             };
+            let result = caught(work, PipelineError::Start);
             events(id, PipelineEvent::Stopped(result));
         });
     let thread = match thread {
@@ -408,17 +485,16 @@ where
                     std::thread::sleep(due - now);
                     continue;
                 }
-                // Late by more than a frame (the system stalled): skip the missed
-                // ticks instead of bursting to catch up.
                 let behind = u64::try_from(
                     (now.saturating_since(start).as_nanos() * u128::from(fps)) / 1_000_000_000,
                 )
                 .unwrap_or(n);
-                if behind > n + 1 {
-                    // The skipped frame times are dropped frames.
-                    dropped += behind - (n + 1);
-                    n = behind;
+                let (next, missed) = catch_up(n, behind, fps);
+                if next != n && missed == 0 {
+                    tracing::info!(held = ?frame_time(next - n), "capture goes on after a break");
                 }
+                n = next;
+                dropped += missed;
                 let time = start + frame_time(n);
                 let began = clock.now();
                 let mut tick = pipeline.take(time)?;
@@ -480,9 +556,12 @@ fn report<C, E>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Pipeline, STALL_AFTER};
+    use super::{
+        Pace, Pipeline, PipelineError, PipelineEvent, PreviewKind, READINGS, STALL_AFTER, catch_up,
+        spawn,
+    };
     use glint_capture::synthetic::{Resizing, Synthetic, moments};
-    use glint_capture::{CaptureError, CaptureSource, Frame};
+    use glint_capture::{CaptureError, CaptureSource, Frame, Reading, waited};
     use glint_compose::cpu::CpuCompositor;
     use glint_compose::{Composed, Stage};
     use glint_core::clock::{Clock, FakeClock, Timestamp};
@@ -492,8 +571,74 @@ mod tests {
     use glint_core::sidecar::Game;
     use glint_encode::Settings;
     use glint_encode::software::SoftwareH264;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::task::Poll;
     use std::time::Duration;
+
+    /// A source whose thumbnails take `asks` looks to come, as a card that is busy.
+    struct Busy {
+        inner: Synthetic,
+        asks: u32,
+    }
+
+    impl CaptureSource for Busy {
+        type Image = Bgra;
+
+        fn describe(&self) -> String {
+            self.inner.describe()
+        }
+
+        fn latest(&mut self) -> Result<Option<Frame<Bgra>>, CaptureError> {
+            self.inner.latest()
+        }
+
+        fn thumbnail(&mut self, image: &Bgra) -> Option<Reading> {
+            let (mut left, mut image) = (self.asks, Some(image.clone()));
+            Some(Box::new(move || {
+                left = left.saturating_sub(1);
+                if left > 0 {
+                    return Poll::Pending;
+                }
+                Poll::Ready(image.take())
+            }))
+        }
+    }
+
+    /// Studio's pictures come from the card a frame or two after they are asked for:
+    /// the recording never waits for them, and none asked for in vain pile up.
+    #[test]
+    fn a_thumbnail_the_card_is_still_making_holds_nothing_up() {
+        let clock = FakeClock::new();
+        let (mut pipeline, _) = Pipeline::new(
+            Busy {
+                inner: Synthetic::new(64, 32, Arc::new(clock.clone())),
+                asks: 3,
+            },
+            SoftwareH264::new(settings(64, 32)).unwrap(),
+            ring(),
+            Game::default(),
+            Arc::new(clock),
+        );
+        pipeline.tick(Timestamp::ZERO).unwrap();
+        let (ask, asked) = mpsc::channel();
+        let (reply, came) = mpsc::channel();
+        ask.send((PreviewKind::Output, reply.clone())).unwrap();
+        for look in 1..=3 {
+            assert!(came.try_recv().is_err(), "look {look}");
+            pipeline.serve_previews(&asked);
+        }
+        assert_eq!(came.try_recv().unwrap().width, 64);
+        assert!(pipeline.readings.is_empty());
+        for _ in 0..2 * READINGS {
+            ask.send((PreviewKind::Output, reply.clone())).unwrap();
+        }
+        pipeline.serve_previews(&asked);
+        assert_eq!(pipeline.readings.len(), READINGS);
+        // The last one, as capture ends, is worth a moment.
+        let image = pipeline.last.as_ref().unwrap().image.clone();
+        let last = pipeline.capture.thumbnail(&image).and_then(waited);
+        assert_eq!(last.unwrap().width, 64);
+    }
 
     fn settings(width: u32, height: u32) -> Settings {
         Settings {
@@ -572,6 +717,71 @@ mod tests {
         assert_eq!(stats.packets, 60);
         assert_eq!(stats.gops, 6);
         assert_eq!(stats.span, Duration::from_secs(6));
+    }
+
+    /// The clock counts time asleep, so waking is a jump in the ticks. What came
+    /// before it shares no group with what came after, or a clip saved soon after
+    /// waking would open with a frame held all night.
+    #[test]
+    fn a_clip_saved_after_the_pc_slept_starts_after_it_woke() {
+        let clock = FakeClock::new();
+        let ring = ring();
+        let (mut pipeline, _) = Pipeline::new(
+            Finite {
+                inner: Synthetic::new(64, 32, Arc::new(clock.clone())),
+                fresh: 15,
+            },
+            SoftwareH264::new(settings(64, 32)).unwrap(),
+            Arc::clone(&ring),
+            Game::default(),
+            Arc::new(clock.clone()),
+        );
+        let at = |n: u64| Timestamp::from_nanos(n * 100_000_000);
+        let woke = 8 * 3600 * 10;
+        let mut stalls = Vec::new();
+        for n in (0..15).chain(woke..woke + 40) {
+            clock.set(at(n));
+            let tick = pipeline.tick(at(n)).unwrap();
+            assert!(tick.encoded);
+            stalls.extend(tick.stall_changed.map(|s| (n, s)));
+            if n == woke + 4 {
+                let clip = ring
+                    .lock()
+                    .unwrap()
+                    .snapshot(Duration::from_secs(3))
+                    .unwrap();
+                assert!(clip.packets[0].keyframe);
+                assert_eq!(clip.packets[0].time, at(woke), "not before the sleep");
+                assert_eq!(clip.span, Duration::from_millis(500));
+            }
+        }
+        // The keyframes go on a group apart from there.
+        let ring = ring.lock().unwrap();
+        let clip = ring.snapshot(Duration::from_secs(4)).unwrap();
+        let keys: Vec<Timestamp> = clip
+            .packets
+            .iter()
+            .filter(|p| p.keyframe)
+            .map(|p| p.time)
+            .collect();
+        assert_eq!(keys, [0, 10, 20, 30].map(|n| at(woke + n)));
+        // Nor is the source stalled on waking: it has the usual time to send a frame.
+        let wait = STALL_AFTER.as_millis() as u64 / 100;
+        assert_eq!(stalls, [(woke + wait, true)]);
+    }
+
+    #[test]
+    fn missed_ticks_are_dropped_frames_and_a_night_asleep_is_not() {
+        assert_eq!(catch_up(10, 10, 60), (10, 0), "on time");
+        assert_eq!(catch_up(10, 11, 60), (10, 0), "a frame late: caught up");
+        assert_eq!(catch_up(10, 14, 60), (14, 3));
+        assert_eq!(
+            catch_up(10, 130, 60),
+            (130, 119),
+            "two seconds of a busy GPU"
+        );
+        let night = 8 * 3600 * 60;
+        assert_eq!(catch_up(10, night, 60), (night, 0));
     }
 
     /// a frame the encoder cannot take is never encoded and never stops
@@ -690,5 +900,47 @@ mod tests {
         let stats = ring.lock().unwrap().stats();
         assert_eq!(stats.packets, 300);
         assert_eq!(stats.span, Duration::from_secs(30));
+    }
+
+    /// A compositor or a graphics card that fails is not a window that cannot be
+    /// captured: its display is offered for that alone.
+    #[test]
+    fn only_a_window_that_cannot_be_captured_is_a_capture_failure() {
+        let drawing = glint_compose::ComposeError::Failed("lost device".into());
+        assert!(matches!(
+            PipelineError::from(CaptureError::from(drawing)),
+            PipelineError::Start(why) if why.contains("lost device")
+        ));
+        assert!(matches!(
+            PipelineError::from(CaptureError::Failed("access denied".into())),
+            PipelineError::Capture(_)
+        ));
+    }
+
+    /// Nothing but its last word tells the machine a pipeline ended: a panic has to
+    /// say so too, or the tray reads as recording while nothing is.
+    #[test]
+    fn a_pipeline_that_panics_reports_that_it_stopped() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        let handle = spawn(
+            7,
+            Pace::RealTime(Arc::new(FakeClock::new())),
+            || -> Result<(Pipeline<Synthetic, SoftwareH264>, bool), PipelineError> {
+                panic!("a view of nothing")
+            },
+            move |id, event| {
+                let _ = tx.lock().unwrap().send((id, event));
+            },
+        );
+        let (id, event) = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a last word");
+        assert_eq!(id, 7);
+        let PipelineEvent::Stopped(Err(PipelineError::Start(why))) = event else {
+            panic!("{event:?}");
+        };
+        assert!(why.contains("a view of nothing"), "{why}");
+        handle.stop();
     }
 }

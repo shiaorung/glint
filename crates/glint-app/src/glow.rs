@@ -162,6 +162,11 @@ impl Glow {
         self.read.is_none_or(|at| now.saturating_since(at) >= every)
     }
 
+    /// Another picture took over: it is read as soon as it shows.
+    pub fn look_again(&mut self) {
+        self.read = None;
+    }
+
     /// The canvas was read at `now` and lends `seen`: the lights turn toward it from
     /// where they are, unless it is too little a change to follow.
     pub fn take(&mut self, seen: [Lent; 3], now: Timestamp, tokens: &Tokens) {

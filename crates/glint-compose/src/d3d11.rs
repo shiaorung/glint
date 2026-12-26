@@ -35,6 +35,8 @@ const SHADER: &str = include_str!("d3d11.hlsl");
 /// Output textures in rotation: the pipeline keeps the last frame to repeat it while
 /// the next one is drawn.
 const OUTPUTS: usize = 3;
+/// The webcam's place among the uploads: never a file's path.
+const WEBCAM: &str = "\0webcam";
 
 fn fail(what: &str, e: &windows::core::Error) -> ComposeError {
     ComposeError::Failed(format!("{what}: {e}"))
@@ -377,6 +379,11 @@ impl Compositor for D3d11Compositor {
         live: &Live<'_, ID3D11Texture2D>,
         inputs: &Inputs<'_>,
     ) -> Result<ID3D11Texture2D, ComposeError> {
+        // A picture that left the scene leaves video memory with it.
+        self.uploads.retain(|key, _| match key.as_str() {
+            WEBCAM => inputs.webcam.is_some(),
+            path => inputs.images.contains_key(path),
+        });
         let mut views = Vec::with_capacity(layers.len());
         for layer in layers {
             let view = match layer.kind {
@@ -403,7 +410,7 @@ impl Compositor for D3d11Compositor {
                         Some(stamped) => {
                             let source = inputs.sources.get(layer.index);
                             let key = match layer.kind {
-                                Kind::Webcam => "\0webcam".to_owned(),
+                                Kind::Webcam => WEBCAM.to_owned(),
                                 Kind::Color => source
                                     .map(|s| crate::color_key(&s.color))
                                     .unwrap_or_default(),
@@ -513,10 +520,91 @@ impl Compositor for D3d11Compositor {
         }
         Ok(texture)
     }
+
+    fn release(&mut self) {
+        self.uploads.clear();
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::D3d11Compositor;
+    use crate::{Compositor, Inputs, Live, Stamped};
+    use glint_core::clock::Timestamp;
+    use glint_core::media::Bgra;
+    use glint_core::scene::{self, Source};
+    use std::collections::BTreeMap;
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice,
+    };
+
+    /// Pictures tried in Studio while the desktop is captured for days would otherwise
+    /// all stay in the game's video memory.
+    #[test]
+    fn a_picture_that_left_the_scene_leaves_video_memory() {
+        let mut device = None;
+        // SAFETY: Windows' software device: no graphics card; the out parameter
+        // receives it.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_WARP,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        }
+        .expect("a WARP device");
+        let mut c = D3d11Compositor::new(&device.expect("a device")).expect("a compositor");
+        let frame = (64, 36);
+        let (game, _) = c.output(frame).expect("a texture");
+        let captures = BTreeMap::new();
+        let picture = |w, h| Stamped {
+            time: Timestamp::ZERO,
+            value: Bgra {
+                width: w,
+                height: h,
+                data: vec![200; (w * h * 4) as usize].into(),
+            },
+        };
+        let camera = picture(16, 9);
+        let mut draw = |paths: &[&str], camera: Option<&Stamped<Bgra>>| {
+            let mut sources = vec![Source::webcam()];
+            sources.extend(paths.iter().map(|p| Source::image(*p)));
+            let images: BTreeMap<String, Stamped<Bgra>> = paths
+                .iter()
+                .map(|p| ((*p).to_owned(), picture(8, 4)))
+                .collect();
+            let layers = scene::layers(&sources, frame, |_, _| Some((8, 4)));
+            let live = Live {
+                game: &game,
+                captures: &captures,
+            };
+            let inputs = Inputs {
+                webcam: camera,
+                images: &images,
+                sources: &sources,
+            };
+            c.compose(frame, &layers, &live, &inputs).expect("drawn");
+            let mut held: Vec<String> = c.uploads.keys().cloned().collect();
+            held.sort();
+            held
+        };
+        assert_eq!(draw(&["a.png", "b.png"], None), ["a.png", "b.png"]);
+        assert_eq!(draw(&["b.png", "c.png"], None), ["b.png", "c.png"]);
+        assert_eq!(draw(&["c.png"], Some(&camera)), [super::WEBCAM, "c.png"]);
+        assert_eq!(draw(&["c.png"], None), ["c.png"]);
+        // The game alone needs no drawing at all.
+        c.release();
+        assert!(c.uploads.is_empty());
+    }
+
     /// The shader is compiled when a compositor is made, on the capture thread; a
     /// mistake in it would only show there. The compiler runs on the CPU.
     #[test]

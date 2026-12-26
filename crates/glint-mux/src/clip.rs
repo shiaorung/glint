@@ -4,6 +4,7 @@
 //! first sample exactly on the first video frame.
 
 use std::io::Write;
+use std::ops::Range;
 
 use glint_core::audio_ring::AudioCut;
 use glint_core::clock::Timestamp;
@@ -85,9 +86,9 @@ fn write_tracks<W: Write>(
         return Err(MuxError::NotAKeyframe);
     }
     let info = snapshot.info;
-    let (entry, samples) = match info.codec {
+    let (entry, form) = match info.codec {
         Codec::H264 | Codec::Hevc => nal_track(info.codec, packets)?,
-        Codec::Av1 => av1_track(packets)?,
+        Codec::Av1 => (av1_track(packets)?, Form::Av1),
     };
     // Times relative to the first packet, each rounded to the nearest tick once, so
     // durations never drift.
@@ -130,41 +131,68 @@ fn write_tracks<W: Write>(
         bytes: 0,
     };
 
-    // Video fragments: one per GOP, with each GOP's start in seconds.
-    let mut gops: Vec<(u64, Vec<Sample>)> = Vec::new();
-    for (i, (packet, data)) in packets.iter().zip(samples).enumerate() {
-        if packet.keyframe || gops.is_empty() {
-            gops.push((times[i], Vec::new()));
-        }
-        let duration = u32::try_from(times[i + 1] - times[i]).unwrap_or(u32::MAX);
-        if let Some((_, gop)) = gops.last_mut() {
-            gop.push(Sample {
-                data,
-                duration: duration.max(1),
-                sync: packet.keyframe,
-            });
+    // Video fragments: one per GOP, each its start (track ticks) and its packets.
+    // A GOP's samples are made as it is written, so a save holds one GOP's copy
+    // at a time, not the clip's.
+    let mut gops: Vec<(u64, Range<usize>)> = Vec::new();
+    for (i, packet) in packets.iter().enumerate() {
+        match gops.last_mut() {
+            Some((_, gop)) if !packet.keyframe => gop.end = i + 1,
+            _ => gops.push((times[i], i..i + 1)),
         }
         summary.frames += 1;
         summary.keyframes += u32::from(packet.keyframe);
     }
+    let gop_samples = |gop: Range<usize>| -> Result<Vec<Sample>, MuxError> {
+        gop.map(|i| {
+            let duration = u32::try_from(times[i + 1] - times[i]).unwrap_or(u32::MAX);
+            Ok(Sample {
+                data: form.sample(&packets[i].data)?,
+                duration: duration.max(1),
+                sync: packets[i].keyframe,
+            })
+        })
+        .collect()
+    };
 
     let (audio_tracks, audio_samples) = audio_tracks(audio)?;
     let mut tracks = vec![video];
     tracks.extend(audio_tracks);
     let presented = align.map_or(summary.duration_ms(), |(_, ms)| ms);
     let mut writer = Writer::new(out, tracks, presented)?;
-    write_fragments(&mut writer, &gops, &audio_samples)?;
+    write_fragments(&mut writer, &gops, gop_samples, &audio_samples)?;
     let (out, bytes) = writer.finish()?;
     summary.bytes = bytes;
     Ok((summary, out))
 }
 
-/// Each audio track's samples, with their decode times (track ticks) and when
-/// each starts playing (seconds from the first video frame).
-type AudioSamples = Vec<Vec<(u64, f64, Sample)>>;
+/// An audio packet as its fragment takes it: when it decodes (track ticks) and
+/// starts playing (seconds from the first video frame). Its sample is made as
+/// its fragment is written.
+struct AudioPacket<'a> {
+    decode: u64,
+    plays: f64,
+    data: &'a [u8],
+    frames: u32,
+}
+
+impl AudioPacket<'_> {
+    fn sample(&self) -> Sample {
+        Sample {
+            data: self.data.to_vec(),
+            duration: self.frames.max(1),
+            sync: true,
+        }
+    }
+}
+
+/// Each audio track's packets, in order.
+type AudioSamples<'a> = Vec<Vec<AudioPacket<'a>>>;
 
 /// The audio tracks, numbered after the video's.
-fn audio_tracks(audio: &[ClipAudio<'_>]) -> Result<(Vec<TrackConfig>, AudioSamples), MuxError> {
+fn audio_tracks<'a>(
+    audio: &[ClipAudio<'a>],
+) -> Result<(Vec<TrackConfig>, AudioSamples<'a>), MuxError> {
     let mut tracks = Vec::new();
     let mut audio_samples: AudioSamples = Vec::new();
     for (n, track) in audio.iter().enumerate() {
@@ -194,16 +222,12 @@ fn audio_tracks(audio: &[ClipAudio<'_>]) -> Result<(Vec<TrackConfig>, AudioSampl
         let mut decode = 0u64;
         let mut list = Vec::with_capacity(cut.packets.len());
         for packet in &cut.packets {
-            let plays = (decode as f64 - f64::from(cut.skip)) / rate;
-            list.push((
+            list.push(AudioPacket {
                 decode,
-                plays,
-                Sample {
-                    data: packet.data.to_vec(),
-                    duration: packet.frames.max(1),
-                    sync: true,
-                },
-            ));
+                plays: (decode as f64 - f64::from(cut.skip)) / rate,
+                data: &packet.data,
+                frames: packet.frames,
+            });
             decode += u64::from(packet.frames);
         }
         audio_samples.push(list);
@@ -215,12 +239,14 @@ fn audio_tracks(audio: &[ClipAudio<'_>]) -> Result<(Vec<TrackConfig>, AudioSampl
 /// next one (the last takes the rest).
 fn write_fragments<W: Write>(
     writer: &mut Writer<W>,
-    gops: &[(u64, Vec<Sample>)],
-    audio_samples: &AudioSamples,
+    gops: &[(u64, Range<usize>)],
+    video: impl Fn(Range<usize>) -> Result<Vec<Sample>, MuxError>,
+    audio_samples: &AudioSamples<'_>,
 ) -> Result<(), MuxError> {
     let mut next_audio = vec![0usize; audio_samples.len()];
     let gop_count = gops.len();
-    for (g, (start, gop)) in gops.iter().enumerate() {
+    for (g, (start, packets)) in gops.iter().enumerate() {
+        let gop = video(packets.clone())?;
         // Audio that starts playing before the next GOP rides in this fragment.
         let until = gops
             .get(g + 1)
@@ -229,20 +255,22 @@ fn write_fragments<W: Write>(
         for (n, list) in audio_samples.iter().enumerate() {
             let from = next_audio[n];
             let mut to = from;
-            while to < list.len() && (g + 1 == gop_count || until.is_some_and(|u| list[to].1 < u)) {
+            while to < list.len()
+                && (g + 1 == gop_count || until.is_some_and(|u| list[to].plays < u))
+            {
                 to += 1;
             }
             next_audio[n] = to;
             if to > from {
-                let decode_time = list[from].0;
-                let samples = list[from..to].iter().map(|(_, _, s)| s.clone()).collect();
+                let decode_time = list[from].decode;
+                let samples = list[from..to].iter().map(AudioPacket::sample).collect();
                 chunks.push((2 + n as u32, decode_time, samples));
             }
         }
         let mut runs = vec![Run {
             track: 1,
             decode_time: *start,
-            samples: gop,
+            samples: &gop,
         }];
         runs.extend(chunks.iter().map(|(track, decode_time, samples)| Run {
             track: *track,
@@ -265,14 +293,13 @@ struct Entry {
 /// If every keyframe repeats the same ones they are stripped from samples (`avc1`,
 /// `hvc1`, the most compatible entries); if any differ they stay in-band (`avc3`,
 /// `hev1`), so a mid-clip change still decodes.
-fn nal_track(codec: Codec, packets: &[Packet]) -> Result<(Entry, Vec<Vec<u8>>), MuxError> {
+fn nal_track(codec: Codec, packets: &[Packet]) -> Result<(Entry, Form), MuxError> {
     let mut vps: Vec<&[u8]> = Vec::new();
     let mut sps: Vec<&[u8]> = Vec::new();
     let mut pps: Vec<&[u8]> = Vec::new();
     let mut in_band_differs = false;
-    let units: Vec<Vec<&[u8]>> = packets.iter().map(|p| split_annex_b(&p.data)).collect();
-    for nals in &units {
-        for nal in nals {
+    for packet in packets {
+        for nal in split_annex_b(&packet.data) {
             let list = match kind(codec, nal) {
                 Kind::Vps => &mut vps,
                 Kind::Sps => &mut sps,
@@ -281,7 +308,7 @@ fn nal_track(codec: Codec, packets: &[Packet]) -> Result<(Entry, Vec<Vec<u8>>), 
             };
             if list.is_empty() {
                 list.push(nal);
-            } else if !list.contains(nal) {
+            } else if !list.contains(&nal) {
                 in_band_differs = true;
             }
         }
@@ -309,51 +336,56 @@ fn nal_track(codec: Codec, packets: &[Packet]) -> Result<(Entry, Vec<Vec<u8>>), 
             )?,
         ),
     };
-    let samples = units
-        .iter()
-        .map(|nals| {
-            let mut out = Vec::new();
-            for nal in nals {
-                let keep = match kind(codec, nal) {
-                    Kind::Vps | Kind::Sps | Kind::Pps => in_band_differs,
-                    Kind::Framing => false,
-                    Kind::KeySlice | Kind::Other => true,
-                };
-                if keep {
-                    out.extend_from_slice(&(nal.len() as u32).to_be_bytes());
-                    out.extend_from_slice(nal);
-                }
-            }
-            out
-        })
-        .collect();
     Ok((
         Entry {
             sample_entry,
             config_box,
             config,
         },
-        samples,
+        Form::Nal(codec, in_band_differs),
     ))
 }
 
-fn av1_track(packets: &[Packet]) -> Result<(Entry, Vec<Vec<u8>>), MuxError> {
-    let obus = av1::split(&packets[0].data)?;
-    let header = obus
-        .iter()
-        .find(|o| o.kind == av1::obu_type::SEQUENCE_HEADER)
-        .ok_or(MuxError::Codec("no sequence header in the first keyframe"))?;
-    let config = av1::config_record(header)?;
-    let samples = packets
-        .iter()
-        .map(|p| av1::to_sample(&p.data))
-        .collect::<Result<_, _>>()?;
-    Ok((
-        Entry {
-            sample_entry: *b"av01",
-            config_box: *b"av1C",
-            config,
-        },
-        samples,
-    ))
+/// How a packet becomes a sample.
+#[derive(Clone, Copy)]
+enum Form {
+    /// Length-prefixed NAL units of `codec`, without framing, and with parameter
+    /// sets only where they differ along the clip.
+    Nal(Codec, bool),
+    /// AV1 OBUs without temporal delimiters or padding.
+    Av1,
+}
+
+impl Form {
+    fn sample(self, data: &[u8]) -> Result<Vec<u8>, MuxError> {
+        let Form::Nal(codec, in_band_differs) = self else {
+            return av1::to_sample(data);
+        };
+        let mut out = Vec::with_capacity(data.len());
+        for nal in split_annex_b(data) {
+            let keep = match kind(codec, nal) {
+                Kind::Vps | Kind::Sps | Kind::Pps => in_band_differs,
+                Kind::Framing => false,
+                Kind::KeySlice | Kind::Other => true,
+            };
+            if keep {
+                out.extend_from_slice(&(nal.len() as u32).to_be_bytes());
+                out.extend_from_slice(nal);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn av1_track(packets: &[Packet]) -> Result<Entry, MuxError> {
+    let config = av1::config_of(&packets[0].data)?;
+    // Every packet is checked now: a bad one fails the save before it starts.
+    for packet in packets {
+        av1::split(&packet.data)?;
+    }
+    Ok(Entry {
+        sample_entry: *b"av01",
+        config_box: *b"av1C",
+        config,
+    })
 }

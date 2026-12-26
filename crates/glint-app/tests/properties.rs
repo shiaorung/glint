@@ -6,7 +6,7 @@
 
 use glint_app::chrome::{Edge, edge};
 use glint_app::editor::level;
-use glint_app::settings::{set, set_cap};
+use glint_app::settings::{Known, set_cap};
 use glint_core::presets::{DISCORD_CAPS, Presets};
 use glint_core::schema::{load, to_text};
 use proptest::prelude::*;
@@ -144,7 +144,7 @@ proptest! {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         std::fs::write(&path, format!("version = 23\n\n[hotkeys]\nsave = \"Alt+F10\" # {note}\n")).unwrap();
-        set(&path, "hotkeys", "save", &value).unwrap();
+        Known::default().set(&path, "hotkeys", "save", &value).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         let expected = format!("save = \"{value}\" # {note}");
         prop_assert!(text.contains(&expected), "{}", text);
@@ -238,7 +238,7 @@ mod scene {
 /// with each scene built headless (the view fixes).
 mod view {
     use super::config;
-    use glint_app::app::{App, Key, Mods, Msg, Tab};
+    use glint_app::app::{App, Cmd, Key, Mods, Msg, Tab};
     use glint_app::editor::Loaded;
     use glint_app::view::{Layout, Target, view};
     use glint_core::clock::Timestamp;
@@ -344,6 +344,302 @@ mod view {
         (app, tokens)
     }
 
+    /// What the GPU renderer takes in each frame, as its uploader does: a picture
+    /// not drawn in the last 120 frames nor the last 2 s (or released past 32 MB
+    /// undrawn) is uploaded, and past 8 MB staged in one frame it waits for the GPU.
+    #[derive(Default)]
+    struct Uploads {
+        frame: u64,
+        /// Key, frame last drawn, when (us), bytes.
+        held: std::collections::HashMap<u64, (u64, u64, u64)>,
+    }
+
+    impl Uploads {
+        const KEEP_FRAMES: u64 = 120;
+        const KEEP_US: u64 = 2_000_000;
+        const IDLE_BYTES: u64 = 32 << 20;
+        const STAGE_BYTES: u64 = 8 << 20;
+
+        /// New bytes this frame, shown at `t` us, and whether it would wait.
+        fn frame(&mut self, scene: &Scene, t: u64) -> (u64, bool) {
+            self.frame += 1;
+            let (mut staged, mut new, mut waits) = (0u64, 0u64, false);
+            for item in scene.backdrop.iter().chain(&scene.items) {
+                let Item::Image {
+                    picture, opacity, ..
+                } = item
+                else {
+                    continue;
+                };
+                let bytes = u64::from(picture.width) * u64::from(picture.height) * 4;
+                if *opacity <= 0.0 || bytes == 0 || (picture.bgra.len() as u64) < bytes {
+                    continue;
+                }
+                if let Some(held) = self.held.get_mut(&picture.key) {
+                    *held = (self.frame, t, held.2);
+                    continue;
+                }
+                if staged > 0 && staged + bytes > Self::STAGE_BYTES {
+                    waits = true;
+                    staged = 0;
+                }
+                staged += bytes;
+                new += bytes;
+                self.held.insert(picture.key, (self.frame, t, bytes));
+            }
+            let mut idle: Vec<(u64, u64, u64, u64)> = self
+                .held
+                .iter()
+                .filter(|(_, (used, _, _))| *used < self.frame)
+                .map(|(k, (used, at, b))| (*k, *used, *at, *b))
+                .collect();
+            idle.sort_unstable_by_key(|&(k, used, _, _)| (used, k));
+            let mut undrawn: u64 = idle.iter().map(|i| i.3).sum();
+            for (key, used, at, bytes) in idle {
+                let recent = self.frame - used <= Self::KEEP_FRAMES || t - at <= Self::KEEP_US;
+                if recent && undrawn <= Self::IDLE_BYTES {
+                    break;
+                }
+                undrawn -= bytes;
+                self.held.remove(&key);
+            }
+            (new, waits)
+        }
+    }
+
+    fn solid(key: u64, (w, h): (u32, u32)) -> Picture {
+        Picture {
+            key,
+            width: w,
+            height: h,
+            bgra: Arc::from(vec![128u8; (w * h * 4) as usize]),
+        }
+    }
+
+    /// Clips over 48 clips with thumbnails.
+    fn many_clips(count: u64) -> (App, Tokens) {
+        let (mut app, tokens) = app();
+        app.tab = Tab::Clips;
+        let mut index = Index::new("C:/Videos/Glint");
+        for i in 0..count {
+            let (d, h, m) = (6 - i / 1440 % 6, i / 60 % 24, i % 60);
+            let id = format!("Clips/Roblox/2026-12-{d:02}_{h:02}-{m:02}-00.mp4");
+            index.entries.push(Entry {
+                id: id.clone(),
+                game: "Roblox".into(),
+                started_unix_ms: 1_000 + i as i64,
+                started_local: format!("2026-12-{d:02}T{h:02}:{m:02}:00"),
+                duration_ms: 30_000,
+                fps: 60,
+                width: 1920,
+                height: 1080,
+                thumbnail: Some(format!("{id}.thumb.png")),
+                ..Entry::default()
+            });
+        }
+        index.sort();
+        app.clips.index = index;
+        app.clips.today = ("2026-12-06".into(), "2026-12-05".into());
+        (app, tokens)
+    }
+
+    /// The hand's place `ms` into a replay over `cards`: off the window, resting
+    /// on a card long enough for its strip, sweeping it, jumping between cards
+    /// 25 ms each, then resting on and sweeping another.
+    fn hand(cards: &[Rect], ms: u64) -> Option<(f64, f64)> {
+        let across = |i: usize, k: f64| {
+            let r = cards[i % cards.len()];
+            (r.x + r.w * k.clamp(0.02, 0.98), r.y + r.h / 2.0)
+        };
+        let swept = |from: u64, every: u64| {
+            let k = ((ms - from) % every) as f64 / every as f64;
+            if ((ms - from) / every).is_multiple_of(2) {
+                k
+            } else {
+                1.0 - k
+            }
+        };
+        match ms {
+            1_000..1_600 => Some(across(0, 0.5)),
+            1_600..3_000 => Some(across(0, swept(1_600, 300))),
+            3_000..4_000 => Some(across(((ms - 3_000) / 25) as usize, 0.5)),
+            4_000..4_600 => Some(across(3, 0.5)),
+            4_600..5_400 => Some(across(3, swept(4_600, 100))),
+            5_400..6_000 => Some(across(0, swept(5_400, 80))),
+            _ => None,
+        }
+    }
+
+    /// What the shell reads for `cmd` at `t` µs, as messages and when they come:
+    /// a thumbnail 2 ms on, a strip's moments 10 ms apart, each fitted at `scale`.
+    fn answer(cmd: Cmd, t: u64, scale: f64, pending: &mut Vec<(u64, Msg)>) {
+        if let Cmd::LoadThumb { key, .. } = cmd {
+            let k = 0x7400_0000 + pending.len() as u64 + t;
+            pending.push((t + 2_000, Msg::Thumb(key, Some(solid(k, (480, 270))))));
+        } else if let Cmd::LoadMoments { id, fit, .. } = cmd {
+            let px = (
+                (fit.0 * scale).round() as u32,
+                (fit.1 * scale).round() as u32,
+            );
+            for m in 0..24u64 {
+                let picture = solid(0x5C2B_0000_0000 + (t << 8) + m, px);
+                let msg = Msg::Moment(id.clone(), m * 1_250_000, picture);
+                pending.push((t + 10_000 * (m + 1), msg));
+            }
+        }
+    }
+
+    /// One replay of Clips at `hz` frames a second, in a window `size` logical
+    /// px at `scale`, the pointer heard once a frame as the window hears a fast
+    /// mouse; the tab is left at 6.5 s and come back to at 7.5 s. The most new
+    /// bytes in one hover frame, how many hover frames would wait, and the
+    /// bytes taken in again on coming back.
+    fn hover_replay(hz: u64, size: (f64, f64), scale: f64) -> (u64, u32, u64) {
+        let (mut app, tokens) = many_clips(48);
+        let mut fonts = Fonts::embedded();
+        let mut uploads = Uploads::default();
+        let mut pending: Vec<(u64, Msg)> = Vec::new();
+        let (mut hover_most, mut hover_waits, mut back_bytes) = (0u64, 0u32, 0u64);
+        let cards: Vec<Rect> = Layout::new(&app, size, &tokens)
+            .clips
+            .spots
+            .iter()
+            .map(|s| s.rect)
+            .collect();
+        assert!(cards.len() >= 8, "a screenful of cards: {}", cards.len());
+        let mut t = 0;
+        while t < 8_000_000 {
+            let now = Timestamp::from_nanos(t * 1000);
+            let away = (6_500_000..7_500_000).contains(&t);
+            app.tab = if away { Tab::Studio } else { Tab::Clips };
+            let (due, later): (Vec<_>, Vec<_>) = pending.into_iter().partition(|(at, _)| *at <= t);
+            pending = later;
+            let mut msgs: Vec<Msg> = due.into_iter().map(|(_, m)| m).collect();
+            msgs.push(hand(&cards, t / 1000).map_or(Msg::PointerLeft, |(x, y)| Msg::Pointer(x, y)));
+            let mut cmds = Vec::new();
+            for msg in msgs {
+                let layout = Layout::new(&app, size, &tokens);
+                cmds.extend(app.update(msg, now, &layout, &tokens));
+            }
+            // As the shell does: what the screen shows may need reading, and the
+            // frame may start a strip.
+            cmds.extend(app.wants(&Layout::new(&app, size, &tokens)));
+            cmds.extend(app.frame(now, &tokens));
+            for cmd in cmds {
+                answer(cmd, t, scale, &mut pending);
+            }
+            let layout = Layout::new(&app, size, &tokens);
+            let scene = view(
+                &app,
+                &layout,
+                now,
+                &tokens,
+                Theme::Dark,
+                scale as f32,
+                &mut fonts,
+            );
+            let (new, waits) = uploads.frame(&scene, t);
+            if (1_000_000..6_000_000).contains(&t) {
+                hover_most = hover_most.max(new);
+                hover_waits += u32::from(waits);
+            }
+            if (7_500_000..7_600_000).contains(&t) {
+                back_bytes += new;
+            }
+            t += 1_000_000 / hz;
+        }
+        (hover_most, hover_waits, back_bytes)
+    }
+
+    /// The CPU's time per frame on Clips over `count` clips at 360 Hz, the pointer
+    /// moving as in the replay: what the shell does each frame (messages, the
+    /// layout, the reads it asks for, the scene), not the reads themselves; and
+    /// the commands sent, by kind.
+    fn frame_cost(
+        count: u64,
+    ) -> (
+        std::time::Duration,
+        std::time::Duration,
+        std::collections::BTreeMap<String, u32>,
+    ) {
+        let (mut app, tokens) = many_clips(count);
+        let mut fonts = Fonts::embedded();
+        let size = (1344.0, 840.0);
+        let cards: Vec<Rect> = Layout::new(&app, size, &tokens)
+            .clips
+            .spots
+            .iter()
+            .map(|s| s.rect)
+            .collect();
+        let mut pending: Vec<(u64, Msg)> = Vec::new();
+        let (mut total, mut most) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+        let mut sent = std::collections::BTreeMap::<String, u32>::new();
+        let frames = 2_000u32;
+        for f in 0..frames {
+            let t = u64::from(f) * 1_000_000 / 360;
+            let now = Timestamp::from_nanos(t * 1000);
+            let (due, later): (Vec<_>, Vec<_>) = pending.into_iter().partition(|(at, _)| *at <= t);
+            pending = later;
+            let mut msgs: Vec<Msg> = due.into_iter().map(|(_, m)| m).collect();
+            msgs.push(hand(&cards, t / 1000).map_or(Msg::PointerLeft, |(x, y)| Msg::Pointer(x, y)));
+            let started = std::time::Instant::now();
+            let mut cmds = Vec::new();
+            for msg in msgs {
+                let layout = Layout::new(&app, size, &tokens);
+                cmds.extend(app.update(msg, now, &layout, &tokens));
+            }
+            cmds.extend(app.wants(&Layout::new(&app, size, &tokens)));
+            cmds.extend(app.frame(now, &tokens));
+            let layout = Layout::new(&app, size, &tokens);
+            let scene = view(&app, &layout, now, &tokens, Theme::Dark, 1.0, &mut fonts);
+            let spent = started.elapsed();
+            drop(scene);
+            total += spent;
+            most = most.max(spent);
+            for cmd in cmds {
+                let name = format!("{cmd:?}");
+                let kind = name.split(['(', ' ', '{']).next().unwrap_or_default();
+                *sent.entry(kind.to_owned()).or_default() += 1;
+                answer(cmd, t, 1.0, &mut pending);
+            }
+        }
+        (total / frames, most, sent)
+    }
+
+    /// A measurement, not a rule: run with --release --ignored --nocapture.
+    #[test]
+    #[ignore = "a measurement: --release --ignored --nocapture"]
+    fn frame_cost_by_library_size() {
+        for count in [48, 500, 2_000, 8_000] {
+            let (mean, most, sent) = frame_cost(count);
+            eprintln!(
+                "{count} clips: {:.3} ms a frame, slowest {:.3} ms, sending {sent:?}",
+                mean.as_secs_f64() * 1000.0,
+                most.as_secs_f64() * 1000.0
+            );
+        }
+    }
+
+    /// A measurement, not a rule: run with --ignored --nocapture.
+    #[test]
+    #[ignore = "a measurement: --ignored --nocapture"]
+    fn hover_uploads_measured() {
+        for (hz, size, scale) in [
+            (360, (1344.0, 840.0), 1.0),
+            (60, (1344.0, 840.0), 1.0),
+            (360, (2560.0, 1400.0), 1.0),
+            (60, (2560.0, 1400.0), 1.0),
+            (360, (1707.0, 933.0), 1.5),
+        ] {
+            let (most, waits, back) = hover_replay(hz, size, scale);
+            eprintln!(
+                "{hz} Hz {size:?} x{scale}: hover most {:.2} MB in a frame, {waits} hover frames wait; back to the tab: {:.2} MB",
+                most as f64 / 1_048_576.0,
+                back as f64 / 1_048_576.0
+            );
+        }
+    }
+
     /// A clip open in the editor, paused, its mic track named `mic`.
     pub(super) fn editing(mic: &str) -> (App, Tokens) {
         let (mut app, tokens) = library(mic);
@@ -362,9 +658,10 @@ mod view {
         let id = app.clips.opened.as_ref().expect("open").id.clone();
         let loaded = Loaded {
             id,
-            edits: None,
+            edits: Ok(None),
             peaks: None,
             webcam: None,
+            measured: None,
         };
         step(
             &mut app,
@@ -1351,4 +1648,391 @@ mod presence {
             prop_assert!((shown - f64::from(u8::from(held))).abs() < 1e-6, "{}", shown);
         }
     }
+}
+
+/// What the user does, with the service, its answers, the library and the GPU coming
+/// and going in between, in any order: nothing panics, and each change goes to what it
+/// was made on.
+mod between {
+    use super::config;
+    use super::view::{at, editing, library};
+    use glint_app::app::{App, Cmd, Key, Mods, Msg, Tab};
+    use glint_app::clips::Field;
+    use glint_app::editor::Loaded;
+    use glint_app::view::{Layout, view};
+    use glint_core::hotkey::Key as Other;
+    use glint_core::ipc::{
+        ExportState, ExportStatus, Failure, Image, Preview, Request, Response, Status, Target,
+    };
+    use glint_core::library::{ClipEdit, Index};
+    use glint_core::profiles::{Profile, Profiles};
+    use glint_core::scene::{Kind, Source};
+    use glint_core::tokens::{Theme, Tokens};
+    use glint_ui::text::Fonts;
+    use proptest::prelude::*;
+
+    const SIZE: (f64, f64) = (1344.0, 840.0);
+    const GAMES: [&str; 3] = ["RobloxPlayerBeta.exe", "Halo.exe", "New.exe"];
+
+    /// One thing that happens.
+    #[derive(Clone, Debug)]
+    enum Act {
+        /// The pointer goes to the control so far along the keyboard's order.
+        To(f64),
+        /// Or to any place.
+        At(f64, f64),
+        Say(Msg),
+        /// What is captured: none, the desktop, or a game.
+        Captured(Option<Option<usize>>),
+        /// The service's copy of the profiles, a scene stepped or not.
+        Profiles(bool),
+        /// The library, as it is, without the clip chosen or with none.
+        Library(u8),
+        /// The open clip's file is read, whole or not.
+        Loaded(bool),
+        /// The last edits sent are kept, or not.
+        Saved(bool),
+        Export(u8),
+        Wait(u64),
+    }
+
+    fn key() -> impl Strategy<Value = Act> {
+        let plain = prop::sample::select(vec![
+            Key::Tab,
+            Key::Left,
+            Key::Right,
+            Key::Up,
+            Key::Down,
+            Key::Enter,
+            Key::Escape,
+            Key::Delete,
+            Key::Backspace,
+            Key::Space,
+            Key::Menu,
+            Key::F(2),
+            Key::F(11),
+            Key::Other(Other::End),
+            Key::Letter('C'),
+            Key::Letter('T'),
+            Key::Letter('F'),
+            Key::Letter('R'),
+        ]);
+        let ctrl = prop::sample::select(vec![
+            Key::Digit(1),
+            Key::Digit(2),
+            Key::Digit(3),
+            Key::Letter('Z'),
+            Key::Letter('Y'),
+            Key::Letter('K'),
+            Key::Letter('E'),
+            Key::Letter('T'),
+            Key::Letter('D'),
+            Key::Up,
+        ]);
+        let held = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        prop_oneof![
+            3 => plain.prop_map(|k| Act::Say(Msg::Key(k, Mods::default()))),
+            2 => ctrl.prop_map(move |k| Act::Say(Msg::Key(k, held))),
+        ]
+    }
+
+    fn act() -> impl Strategy<Value = Act> {
+        let say = |msg: Msg| Act::Say(msg);
+        prop_oneof![
+            6 => (0.0f64..1.0).prop_map(Act::To),
+            2 => (0.0..SIZE.0, 0.0..SIZE.1).prop_map(|(x, y)| Act::At(x, y)),
+            6 => Just(say(Msg::Press)),
+            5 => Just(say(Msg::Release)),
+            2 => Just(say(Msg::Context)),
+            9 => key(),
+            4 => prop::sample::select(vec!["a", "7", "Ace"])
+                .prop_map(move |t| Act::Say(Msg::Text(t.into()))),
+            3 => prop::option::of(prop::option::of(0..GAMES.len())).prop_map(Act::Captured),
+            2 => any::<bool>().prop_map(Act::Profiles),
+            2 => (0u8..3).prop_map(Act::Library),
+            2 => any::<bool>().prop_map(Act::Loaded),
+            1 => any::<bool>().prop_map(Act::Saved),
+            2 => (0u8..5).prop_map(Act::Export),
+            1 => any::<bool>().prop_map(|up| Act::Say(Msg::Connected(up))),
+            1 => prop::sample::select(vec![Msg::GpuGone, Msg::GpuBack, Msg::Closing])
+                .prop_map(Act::Say),
+            1 => any::<bool>().prop_map(|on| Act::Say(Msg::Focused(on))),
+            1 => Just(say(Msg::Show(Tab::Clips))),
+            1 => (-300.0f64..300.0).prop_map(|dy| Act::Say(Msg::Wheel(dy))),
+            1 => Just(say(Msg::Preview(Box::new(picture())))),
+            4 => prop::sample::select(vec![16u64, 300, 4_000]).prop_map(Act::Wait),
+        ]
+    }
+
+    fn picture() -> Preview {
+        let image = Image {
+            width: 8,
+            height: 4,
+            bgra: vec![9; 128],
+        };
+        Preview {
+            game: Some(image.clone()),
+            webcam: Some(image),
+            captures: Vec::new(),
+        }
+    }
+
+    /// Layouts told apart by their sources, the first with a scene more.
+    fn profiles() -> Profiles {
+        let mut out = Profiles::default();
+        for (n, exe) in std::iter::once("").chain(GAMES).enumerate() {
+            let mut profile = Profile {
+                exe: exe.into(),
+                ..Profile::default()
+            };
+            for i in 0..n {
+                let mut text = Source::default();
+                (text.kind, text.text.words) = (Kind::Text, format!("{exe} {i}"));
+                profile.sources_mut().push(text);
+            }
+            if n < 2 {
+                let mut other = profile.scenes[0].clone();
+                other.id = 7;
+                other.sources.pop();
+                profile.scenes.push(other);
+            }
+            out.set(profile);
+            if !exe.is_empty() {
+                out.saw(exe, exe);
+            }
+        }
+        out
+    }
+
+    /// The app, and what the service and the disk would say next.
+    struct World {
+        app: App,
+        tokens: Tokens,
+        whole: Index,
+        served: Profiles,
+        captured: Option<Option<usize>>,
+        export: Option<ExportStatus>,
+        sent: Option<String>,
+        /// The edits each clip was last sent.
+        made: std::collections::BTreeMap<String, glint_core::edits::EditList>,
+        ms: u64,
+    }
+
+    impl World {
+        fn status(&self) -> Msg {
+            Msg::Status(Box::new(Status {
+                target: self.captured.map(|game| Target {
+                    name: game.map_or("Desktop", |g| GAMES[g]).into(),
+                    exe: game.map_or("", |g| GAMES[g]).into(),
+                    pid: 1,
+                }),
+                export: self.export.clone(),
+                uptime_ms: self.ms,
+                ..Status::default()
+            }))
+        }
+
+        /// The messages `act` comes to.
+        fn messages(&mut self, act: &Act) -> Vec<Msg> {
+            match act {
+                Act::To(along) => {
+                    let order = Layout::new(&self.app, SIZE, &self.tokens).order;
+                    let i = (along * order.len() as f64) as usize;
+                    order
+                        .get(i)
+                        .map(|(r, _)| Msg::Pointer(r.center().0, r.center().1))
+                        .into_iter()
+                        .collect()
+                }
+                Act::At(x, y) => vec![Msg::Pointer(*x, *y)],
+                Act::Say(msg) => vec![msg.clone()],
+                Act::Captured(what) => {
+                    self.captured = *what;
+                    vec![self.status()]
+                }
+                Act::Profiles(stepped) => {
+                    if *stepped {
+                        let exe = self.app.editing_exe();
+                        let mut p = self.served.for_exe(&exe).into_owned();
+                        if let Some(id) = p.scenes.iter().map(|s| s.id).find(|id| *id != p.scene) {
+                            p.scene = id;
+                            self.served.set(p);
+                        }
+                    }
+                    vec![Msg::Profiles(Box::new(self.served.clone()))]
+                }
+                Act::Library(which) => {
+                    let mut index = self.whole.clone();
+                    match which {
+                        0 => {}
+                        1 => index
+                            .entries
+                            .retain(|e| Some(&e.id) != self.app.clips.selected.as_ref()),
+                        _ => index.entries.clear(),
+                    }
+                    vec![Msg::Library(Box::new(index))]
+                }
+                Act::Loaded(read) => {
+                    let Some(e) = &self.app.editor else {
+                        return Vec::new();
+                    };
+                    vec![Msg::EditorLoaded(Box::new(Loaded {
+                        id: e.id.clone(),
+                        edits: read.then_some(None).ok_or_else(|| "damaged".into()),
+                        peaks: None,
+                        webcam: Some((640, 480)),
+                        measured: None,
+                    }))]
+                }
+                Act::Saved(saved) => {
+                    let sent = self.sent.take().into_iter();
+                    sent.map(|id| Msg::EditsSaved { id, saved: *saved })
+                        .collect()
+                }
+                Act::Export(how) => {
+                    let Some(e) = &self.app.editor else {
+                        return Vec::new();
+                    };
+                    let clip = e.id.clone();
+                    let job = self.export.as_ref().map_or(0, |x| x.job);
+                    let state = match how {
+                        0 => ExportState::Running(0.5),
+                        1 => ExportState::Done("Exports/x.mp4".into()),
+                        2 => ExportState::Failed(Failure::DiskFull),
+                        3 => {
+                            self.export = None;
+                            return vec![self.status()];
+                        }
+                        _ => {
+                            let refused = Response::Failed(Failure::Busy);
+                            return vec![Msg::ExportAnswer(clip, refused)];
+                        }
+                    };
+                    self.export = Some(ExportStatus {
+                        job: job + u64::from(*how == 0),
+                        clip,
+                        state,
+                        preset: String::new(),
+                        attempt: 0,
+                    });
+                    vec![self.status()]
+                }
+                Act::Wait(ms) => {
+                    self.ms += ms;
+                    Vec::new()
+                }
+            }
+        }
+
+        /// Hands the app `msg`, and says where what it changed went.
+        fn hand(&mut self, msg: Msg) -> Result<(), TestCaseError> {
+            let exe = self.app.studio.profile.exe.clone();
+            let open = self.app.editor.as_ref().map(|e| e.id.clone());
+            let named = |app: &App| {
+                matches!(app.clips.field, Some(Field::Title | Field::Tag))
+                    .then(|| app.clips.titled())
+                    .flatten()
+            };
+            let naming = named(&self.app);
+            let layout = Layout::new(&self.app, SIZE, &self.tokens);
+            let told = format!("{msg:?}");
+            let away = matches!(msg, Msg::Focused(false));
+            let cmds = self.app.update(msg, at(self.ms), &layout, &self.tokens);
+            for cmd in &cmds {
+                let Cmd::Ask(request) = cmd else { continue };
+                if let Request::SetProfile(p) = request {
+                    prop_assert_eq!(&p.exe, &exe, "a layout's change, on {}", told);
+                }
+                if let Request::SaveEdits { id, edits } = request {
+                    // Refused before, they are sent again, to their own clip.
+                    let again = self.made.insert(id.clone(), (**edits).clone());
+                    if again.as_ref() != Some(&**edits) {
+                        prop_assert_eq!(Some(id), open.as_ref(), "a clip's edits");
+                    }
+                    self.sent = Some(id.clone());
+                }
+                if let Request::EditClip { id, edit } = request
+                    && matches!(edit, ClipEdit::Title(_))
+                {
+                    prop_assert_eq!(Some(id), naming.as_ref(), "a clip's name");
+                }
+            }
+            let studio = &self.app.studio;
+            let held = studio.dragging() || studio.lifting();
+            prop_assert!(!held || self.app.tab == Tab::Studio, "dragged out of sight");
+            let held = self.app.editor.as_ref().is_some_and(|e| e.drag.is_some());
+            prop_assert!(!held || self.app.tab == Tab::Clips, "dragged out of sight");
+            let held = held || studio.dragging() || studio.lifting();
+            prop_assert!(!(held && away), "dragged behind another window");
+            let sources = self.app.studio.profile.sources().len();
+            prop_assert!(self.app.studio.selected.is_none_or(|i| i < sources));
+            if let Some(typed) = &self.app.words {
+                let source = self.app.studio.profile.sources().get(typed.index);
+                prop_assert!(source.is_some_and(|s| s.kind == Kind::Text));
+            }
+            if matches!(self.app.clips.field, Some(Field::Title | Field::Tag)) {
+                let clip = named(&self.app);
+                prop_assert!(clip.is_some_and(|id| self.app.clips.entry(&id).is_some()));
+            }
+            Ok(())
+        }
+    }
+
+    fn walk(mut world: World, acts: &[Act]) -> Result<(), TestCaseError> {
+        let mut fonts = Fonts::embedded();
+        world.hand(Msg::Profiles(Box::new(profiles())))?;
+        for act in acts {
+            for msg in world.messages(act) {
+                world.hand(msg)?;
+            }
+            world.ms += 7;
+            let now = at(world.ms);
+            world.app.frame(now, &world.tokens);
+            let layout = Layout::new(&world.app, SIZE, &world.tokens);
+            world.app.pan_held(now, &layout, &world.tokens);
+            let layout = Layout::new(&world.app, SIZE, &world.tokens);
+            let _ = view(
+                &world.app,
+                &layout,
+                now,
+                &world.tokens,
+                Theme::Dark,
+                1.0,
+                &mut fonts,
+            );
+        }
+        Ok(())
+    }
+
+    fn world((app, tokens): (App, Tokens)) -> World {
+        World {
+            whole: app.clips.index.clone(),
+            app,
+            tokens,
+            served: profiles(),
+            captured: Some(Some(0)),
+            export: None,
+            sent: None,
+            made: std::collections::BTreeMap::new(),
+            ms: 10_000,
+        }
+    }
+
+    proptest! {
+        #![proptest_config(config(CASES))]
+
+        #[test]
+        fn each_change_goes_to_what_it_was_made_on(
+            open in any::<bool>(),
+            acts in prop::collection::vec(act(), 1..120),
+        ) {
+            let start = if open { editing("Mic") } else { library("Mic") };
+            walk(world(start), &acts)?;
+        }
+    }
+
+    const CASES: u32 = 150;
 }

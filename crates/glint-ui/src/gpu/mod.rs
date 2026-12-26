@@ -12,12 +12,15 @@
 //!    light, the bezel's sheen, a rim, the edge catching the light, grain and the
 //!    glint band.
 //!
+//! Steps 1 and 2 run only when what is behind the glass changed.
+//!
 //! Per frame only transforms, opacity and shader parameters change, plus glyphs and
 //! pictures seen for the first time (motion cost).
 
 mod content;
 mod timer;
 
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bytemuck::{Pod, Zeroable};
@@ -28,7 +31,7 @@ use crate::sheet::raster::{ink, window_alpha as flat_alpha};
 use crate::sky;
 use crate::text::Fonts;
 use content::{Bind, Content};
-pub use timer::GpuTimer;
+pub use timer::{GpuTimer, Timing};
 
 /// Format of the offscreen backdrop and blur chain: half float avoids banding in
 /// dark blurred gradients.
@@ -37,8 +40,8 @@ const BACKDROP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The most views (textures and buffers) bound at once. wgpu's DX12 device keeps a
 /// shader-visible heap of this many from its start, 1,000,000 by default: about 30 MB
 /// of memory and as much of the GPU's, held for nothing. The renderer
-/// binds a few dozen of its own and one per picture drawn in the last
-/// `content::KEEP_FRAMES` frames: hundreds at most, so this leaves a hundredfold.
+/// binds a few dozen of its own and one per picture drawn lately (`content::KEEP`):
+/// hundreds at most, so this leaves a hundredfold.
 const VIEWS: u32 = 65_536;
 
 /// Why the GPU could not be used.
@@ -67,6 +70,8 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     /// Whether GPU timestamps are available.
     pub timestamps: bool,
+    /// Why it can draw no more, once it cannot.
+    failure: Arc<OnceLock<String>>,
 }
 
 impl Gpu {
@@ -96,6 +101,9 @@ impl Gpu {
             required_features,
             required_limits: wgpu::Limits {
                 max_non_sampler_bindings: VIEWS,
+                // As wide as the GPU can: a window over several displays is wider
+                // than wgpu's own limit.
+                max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
                 ..wgpu::Limits::default()
             },
             // Memory in blocks of 8 to 64 MB as it is needed, not 128 to 256 MB
@@ -111,7 +119,42 @@ impl Gpu {
             device,
             queue,
             timestamps,
+            failure: Arc::default(),
         })
+    }
+
+    /// From now on an error, or the device going (its driver updated or reset, the
+    /// card asleep or unplugged), is kept for [`Gpu::failed`]: wgpu ends the program
+    /// on the first and says nothing of the second.
+    pub fn watch(&self) {
+        let told = Arc::clone(&self.failure);
+        self.device
+            .set_device_lost_callback(move |reason, message| {
+                let _ = told.set(format!("device lost ({reason:?}): {message}"));
+            });
+        let told = Arc::clone(&self.failure);
+        self.device
+            .on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+                let _ = told.set(error.to_string());
+            }));
+    }
+
+    /// Why nothing more can be drawn with it, once that is so and it was watched: it
+    /// and all that was made on it must be let go and made again.
+    pub fn failed(&self) -> Option<&str> {
+        self.failure.get().map(String::as_str)
+    }
+
+    /// A window's size as its surface may have it: a pixel at least (minimized, it has
+    /// none), at most the widest picture the GPU takes.
+    pub fn surface_size(&self, (width, height): (u32, u32)) -> (u32, u32) {
+        let most = self.device.limits().max_texture_dimension_2d.max(1);
+        (width.clamp(1, most), height.clamp(1, most))
+    }
+
+    /// Whether what draws is a program: there is no GPU, or none for now.
+    pub fn software(&self) -> bool {
+        self.adapter.get_info().device_type == wgpu::DeviceType::Cpu
     }
 
     /// A DX12-first instance. Nothing is drawn indirectly, so the
@@ -272,6 +315,41 @@ struct Targets {
     down: Vec<Level>,
 }
 
+/// What the backdrop and its blur were drawn from. While a frame's is the same,
+/// they still hold and only the glass over them is drawn.
+struct Under {
+    globals: Globals,
+    items: Vec<(Instance, Bind)>,
+}
+
+impl Under {
+    fn of(globals: &Globals, items: &[(Instance, Bind)]) -> Self {
+        Self {
+            globals: Self::read(globals),
+            items: items.to_vec(),
+        }
+    }
+
+    /// The globals the backdrop reads: not where the pointer's light is, which only
+    /// glass catches.
+    fn read(globals: &Globals) -> Globals {
+        Globals {
+            pointer: [0.0; 4],
+            ..*globals
+        }
+    }
+
+    fn holds(&self, globals: &Globals, items: &[(Instance, Bind)]) -> bool {
+        bytemuck::bytes_of(&self.globals) == bytemuck::bytes_of(&Self::read(globals))
+            && self.items.len() == items.len()
+            && self
+                .items
+                .iter()
+                .zip(items)
+                .all(|((a, x), (b, y))| x == y && bytemuck::bytes_of(a) == bytemuck::bytes_of(b))
+    }
+}
+
 /// Draws scenes with glass. Create once per target format; it resizes itself.
 pub struct Renderer {
     format: wgpu::TextureFormat,
@@ -293,9 +371,13 @@ pub struct Renderer {
     instance_capacity: usize,
     sampler: wgpu::Sampler,
     targets: Option<Targets>,
+    /// What the backdrop and its blur hold; `None`: nothing to be kept.
+    under: Option<Under>,
     levels: usize,
     /// GPU time per frame, when the adapter supports timestamps.
     pub timer: Option<GpuTimer>,
+    /// Whether the frames drawn are timed.
+    timed: bool,
 }
 
 /// One frame's content.
@@ -308,6 +390,8 @@ pub struct FrameInput<'a> {
     pub sky: sky::Sky,
     /// Physical px per logical px.
     pub scale: f32,
+    /// When this frame shows: a picture's time undrawn is reckoned from it.
+    pub now: glint_core::clock::Timestamp,
     /// Drifting tiles and lights in the backdrop: stand-ins for content behind the
     /// glass, for the lab. The app draws its real content instead.
     pub stand_ins: bool,
@@ -554,15 +638,29 @@ impl Renderer {
             instance_capacity,
             sampler,
             targets: None,
+            under: None,
             levels: 0,
             timer,
+            timed: true,
         }
+    }
+
+    /// Whether the frames from here on are timed, as they are at first: each timed
+    /// costs a readback, so a frame nobody weighs goes without.
+    pub fn time(&mut self, on: bool) {
+        self.timed = on;
     }
 
     /// Draws `texture` wherever a picture with `key` is drawn (a decoded video frame,
     /// already on the GPU). Use a new key for a new texture.
     pub fn show_texture(&mut self, gpu: &Gpu, key: u64, texture: &wgpu::Texture) {
         self.content.external(&gpu.device, key, texture);
+    }
+
+    /// The pixels of a texture shown by [`Renderer::show_texture`] changed: what
+    /// was drawn from it is drawn again.
+    pub fn repainted(&mut self) {
+        self.under = None;
     }
 
     /// The target format this renderer was built for.
@@ -655,6 +753,7 @@ impl Renderer {
             down,
         });
         self.levels = levels;
+        self.under = None;
     }
 
     /// Draws `input` into `target` of `size` physical px and submits it. Text items
@@ -676,13 +775,11 @@ impl Renderer {
     ) {
         let blur = tokens.glass.surface.card.blur as f32 * input.scale;
         self.ensure_targets(&gpu.device, size, Self::levels_for(blur));
-        gpu.queue.write_buffer(
-            &self.globals,
-            0,
-            bytemuck::bytes_of(&globals(tokens, theme, size, input)),
-        );
+        let globals = globals(tokens, theme, size, input);
+        gpu.queue
+            .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
 
-        self.content.begin();
+        self.content.begin(input.now);
         let mut under = Vec::new();
         let mut over = Vec::new();
         for (scene, viewport) in input.scenes {
@@ -714,7 +811,17 @@ impl Renderer {
                 Bind::None,
             ));
         }
-        self.content.end();
+        self.content.end(&gpu.queue);
+        // The sky moves in slow steps and Studio's canvas a few times a second, the
+        // glass over them at the display's rate: what is behind it is drawn, and
+        // blurred, only when it changed.
+        let still = self
+            .under
+            .as_ref()
+            .is_some_and(|u| u.holds(&globals, &under));
+        if !still {
+            self.under = Some(Under::of(&globals, &under));
+        }
         let split = under.len();
         let binds: Vec<Bind> = under.iter().chain(&over).map(|(_, b)| *b).collect();
         let instances: Vec<Instance> = under.into_iter().chain(over).map(|(i, _)| i).collect();
@@ -740,10 +847,11 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        if let Some(timer) = &self.timer {
+        let mut timer = self.timer.as_mut().filter(|_| self.timed);
+        if let Some(timer) = &mut timer {
             timer.begin(&mut encoder);
         }
-        {
+        if !still {
             let mut rp = pass(&mut encoder, &targets.backdrop.view, "backdrop");
             rp.set_pipeline(&self.backdrop_pipeline);
             rp.set_bind_group(0, &self.globals_group, &[]);
@@ -760,7 +868,8 @@ impl Renderer {
         }
         // Down: backdrop -> d0 -> d1 ...; each pass reads the previous level.
         let mut source = &targets.backdrop;
-        for level in &targets.down {
+        let down = if still { &[] } else { &targets.down[..] };
+        for level in down {
             let mut rp = pass(&mut encoder, &level.view, "blur down");
             rp.set_pipeline(&self.down_pipeline);
             rp.set_bind_group(0, &self.globals_group, &[]);
@@ -771,8 +880,8 @@ impl Renderer {
         }
         // Up: smallest -> ... -> d0, each drawn over the level of its size, which the
         // way down has finished reading.
-        let up = targets.down.len().saturating_sub(1);
-        for level in targets.down[..up].iter().rev() {
+        let up = down.len().saturating_sub(1);
+        for level in down[..up].iter().rev() {
             let mut rp = pass(&mut encoder, &level.view, "blur up");
             rp.set_pipeline(&self.up_pipeline);
             rp.set_bind_group(0, &self.globals_group, &[]);
@@ -781,7 +890,7 @@ impl Renderer {
             rp.draw(0..3, 0..1);
             source = level;
         }
-        let blurred = source;
+        let blurred = targets.down.first().unwrap_or(&targets.backdrop);
         {
             let mut rp = pass(&mut encoder, target, "composite");
             rp.set_pipeline(&self.copy_pipeline);
@@ -799,11 +908,11 @@ impl Renderer {
                 }
             }
         }
-        if let Some(timer) = &mut self.timer {
+        if let Some(timer) = &mut timer {
             timer.end(&mut encoder);
         }
         gpu.queue.submit([encoder.finish()]);
-        if let Some(timer) = &mut self.timer {
+        if let Some(timer) = &mut timer {
             timer.after_submit(&gpu.device);
         }
         let _ = &self.sampler;
@@ -956,7 +1065,7 @@ fn globals(tokens: &Tokens, theme: Theme, size: (u32, u32), input: &FrameInput<'
         extras: [
             if input.stand_ins { 1.0 } else { 0.0 },
             gt.rim_light as f32,
-            0.0,
+            gt.behind as f32,
             0.0,
         ],
         sky_srgb: p.sky.map(|c| srgb(c, 1.0)),
@@ -1149,6 +1258,54 @@ fn turned(turn: Option<&Turn>, v: Viewport) -> [f32; 4] {
 
 fn plain(out: &mut Vec<(Instance, Bind)>, instance: Instance) {
     out.push((instance, Bind::None));
+}
+
+/// A lens of light with no body: its light along its edge and a halo past it, as
+/// `sheet::raster` draws them (kind 18). `None` for any other light.
+fn lit_edge(
+    tokens: &Tokens,
+    theme: Theme,
+    light: &crate::scene::Light,
+    opacity: f64,
+    v: Viewport,
+) -> Option<Instance> {
+    let crate::scene::Light::Lens {
+        rect,
+        radius,
+        scale,
+        body,
+        edge,
+        glow,
+        brightness,
+        tone,
+        ..
+    } = *light
+    else {
+        return None;
+    };
+    if body > 0.0 || edge.max(glow) <= 0.0 {
+        return None;
+    }
+    let o = &tokens.overlay;
+    let dim = brightness.clamp(0.0, 1.0);
+    Some(Instance {
+        rect: place(rect, scale, v),
+        color: linear(crate::sheet::raster::tone_color(tokens, theme, tone), 1.0),
+        p0: [18.0, (radius * scale) as f32 * v.scale, opacity as f32, 1.0],
+        p1: [
+            (o.edge * edge * brightness.max(1.0)) as f32,
+            (o.glow_strength * glow * dim) as f32,
+            o.glow as f32 * v.scale,
+            v.scale,
+        ],
+        p2: [
+            crate::blend::luminance(tokens.palette(theme).ground) as f32,
+            0.0,
+            0.0,
+            0.0,
+        ],
+        ..Instance::default()
+    })
 }
 
 /// Consecutive instances that read the same texture, as one draw each. `base` is the
@@ -1385,7 +1542,7 @@ fn push_items(
                 let ox = (v.x + *x as f32 * v.scale).round();
                 let oy = (v.y + *y as f32 * v.scale).round();
                 for glyph in &run.glyphs {
-                    let Some(slot) = content.glyph(&gpu.queue, fonts, glyph.key) else {
+                    let Some(slot) = content.glyph(fonts, glyph.key) else {
                         continue;
                     };
                     out.push((
@@ -1579,11 +1736,15 @@ fn push_items(
                     },
                 );
             }
-            // The overlay's light is drawn by the CPU raster; here,
-            // for the lab, a lens or a plate is popover glass and a mark or a spark an
-            // arc.
+            // The overlay's light is drawn by the CPU raster; here a lens of light alone
+            // is the window's ember, and for the lab one with a body, or a plate, is
+            // popover glass and a mark or a spark an arc.
             Item::Light { light, opacity, .. } => {
                 if *opacity <= 0.0 {
+                    continue;
+                }
+                if let Some(lit) = lit_edge(tokens, theme, light, *opacity, v) {
+                    plain(out, lit);
                     continue;
                 }
                 match *light {
@@ -1842,7 +2003,174 @@ fn intro_greeting(
 
 #[cfg(test)]
 mod tests {
-    use super::{Renderer, Viewport};
+    use super::{Bind, FrameInput, Globals, Gpu, Instance, Renderer, Under, Viewport};
+    use glint_core::tokens::{Theme, Tokens};
+
+    /// The backdrop is kept while everything it is drawn from is the same, and only
+    /// then; the pointer's light moving over the glass is not part of it.
+    #[test]
+    fn the_backdrop_is_kept_until_something_in_it_changes() {
+        let globals = Globals {
+            time: 4.0,
+            ..Globals::default()
+        };
+        let item = (Instance::default(), Bind::Picture(7));
+        let kept = Under::of(&globals, &[item]);
+        assert!(kept.holds(&globals, &[item]));
+        let pointed = Globals {
+            pointer: [10.0, 20.0, 1.0, 90.0],
+            ..globals
+        };
+        assert!(kept.holds(&pointed, &[item]));
+        let drifted = Globals {
+            time: 4.5,
+            ..globals
+        };
+        assert!(!kept.holds(&drifted, &[item]));
+        let moved = Instance {
+            rect: [1.0, 0.0, 0.0, 0.0],
+            ..item.0
+        };
+        assert!(!kept.holds(&globals, &[(moved, item.1)]));
+        assert!(!kept.holds(&globals, &[(item.0, Bind::Picture(8))]));
+        assert!(!kept.holds(&globals, &[]));
+        assert!(!kept.holds(&globals, &[item, item]));
+    }
+
+    /// A device that checks what it is asked and draws nothing: no GPU is opened.
+    fn blank_gpu() -> Gpu {
+        let mut blank = wgpu::InstanceDescriptor::new_without_display_handle();
+        blank.backends = wgpu::Backends::NOOP;
+        blank.backend_options.noop.enable = true;
+        let gpu = Gpu::new(wgpu::Instance::new(blank), None).expect("a blank device");
+        gpu.watch();
+        gpu
+    }
+
+    /// Draws a frame of `size` with a picture of `side` px and words on it; whether it
+    /// can be read back.
+    fn draws(gpu: &Gpu, renderer: &mut Renderer, side: u32, size: (u32, u32)) -> bool {
+        use crate::scene::{Ink, Item, Picture, Rect, Scene};
+        use crate::text::{Fonts, Weight};
+        let tokens = Tokens::builtin();
+        let picture = Picture {
+            key: u64::from(side),
+            width: side,
+            height: side,
+            bgra: vec![0; (side * side * 4) as usize].into(),
+        };
+        let shown = Item::Image {
+            id: "picture",
+            rect: Rect::new(0.0, 0.0, 64.0, 64.0),
+            chamfer: 0.0,
+            radius: 0.0,
+            picture,
+            opacity: 1.0,
+            blur: 0.0,
+            clip: None,
+            uv: crate::scene::WHOLE,
+            turn: None,
+            on_picture: false,
+        };
+        let mut fonts = Fonts::embedded();
+        let words = Item::Text {
+            id: "words",
+            x: 0.0,
+            y: 0.0,
+            run: fonts.layout("Glint 1080p60", 15.0, Weight::Medium, 1.25, 1.0),
+            ink: Ink::Primary,
+            opacity: 1.0,
+        };
+        let scene = Scene::new(64.0, 64.0, vec![shown, words]);
+        let viewport = Viewport {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+        };
+        let input = FrameInput {
+            sky: scene.sky,
+            scenes: &[(scene, viewport)],
+            overlay: &[],
+            scale: 1.0,
+            now: glint_core::clock::Timestamp::ZERO,
+            stand_ins: false,
+        };
+        renderer
+            .render_to_rgba(gpu, size, &tokens, Theme::Dark, &input, Some(&mut fonts))
+            .is_some()
+    }
+
+    /// Nobody weighs a still window's frames: they are drawn without a timer.
+    #[test]
+    fn a_frame_is_timed_when_it_is_weighed() {
+        let gpu = blank_gpu();
+        let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Bgra8UnormSrgb);
+        let mut timed = |on: bool| {
+            renderer.time(on);
+            assert!(draws(&gpu, &mut renderer, 8, (64, 64)));
+            renderer.timer.as_ref().expect("a timer").last()
+        };
+        assert_eq!([timed(true), timed(false), timed(false)], [1, 1, 1]);
+        assert_eq!([timed(true), timed(true)], [2, 3]);
+        assert_eq!(gpu.failed(), None);
+    }
+
+    /// Maximized over three 4K displays side by side; wgpu's own limit is 8,192 px.
+    #[test]
+    fn a_window_over_three_displays_is_drawn() {
+        let gpu = blank_gpu();
+        let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Bgra8UnormSrgb);
+        assert_eq!(gpu.surface_size((11_520, 2_160)), (11_520, 2_160));
+        assert!(draws(&gpu, &mut renderer, 8, (11_520, 16)));
+        assert_eq!(gpu.failed(), None);
+        assert_eq!(gpu.surface_size((0, 0)), (1, 1), "minimized");
+    }
+
+    #[test]
+    fn a_gpu_that_goes_says_so_and_the_next_one_draws() {
+        let format = wgpu::TextureFormat::Bgra8UnormSrgb;
+        let gpu = blank_gpu();
+        let mut renderer = Renderer::new(&gpu, format);
+        assert!(draws(&gpu, &mut renderer, 8, (64, 64)));
+        assert_eq!(gpu.failed(), None);
+        gpu.device.destroy();
+        assert!(
+            !draws(&gpu, &mut renderer, 9, (64, 64)),
+            "nothing left to draw with"
+        );
+        assert!(gpu.failed().is_some());
+        let gpu = blank_gpu();
+        let mut renderer = Renderer::new(&gpu, format);
+        assert!(draws(&gpu, &mut renderer, 8, (64, 64)));
+        assert_eq!(gpu.failed(), None);
+    }
+
+    /// A failed export's ember, and that of edits that could not be kept, is light with
+    /// no body: the window draws it, not the overlay alone.
+    #[test]
+    fn light_with_no_body_is_drawn_in_the_window() {
+        use crate::scene::{Light, Rect, Tone};
+        use glint_core::tokens::{Theme, Tokens};
+        let v = super::Viewport::fit((800.0, 600.0), 0.0, 0.0, 800.0, 600.0);
+        let ember = |edge: f64, glow: f64| Light::Lens {
+            rect: Rect::new(10.0, 10.0, 200.0, 40.0),
+            radius: 20.0,
+            scale: 1.0,
+            body: 0.0,
+            edge,
+            glow,
+            fill: 0.0,
+            brightness: 1.0,
+            tone: Tone::Warm,
+            glint: None,
+        };
+        let drawn = |light: &Light| {
+            super::lit_edge(&Tokens::builtin(), Theme::Dark, light, 1.0, v).map(|i| i.p1)
+        };
+        let [line, halo, reach, _] = drawn(&ember(1.0, 0.35)).expect("drawn");
+        assert!(line > 0.2 && halo > 0.1 && reach > 8.0);
+        assert_eq!(drawn(&ember(0.0, 0.0)), None, "nothing lit");
+    }
 
     /// The uniform block the shader reads is the one the app writes: a field added
     /// to one and not the other would only show on a GPU, as garbage or an error.

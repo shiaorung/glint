@@ -1977,3 +1977,364 @@ mod identity {
         }
     }
 }
+
+/// A clip's sound: `AudioRing::cut` over sessions that start late, stop, leave
+/// holes and meet off each other's grid.
+mod audio_cuts {
+    use super::config;
+    use glint_core::audio::PEAK_FRAMES;
+    use glint_core::audio_ring::AudioRing;
+    use glint_core::clock::Timestamp;
+    use glint_core::media::{AudioCodec, AudioInfo, Packet};
+    use proptest::prelude::*;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    const INFO: AudioInfo = AudioInfo {
+        codec: AudioCodec::Aac,
+        rate: 48_000,
+        channels: 2,
+        bitrate: 160_000,
+    };
+    const D: u64 = AudioInfo::PACKET_FRAMES as u64;
+
+    /// Frames from `a` to `b` at the rate, to the nearest.
+    fn frames(a: Timestamp, b: Timestamp) -> i64 {
+        let nanos = i128::from(b.as_nanos()) - i128::from(a.as_nanos());
+        let f = (nanos.unsigned_abs() * 48_000 + 500_000_000) / 1_000_000_000;
+        let f = i64::try_from(f).unwrap_or(i64::MAX);
+        if nanos < 0 { -f } else { f }
+    }
+
+    /// Sessions of `count` packets each, every one starting `gap` ns after the
+    /// last ended (less than a packet before it, when negative): each packet's
+    /// bytes say which it is.
+    fn ring(sessions: &[(i64, u16)]) -> (AudioRing, Vec<Timestamp>) {
+        let mut ring = AudioRing::new(Duration::from_secs(3600));
+        ring.begin(INFO, Arc::from(vec![0u8; 6]));
+        let mut times = Vec::new();
+        let mut end = 1_000_000_000_i64;
+        for &(gap, count) in sessions {
+            let origin = end + gap;
+            for k in 0..u64::from(count) {
+                let at = origin + i64::try_from(k * D * 1_000_000_000 / 48_000).unwrap_or(0);
+                let time = Timestamp::from_nanos(u64::try_from(at).unwrap_or(0));
+                let n = u32::try_from(times.len()).unwrap_or(u32::MAX);
+                let packet = Packet {
+                    time,
+                    keyframe: true,
+                    data: Arc::from(n.to_le_bytes().to_vec()),
+                };
+                if ring.push(packet, Arc::from(vec![peak(n); D as usize / PEAK_FRAMES])) {
+                    times.push(time);
+                }
+                end = at + i64::try_from(D * 1_000_000_000 / 48_000).unwrap_or(0);
+            }
+        }
+        (ring, times)
+    }
+
+    /// Packet `n`'s peaks, told apart from silence's.
+    fn peak(n: u32) -> u16 {
+        u16::try_from(n % 30_000 + 1).unwrap_or(1)
+    }
+
+    fn sessions() -> impl Strategy<Value = Vec<(i64, u16)>> {
+        prop::collection::vec((-21_000_000i64..3_000_000_000, 1u16..300), 1..6)
+    }
+
+    proptest! {
+        #![proptest_config(config(512))]
+
+        /// Every packet held in the clip's range comes once, in order, exactly
+        /// where its time puts it (to a frame), with its waveform there too; holes
+        /// are filled, and the sound lasts the clip, at most a packet past it.
+        #[test]
+        fn every_packet_lands_where_its_time_says(
+            sessions in sessions(),
+            from_ms in 0u64..30_000,
+            len_ms in 1u64..30_000,
+        ) {
+            let (ring, times) = ring(&sessions);
+            let from = Timestamp::from_nanos(500_000_000 + from_ms * 1_000_000);
+            let to = from + Duration::from_millis(len_ms);
+            let cut = ring.cut(from, to).expect("the ring held packets");
+            let skip = i64::from(cut.skip);
+            let mut at = 0i64;
+            let mut last = None;
+            for packet in &cut.packets {
+                prop_assert!(packet.frames >= 1);
+                if !packet.filler {
+                    let n = u32::from_le_bytes(packet.data[..4].try_into().expect("4 bytes"));
+                    prop_assert!(last.is_none_or(|l| n > l), "{n} after {last:?}");
+                    last = Some(n);
+                    let time = times[n as usize];
+                    let want = frames(from, time);
+                    prop_assert!((at - skip - want).abs() <= 1, "packet {n}: {} vs {want}", at - skip);
+                    // Its waveform is drawn where it plays, unless the next packet cut
+                    // it down to less than a peak's worth.
+                    let first = usize::try_from(skip).unwrap_or(0) / PEAK_FRAMES;
+                    let shown = usize::try_from(at).unwrap_or(0) / PEAK_FRAMES;
+                    if packet.frames as usize >= PEAK_FRAMES
+                        && let Some(&p) = shown.checked_sub(first).and_then(|i| cut.peaks.get(i))
+                    {
+                        prop_assert_eq!(p, peak(n), "packet {}'s peak", n);
+                    }
+                }
+                at += i64::from(packet.frames);
+            }
+            let wanted = frames(from, to);
+            prop_assert!(at - skip >= wanted - 1, "{} short of {wanted}", at - skip);
+            prop_assert!(at - skip <= wanted + D as i64 + 1, "{} past {wanted}", at - skip);
+            let kept = times.iter().filter(|t| **t >= from && **t < to).count();
+            let real = cut.packets.iter().filter(|p| !p.filler).count();
+            prop_assert!(real >= kept, "{real} of {kept} in range");
+            let peaks = usize::try_from(wanted.max(0)).unwrap_or(0).div_ceil(PEAK_FRAMES);
+            prop_assert!(cut.peaks.len().abs_diff(peaks) <= 1, "{} peaks for {peaks}", cut.peaks.len());
+        }
+    }
+}
+
+/// Damaged settings and edit files: every fixture of every version of every
+/// schema with values swapped for extremes or the wrong kind, lines lost or
+/// repeated, and its version told wrong.
+mod damaged_files {
+    use glint_core::config::Config;
+    use glint_core::edits::EditList;
+    use glint_core::presets::Presets;
+    use glint_core::profiles::Profiles;
+    use glint_core::schema::{Format, Schema, load, to_text};
+    use glint_core::sidecar::Sidecar;
+    use std::path::PathBuf;
+
+    /// Numbers from a seed, each below its bound.
+    fn numbers(mut state: u64) -> impl FnMut(u64) -> u64 {
+        move |bound| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound.max(1)
+        }
+    }
+
+    fn fixture<T: Schema>(version: u32) -> String {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/schemas")
+            .join(T::NAME)
+            .join(format!("v{version}.{}", T::FORMAT.extension()));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// Values a damaged or hand-edited file could hold.
+    fn odd_value(format: Format, next: &mut dyn FnMut(u64) -> u64) -> &'static str {
+        const BOTH: [&str; 16] = [
+            "-1",
+            "0",
+            "1",
+            "65536",
+            "4294967296",
+            "9223372036854775807",
+            "-9223372036854775808",
+            "1e308",
+            "-1e308",
+            "0.5",
+            "-0.5",
+            "\"\"",
+            "\"x\"",
+            "true",
+            "[]",
+            "{}",
+        ];
+        const TOML: [&str; 4] = ["nan", "inf", "-inf", "[1, 2, 3]"];
+        const JSON: [&str; 3] = ["null", "[1, 2, 3]", "{\"a\": 1}"];
+        let more: &[&str] = match format {
+            Format::Toml => &TOML,
+            Format::Json => &JSON,
+        };
+        let i = next((BOTH.len() + more.len()) as u64) as usize;
+        BOTH.get(i).copied().unwrap_or_else(|| more[i - BOTH.len()])
+    }
+
+    /// `line` with its value swapped for `value`, if it holds one.
+    fn with_value(line: &str, value: &str) -> Option<String> {
+        let (key, rest) = line.split_once(['=', ':'])?;
+        let comma = if rest.trim_end().ends_with(',') {
+            ","
+        } else {
+            ""
+        };
+        let rest = rest.trim().trim_end_matches(',');
+        if rest.is_empty() || rest == "{" || rest == "[" {
+            return None;
+        }
+        let sep = if line.as_bytes()[key.len()] == b'=' {
+            "="
+        } else {
+            ":"
+        };
+        Some(format!("{key}{sep} {value}{comma}"))
+    }
+
+    /// `text` damaged a few ways.
+    fn damage(format: Format, text: &str, newest: u32, next: &mut dyn FnMut(u64) -> u64) -> String {
+        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        for _ in 0..1 + next(4) {
+            if lines.is_empty() {
+                break;
+            }
+            let i = next(lines.len() as u64) as usize;
+            match next(8) {
+                0 => {
+                    lines.remove(i);
+                }
+                1 => {
+                    let line = lines[i].clone();
+                    lines.insert(i, line);
+                }
+                2 => {
+                    // Its version told wrong: a newer file read as an older one.
+                    let version = 1 + next(u64::from(newest));
+                    if let Some(at) = lines.iter().position(|l| l.contains("version"))
+                        && let Some(line) = with_value(&lines[at], &version.to_string())
+                    {
+                        lines[at] = line;
+                    }
+                }
+                _ => {
+                    if let Some(line) = with_value(&lines[i], odd_value(format, next)) {
+                        lines[i] = line;
+                    }
+                }
+            }
+        }
+        lines.join("\n")
+    }
+
+    /// Each damaged file loads or is refused; it never panics, and what loads
+    /// saves and loads again.
+    fn check<T: Schema>(cases: u32, next: &mut dyn FnMut(u64) -> u64, after: fn(T) -> T) -> u32 {
+        let fixtures: Vec<String> = (1..=T::VERSION).map(fixture::<T>).collect();
+        let mut loaded = 0;
+        for _ in 0..cases {
+            let text = &fixtures[next(fixtures.len() as u64) as usize];
+            let damaged = damage(T::FORMAT, text, T::VERSION, next);
+            let Ok(value) = load::<T>(&damaged) else {
+                continue;
+            };
+            loaded += 1;
+            let value = after(value.value);
+            let saved = to_text(&value)
+                .unwrap_or_else(|e| panic!("{}: {e}\n--- loaded from\n{damaged}", T::NAME));
+            if let Err(e) = load::<T>(&saved) {
+                panic!(
+                    "{}: {e}\n--- saved\n{saved}\n--- loaded from\n{damaged}",
+                    T::NAME
+                );
+            }
+        }
+        loaded
+    }
+
+    fn damaged_files_load_or_are_refused(cases: u32) {
+        let mut next = numbers(0x9E37_79B9_7F4A_7C15);
+        let loaded = [
+            check::<Config>(cases, &mut next, Config::sanitized),
+            check::<Profiles>(cases, &mut next, |p| p),
+            check::<Presets>(cases, &mut next, |p| p),
+            check::<Sidecar>(cases, &mut next, |s| s),
+            check::<EditList>(cases, &mut next, |mut e| {
+                e.tidy_to(Some(60_000_000));
+                e
+            }),
+        ];
+        // Not all refused: the damage reaches the code past parsing.
+        assert!(
+            loaded.iter().all(|n| *n > cases / 10),
+            "{loaded:?} of {cases}"
+        );
+    }
+
+    #[test]
+    fn damaged_files_load_or_are_refused_quickly() {
+        damaged_files_load_or_are_refused(400);
+    }
+
+    #[test]
+    #[ignore = "a stress run: --ignored, in release for speed"]
+    fn many_damaged_files_load_or_are_refused() {
+        damaged_files_load_or_are_refused(40_000);
+    }
+}
+
+/// Studio's moves: whatever a drag, resize, stretch, turn or nudge does, from
+/// wherever a source was (a damaged file's far-off one too), the placement it
+/// keeps is finite, so the profile it is saved in loads again.
+mod studio_moves {
+    use super::config;
+    use glint_core::scene::{Anchor, HEIGHT_RANGE, Placement, PxRect, SAFE_MARGIN};
+    use glint_core::studio::{Corner, Targets, drag, place, resize, resize_turned, stretch};
+    use proptest::prelude::*;
+
+    fn corner() -> impl Strategy<Value = Corner> {
+        prop_oneof![
+            Just(Corner::TopLeft),
+            Just(Corner::TopRight),
+            Just(Corner::BottomLeft),
+            Just(Corner::BottomRight),
+        ]
+    }
+
+    /// An offset as Studio leaves it, or as a damaged file holds it.
+    fn offset() -> impl Strategy<Value = f32> {
+        prop_oneof![
+            8 => -4.0f32..4.0,
+            1 => prop::sample::select(vec![f32::MAX, -f32::MAX, 1e30, -1e30]),
+        ]
+    }
+
+    fn finite(p: &Placement) -> bool {
+        [p.x, p.y, p.height, p.width].iter().all(|v| v.is_finite())
+    }
+
+    proptest! {
+        #![proptest_config(config(4096))]
+
+        #[test]
+        fn every_move_keeps_a_finite_placement(
+            frame in (16.0f32..8000.0, 16.0f32..4400.0),
+            sides in (-1i8..=1, -1i8..=1),
+            x in offset(),
+            y in offset(),
+            height in prop_oneof![8 => 0.0f32..5.0, 1 => Just(f32::MAX)],
+            aspect in 0.01f32..10.0,
+            moves in prop::collection::vec(
+                (0u8..5, corner(), -20_000.0f32..20_000.0, -20_000.0f32..20_000.0, -720.0f32..720.0, any::<bool>()),
+                1..6,
+            ),
+            snap in 0.0f32..16.0,
+        ) {
+            let mut placement = Placement {
+                anchor: Anchor::from_sides(sides.0, sides.1),
+                x,
+                y,
+                height,
+                width: 0.0,
+            };
+            let targets = Targets::new(frame, SAFE_MARGIN * frame.1, &[]);
+            let min = HEIGHT_RANGE.0 * frame.1;
+            for (kind, corner, dx, dy, degrees, free) in moves {
+                let start = placement.rect(frame, aspect);
+                let delta = (dx, dy);
+                let rect = match kind {
+                    0 => drag(start, delta, &targets, snap).0,
+                    1 => resize(start, corner, delta, &targets, snap, min).0,
+                    2 => stretch(start, corner, delta, &targets, snap, min).0,
+                    3 => resize_turned(start, degrees, corner, delta, free, min),
+                    _ => PxRect::new(start.x + dx.signum(), start.y + dy.signum(), start.w, start.h),
+                };
+                placement = place(rect, frame);
+                prop_assert!(finite(&placement), "{placement:?} from {start:?} by {kind}");
+            }
+        }
+    }
+}

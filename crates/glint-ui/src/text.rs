@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, fontdb,
+    Attrs, Buffer, CacheKey, Command, Family, FontSystem, Metrics, Shaping, SwashCache,
+    SwashContent, fontdb,
 };
 use serde::Serialize;
 
@@ -54,12 +55,42 @@ pub enum Weight {
 }
 
 impl Weight {
+    /// Every weight.
+    const ALL: [Weight; 5] = [
+        Weight::Regular,
+        Weight::Medium,
+        Weight::SemiBold,
+        Weight::Light,
+        Weight::Mono,
+    ];
+
+    /// The embedded face it is drawn in.
+    fn face(self) -> &'static [u8] {
+        match self {
+            Weight::Regular => REGULAR,
+            Weight::Medium => MEDIUM,
+            Weight::SemiBold => SEMIBOLD,
+            Weight::Light => LIGHT,
+            Weight::Mono => MONO,
+        }
+    }
+
     fn css(self) -> cosmic_text::Weight {
         match self {
             Weight::Regular => cosmic_text::Weight::NORMAL,
             Weight::Medium | Weight::Mono => cosmic_text::Weight::MEDIUM,
             Weight::SemiBold => cosmic_text::Weight::SEMIBOLD,
             Weight::Light => cosmic_text::Weight::LIGHT,
+        }
+    }
+
+    /// The weight of the system's faces beside it: they come regular and bold.
+    fn beside(self) -> cosmic_text::Weight {
+        match self {
+            Weight::SemiBold => cosmic_text::Weight::BOLD,
+            Weight::Regular | Weight::Medium | Weight::Light | Weight::Mono => {
+                cosmic_text::Weight::NORMAL
+            }
         }
     }
 
@@ -132,11 +163,24 @@ impl Fonts {
         Self::with_db(embedded_db())
     }
 
-    /// The embedded face first, then the system's fonts as fallback.
+    /// The embedded face first, then the system's fonts as fallback: on Windows
+    /// those of [`SYSTEM`] alone.
     pub fn with_system() -> Self {
         let mut db = embedded_db();
         db.load_system_fonts();
+        if cfg!(windows) {
+            keep_fallbacks(&mut db);
+        }
         Self::with_db(db)
+    }
+
+    /// Uses every weight once, and looks up the system's faces beside each: the first
+    /// use of a weight goes through every face, on disk too.
+    pub fn warm(&mut self) {
+        for weight in Weight::ALL {
+            let _ = self.layout("Roblox 0:30 2026-12-01 Ag", 15.0, weight, 1.25, 1.0);
+            let _ = self.system.get_font_matches(&beside(weight, &Attrs::new()));
+        }
     }
 
     fn with_db(db: fontdb::Database) -> Self {
@@ -173,19 +217,14 @@ impl Fonts {
     ) -> TextRun {
         let px = size * scale;
         let metrics = Metrics::new(px, px * line);
-        let mut buffer = Buffer::new(&mut self.system, metrics);
-        buffer.set_size(None, None);
-        let mut attrs = Attrs::new()
-            .family(Family::Name(weight.family()))
-            .weight(weight.css());
+        let mut attrs = Attrs::new();
         if weight != Weight::Mono {
             attrs = attrs.font_features(tabular());
         }
         if tracking != 0.0 {
             attrs = attrs.letter_spacing(tracking);
         }
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.system, false);
+        let buffer = self.shape(text, weight, attrs, metrics);
         let mut glyphs = Vec::new();
         let mut width = 0.0f32;
         for run in buffer.layout_runs() {
@@ -213,42 +252,113 @@ impl Fonts {
         }
     }
 
+    /// `text` shaped in `weight`, the letters its face has not in the system's
+    /// nearest: asked for a weight the system's face for their script does not come
+    /// in, every face would be read in turn until one had them.
+    fn shape(&mut self, text: &str, weight: Weight, attrs: Attrs, metrics: Metrics) -> Buffer {
+        let mut buffer = Buffer::new(&mut self.system, metrics);
+        buffer.set_size(None, None);
+        let attrs = attrs
+            .family(Family::Name(weight.family()))
+            .weight(weight.css());
+        let parts = parts(text, weight);
+        if parts.iter().all(|(_, covered)| *covered) {
+            buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        } else {
+            let other = beside(weight, &attrs);
+            let spans = parts.into_iter().map(|(part, covered)| {
+                let look = if covered { &attrs } else { &other };
+                (part, look.clone())
+            });
+            buffer.set_rich_text(spans, &attrs, Shaping::Advanced, None);
+        }
+        buffer.shape_until_scroll(&mut self.system, false);
+        buffer
+    }
+
     /// A glyph's coverage mask, rasterized once and kept.
     pub fn mask(&mut self, key: CacheKey) -> Option<Arc<GlyphMask>> {
         if let Some(mask) = self.masks.get(&key) {
             return mask.clone();
         }
-        let mask = self
-            .swash
-            .get_image_uncached(&mut self.system, key)
-            .and_then(|image| {
-                let (w, h) = (image.placement.width, image.placement.height);
-                let alpha = match image.content {
-                    SwashContent::Mask => image.data,
-                    // A color glyph (emoji in a fallback font): its alpha.
-                    SwashContent::Color => {
-                        image.data.as_chunks::<4>().0.iter().map(|p| p[3]).collect()
-                    }
-                    SwashContent::SubpixelMask => image
-                        .data
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|p| p[0].max(p[1]).max(p[2]))
-                        .collect(),
-                };
-                (alpha.len() == (w * h) as usize).then(|| {
-                    Arc::new(GlyphMask {
-                        left: image.placement.left,
-                        top: image.placement.top,
-                        width: w,
-                        height: h,
-                        alpha,
-                    })
-                })
-            });
+        let mask = self.draw(key).map(Arc::new);
         self.masks.insert(key, mask.clone());
         mask
+    }
+
+    /// A color glyph (an emoji) in one ink: the line drawing its font has beside the
+    /// colored one. `None` when it has none.
+    fn line_drawing(&mut self, key: CacheKey) -> Option<GlyphMask> {
+        use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
+        let lines = self
+            .swash
+            .get_outline_commands_uncached(&mut self.system, key)?;
+        let (dx, dy) = (key.x_bin.as_float(), key.y_bin.as_float());
+        let at = |x: f32, y: f32| (x + dx, -(y + dy));
+        let mut path = PathBuilder::new();
+        for line in &lines {
+            match line {
+                Command::MoveTo(p) => {
+                    let (x, y) = at(p.x, p.y);
+                    path.move_to(x, y);
+                }
+                Command::LineTo(p) => {
+                    let (x, y) = at(p.x, p.y);
+                    path.line_to(x, y);
+                }
+                Command::QuadTo(c, p) => {
+                    let ((cx, cy), (x, y)) = (at(c.x, c.y), at(p.x, p.y));
+                    path.quad_to(cx, cy, x, y);
+                }
+                Command::CurveTo(a, b, p) => {
+                    let ((ax, ay), (bx, by), (x, y)) = (at(a.x, a.y), at(b.x, b.y), at(p.x, p.y));
+                    path.cubic_to(ax, ay, bx, by, x, y);
+                }
+                Command::Close => path.close(),
+            }
+        }
+        let path = path.finish()?;
+        let r = path.bounds();
+        let (left, top) = (r.left().floor(), r.top().floor());
+        let (width, height) = (r.right().ceil() - left, r.bottom().ceil() - top);
+        let mut mask = Mask::new(width as u32, height as u32)?;
+        let place = Transform::from_translate(-left, -top);
+        mask.fill_path(&path, FillRule::Winding, true, place);
+        Some(GlyphMask {
+            left: left as i32,
+            top: -top as i32,
+            width: mask.width(),
+            height: mask.height(),
+            alpha: mask.take(),
+        })
+    }
+
+    /// A glyph's coverage mask, drawn anew.
+    fn draw(&mut self, key: CacheKey) -> Option<GlyphMask> {
+        let image = self.swash.get_image_uncached(&mut self.system, key)?;
+        if image.content == SwashContent::Color
+            && let Some(drawing) = self.line_drawing(key)
+        {
+            return Some(drawing);
+        }
+        let (width, height) = (image.placement.width, image.placement.height);
+        let pixels = |alpha: fn(&[u8; 4]) -> u8| {
+            let (pixels, _) = image.data.as_chunks::<4>();
+            pixels.iter().map(alpha).collect()
+        };
+        let alpha = match image.content {
+            SwashContent::Mask => image.data,
+            // A color glyph with no line drawing: its shape.
+            SwashContent::Color => pixels(|p| p[3]),
+            SwashContent::SubpixelMask => pixels(|p| p[0].max(p[1]).max(p[2])),
+        };
+        (alpha.len() == (width * height) as usize).then_some(GlyphMask {
+            left: image.placement.left,
+            top: image.placement.top,
+            width,
+            height,
+            alpha,
+        })
     }
 }
 
@@ -352,13 +462,8 @@ impl Fonts {
         } else {
             Weight::Regular
         };
-        let mut buffer = Buffer::new(&mut self.system, Metrics::new(px, px * CAPTION_LINE));
-        buffer.set_size(None, None);
-        let attrs = Attrs::new()
-            .family(Family::Name(FAMILY))
-            .weight(weight.css());
-        buffer.set_text(&caption.words, &attrs, Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.system, false);
+        let metrics = Metrics::new(px, px * CAPTION_LINE);
+        let buffer = self.shape(&caption.words, weight, Attrs::new(), metrics);
         let mut glyphs = Vec::new();
         let mut width = 0.0f32;
         let mut lines = Vec::new();
@@ -391,8 +496,11 @@ impl Fonts {
         let h = height;
         let (wi, hi) = (w as i32, h as i32);
         let mut ink = vec![0.0f32; (w * h) as usize];
+        // Kept for these words alone: letters this tall are drawn once at their size.
+        let mut letters = HashMap::new();
         for (key, x, y, line) in glyphs {
-            let Some(mask) = self.mask(key) else {
+            let mask = letters.entry(key).or_insert_with(|| self.draw(key));
+            let Some(mask) = mask else {
                 continue;
             };
             let x = x + shifts.get(line).copied().unwrap_or(0);
@@ -500,6 +608,107 @@ fn outlined(ink: &[f32], w: usize, h: usize, width: f32) -> Vec<f32> {
         .collect()
 }
 
+/// `attrs` for letters `weight`'s own face has not.
+fn beside<'a>(weight: Weight, attrs: &Attrs<'a>) -> Attrs<'a> {
+    let attrs = attrs.clone().family(Family::Name(FAMILY));
+    attrs.weight(weight.beside())
+}
+
+/// The system's fonts for what the embedded faces have not: other scripts, emoji and
+/// symbols, as Windows ships them. Any of a PC's hundreds more would only be read in
+/// vain for a letter none of them has.
+const SYSTEM: &[&str] = &[
+    "Cambria Math",
+    "Ebrima",
+    "Gadugi",
+    "Javanese Text",
+    "Leelawadee UI",
+    "MV Boli",
+    "Malgun Gothic",
+    "Microsoft Himalaya",
+    "Microsoft JhengHei UI",
+    "Microsoft New Tai Lue",
+    "Microsoft PhagsPa",
+    "Microsoft Tai Le",
+    "Microsoft YaHei UI",
+    "Microsoft Yi Baiti",
+    "Mongolian Baiti",
+    "Myanmar Text",
+    "Nirmala UI",
+    "Segoe UI",
+    "Segoe UI Emoji",
+    "Segoe UI Historic",
+    "Segoe UI Symbol",
+    "SimSun-ExtB",
+    "Yu Gothic",
+];
+
+/// Leaves in `db` the embedded faces, and of [`SYSTEM`] the weights asked for
+/// ([`Weight::beside`]).
+fn keep_fallbacks(db: &mut fontdb::Database) {
+    let kept = |face: &fontdb::FaceInfo| {
+        let mut families = face.families.iter();
+        matches!(face.source, fontdb::Source::Binary(_))
+            || Weight::ALL.iter().any(|w| w.beside() == face.weight)
+                && families.any(|(name, _)| SYSTEM.contains(&name.as_str()))
+    };
+    let others: Vec<fontdb::ID> = db.faces().filter(|f| !kept(f)).map(|f| f.id).collect();
+    for id in others {
+        db.remove_face(id);
+    }
+}
+
+/// Whether `c` belongs to the letter before it: a mark, a joiner, a skin tone.
+fn joins(c: char) -> bool {
+    matches!(
+        c,
+        '\u{300}'..='\u{36f}'
+            | '\u{200c}'
+            | JOINER
+            | '\u{20d0}'..='\u{20ff}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{1f3fb}'..='\u{1f3ff}'
+            | '\u{e0020}'..='\u{e007f}'
+    )
+}
+
+/// What joins two emoji into one.
+const JOINER: char = '\u{200d}';
+
+/// `text` in runs of letters `weight`'s face has, or has not (`false`); a letter is
+/// never parted from what joins it.
+fn parts(text: &str, weight: Weight) -> Vec<(&str, bool)> {
+    if text.is_ascii() {
+        return vec![(text, true)];
+    }
+    let Ok(face) = ttf_parser::Face::parse(weight.face(), 0) else {
+        return vec![(text, true)];
+    };
+    // Each letter with what joins it: where it starts, and whether the face has it.
+    let mut letters: Vec<(usize, bool)> = Vec::new();
+    let mut joined = false;
+    for (at, c) in text.char_indices() {
+        // What only shapes the letter before it need not be in the face.
+        let has = c.is_control() || matches!(c, '\u{200c}'..=JOINER | '\u{fe00}'..='\u{fe0f}');
+        let has = has || face.glyph_index(c).is_some();
+        match letters.last_mut() {
+            Some((_, all)) if joined || joins(c) => *all &= has,
+            _ => letters.push((at, has)),
+        }
+        joined = c == JOINER;
+    }
+    let mut out = Vec::new();
+    let mut from = 0;
+    for next in letters.windows(2).filter(|pair| pair[0].1 != pair[1].1) {
+        out.push((&text[from..next[1].0], next[0].1));
+        from = next[1].0;
+    }
+    if let Some((_, has)) = letters.last() {
+        out.push((&text[from..], *has));
+    }
+    out
+}
+
 fn embedded_db() -> fontdb::Database {
     let mut db = fontdb::Database::new();
     // Read where they lie in the program, not copied: each copy was 1.8 MB of every
@@ -544,6 +753,19 @@ mod tests {
         let two = fonts.caption(&caption("Good\ngame"), 100).expect("drawn");
         assert!(two.width < long.width / 2 + long.width / 8);
         assert_eq!(fonts.caption(&caption("Good game"), 100), Some(long));
+    }
+
+    /// A caption's letters are each as tall as its source and drawn once at that
+    /// size: kept, a text resized by hand held 80 MB of them.
+    #[test]
+    fn a_caption_s_letters_are_not_kept() {
+        let mut fonts = Fonts::embedded();
+        let run = fonts.layout("Glint", 15.0, Weight::Regular, 1.25, 1.0);
+        let _ = fonts.mask(run.glyphs[0].key);
+        for height in 50..100 {
+            fonts.caption(&caption("Good game"), height).expect("drawn");
+        }
+        assert_eq!(fonts.masks.len(), 1, "the interface's own");
     }
 
     #[test]
@@ -607,6 +829,165 @@ mod tests {
             })),
             "a soft dark shadow"
         );
+    }
+
+    /// Inter Regular as another family and weight, with the letters of `has` alone: a
+    /// system font, made up.
+    fn face_with(family: &str, weight: u16, has: std::ops::RangeInclusive<char>) -> Vec<u8> {
+        let be32 = |at: usize| u32::from_be_bytes(REGULAR[at..at + 4].try_into().expect("4"));
+        let (first, last) = (u32::from(*has.start()), u32::from(*has.end()));
+        // Every letter is the same glyph (format 13).
+        let mut cmap = [0u16, 1, 3, 10].map(u16::to_be_bytes).concat();
+        cmap.extend(12u32.to_be_bytes());
+        cmap.extend([13u16, 0].map(u16::to_be_bytes).concat());
+        cmap.extend([28, 0, 1, first, last, 20].map(u32::to_be_bytes).concat());
+        let word: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let len = word.len() as u16;
+        let mut name = [0u16, 2, 30].map(u16::to_be_bytes).concat();
+        for id in [1u16, 6] {
+            name.extend([3, 1, 0x409, id, len, 0].map(u16::to_be_bytes).concat());
+        }
+        name.extend(word);
+        let count = usize::from(u16::from_be_bytes([REGULAR[4], REGULAR[5]]));
+        let mut head = REGULAR[..12].to_vec();
+        let mut body = Vec::new();
+        for record in (0..count).map(|i| 12 + 16 * i) {
+            let tag = &REGULAR[record..record + 4];
+            let (at, len) = (be32(record + 8) as usize, be32(record + 12) as usize);
+            let mut table = match tag {
+                b"cmap" => cmap.clone(),
+                b"name" => name.clone(),
+                _ => REGULAR[at..at + len].to_vec(),
+            };
+            if tag == b"OS/2" {
+                table[4..6].copy_from_slice(&weight.to_be_bytes());
+            }
+            head.extend_from_slice(tag);
+            head.extend(0u32.to_be_bytes());
+            head.extend(((12 + 16 * count + body.len()) as u32).to_be_bytes());
+            head.extend((table.len() as u32).to_be_bytes());
+            body.extend(table);
+            body.resize(body.len().next_multiple_of(4), 0);
+        }
+        head.extend(body);
+        head
+    }
+
+    /// The embedded faces, then `faces` as files in `dir`.
+    fn system(dir: &std::path::Path, faces: &[(&str, u16, char, char)]) -> fontdb::Database {
+        let mut db = embedded_db();
+        for (i, (family, weight, first, last)) in faces.iter().enumerate() {
+            let file = dir.join(format!("{i}.ttf"));
+            std::fs::write(&file, face_with(family, *weight, *first..=*last)).expect("written");
+            db.load_font_file(&file).expect("a font");
+        }
+        db
+    }
+
+    /// The faces read from disk so far.
+    fn read(fonts: &Fonts) -> Vec<(&str, u16)> {
+        let faces = fonts.system.db().faces();
+        faces
+            .filter(|f| matches!(f.source, fontdb::Source::SharedFile(..)))
+            .map(|f| (f.families[0].0.as_str(), f.weight.0))
+            .collect()
+    }
+
+    /// A title is semibold, and Windows' faces for other scripts are regular or
+    /// bold: the bold one for its script is read, not every face in turn.
+    #[cfg(windows)]
+    #[test]
+    fn a_title_in_another_script_reads_that_script_s_face_alone() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut faces = Vec::new();
+        for weight in [400, 700] {
+            faces.extend([
+                ("Ebrima", weight, '\u{1200}', '\u{137f}'),
+                ("Nirmala UI", weight, '\u{900}', '\u{97f}'),
+                ("Malgun Gothic", weight, '\u{ac00}', '\u{d7a3}'),
+            ]);
+        }
+        let mut fonts = Fonts::with_db(system(dir.path(), &faces));
+        let run = fonts.layout("롤 5인큐", 15.0, Weight::SemiBold, 1.25, 1.0);
+        assert_eq!(read(&fonts), [("Malgun Gothic", 700)]);
+        assert!(run.glyphs.iter().all(|g| g.key.glyph_id != 0), "{run:?}");
+        // The figure in it stays in the title's own face.
+        let five = fonts.layout("5", 15.0, Weight::SemiBold, 1.25, 1.0);
+        let glyph = |g: &PlacedGlyph| (g.key.font_id, g.key.glyph_id);
+        let own = glyph(&five.glyphs[0]);
+        assert!(run.glyphs.iter().any(|g| glyph(g) == own), "{run:?}");
+        // Plain text is as plain in it.
+        fonts.layout("롤", 15.0, Weight::Regular, 1.25, 1.0);
+        assert_eq!(
+            read(&fonts),
+            [("Malgun Gothic", 400), ("Malgun Gothic", 700)]
+        );
+    }
+
+    /// A letter no face has (an emoji newer than the PC's) is looked for in the
+    /// fallbacks alone, not in every font installed.
+    #[test]
+    fn a_letter_no_face_has_reads_the_fallbacks_alone() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let faces = [
+            ("Comic Things", 700, 'a', 'z'),
+            ("Ebrima", 700, '\u{1200}', '\u{137f}'),
+            ("Ebrima", 300, '\u{1200}', '\u{137f}'),
+            ("Party Letters", 400, 'a', 'z'),
+        ];
+        let mut db = system(dir.path(), &faces);
+        keep_fallbacks(&mut db);
+        let mut fonts = Fonts::with_db(db);
+        fonts.warm();
+        fonts.layout("Win \u{1fae9}", 15.0, Weight::SemiBold, 1.25, 1.0);
+        assert_eq!(read(&fonts), [("Ebrima", 700)]);
+    }
+
+    #[test]
+    fn every_weight_is_warmed_and_drawn_in_its_own_face() {
+        // A weight added is added to the list too.
+        let place = |weight: Weight| match weight {
+            Weight::Regular => 0,
+            Weight::Medium => 1,
+            Weight::SemiBold => 2,
+            Weight::Light => 3,
+            Weight::Mono => 4,
+        };
+        for (i, weight) in Weight::ALL.into_iter().enumerate() {
+            assert_eq!(place(weight), i);
+        }
+        let mut fonts = Fonts::embedded();
+        for weight in Weight::ALL {
+            let run = fonts.layout("A", 15.0, weight, 1.25, 1.0);
+            let face = ttf_parser::Face::parse(weight.face(), 0).expect("a face");
+            let drawn = fonts.system.db().face(run.glyphs[0].key.font_id);
+            let named = &drawn.expect("a face").post_script_name;
+            let mut names = face.names().into_iter();
+            assert!(
+                names.any(|n| n.to_string().as_ref() == Some(named)),
+                "{named}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_letter_keeps_what_joins_it() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let semi = Weight::SemiBold;
+        assert_eq!(parts("Clutch 1v5", semi), [("Clutch 1v5", true)]);
+        assert_eq!(parts("Café 1v5", semi), [("Café 1v5", true)]);
+        assert_eq!(
+            parts(&format!("us {family} 1\u{fe0f}\u{20e3}!"), semi),
+            [
+                ("us ", true),
+                (family, false),
+                (" ", true),
+                ("1\u{fe0f}\u{20e3}", false),
+                ("!", true)
+            ]
+        );
+        assert_eq!(parts("e\u{301}", semi), [("e\u{301}", true)]);
+        assert_eq!(parts("", semi), [("", true)]);
     }
 
     #[test]
@@ -680,6 +1061,26 @@ mod tests {
             "{}",
             tracked.width
         );
+    }
+
+    /// An emoji is drawn in the text's one ink, as its font's line drawing of it:
+    /// filled in, every face was the same disc.
+    #[cfg(windows)]
+    #[test]
+    fn two_faces_are_told_apart() {
+        let mut fonts = Fonts::with_system();
+        let mut drawn = |face: &str| {
+            let run = fonts.layout(face, 20.0, Weight::Regular, 1.25, 1.0);
+            let glyph = run.glyphs.first().expect("a glyph").key;
+            fonts.mask(glyph).expect("drawn")
+        };
+        let (glad, angry) = (drawn("\u{1f600}"), drawn("\u{1f621}"));
+        assert_ne!(glad.alpha, angry.alpha);
+        for face in [glad, angry] {
+            let ink: usize = face.alpha.iter().map(|a| usize::from(*a)).sum();
+            let share = ink as f64 / (255 * face.alpha.len()) as f64;
+            assert!((0.1..0.6).contains(&share), "{share}: lines, not a disc");
+        }
     }
 
     #[test]

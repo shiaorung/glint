@@ -77,6 +77,14 @@ pub enum Target {
     AddWindow(usize),
     /// A video capture device to add, by its place among those that can be.
     AddDevice(usize),
+    /// A display to add (an index into `Studio::addable_displays`).
+    AddDisplay(usize),
+    /// What the selected source captures: opens what it can.
+    Captures,
+    /// One it can capture (an index into `Studio::captures`).
+    Capture(usize),
+    /// Whether the camera is also a video of its own: turned on or off.
+    SeparateFile,
     /// The add popover's Sound: offers the apps with sound open.
     Sounds,
     /// Record this app's sound on a track of its own (an index into
@@ -136,6 +144,9 @@ pub enum Target {
     Route(usize, u8),
     /// The open strip's mono switch.
     Mono,
+    /// The game's strip, with no game's own settings open: whether the desktop
+    /// records everything the PC plays.
+    DesktopSound,
     /// The open strip's balance, at this value, -1 to 1.
     Balance(f32),
     /// The open strip follows the shared mixer (`false`) or is the game's own.
@@ -235,6 +246,8 @@ pub enum Target {
     Tag(usize),
     /// Add a tag.
     AddTag,
+    /// The tag being typed, as a chip among the others.
+    TagDraft,
     /// Mute a track.
     Mute(usize),
     /// Solo a track.
@@ -296,10 +309,19 @@ pub enum Target {
     DropApp(usize),
     /// Add an app's track (the program picker).
     AddApp,
-    /// Add a program to a game list (0 always armed, 1 never, 2 by display).
+    /// Add a program to a game list (0 always armed, 1 never, 2 by display): its
+    /// menu of the games seen, or the program picker when there are none.
     AddGame(usize),
+    /// Add the `k`th program a game list's open menu offers to game list `list`.
+    AddSeenGame(usize, usize),
+    /// Add a program to game list `list` from the program picker.
+    BrowseGame(usize),
     /// Take a program off a game list: the list, its place.
     DropGame(usize, usize),
+    /// Take the `k`th game a chooser row's open menu offers off the chooser.
+    ForgetGame(usize),
+    /// Put the `k`th game a chooser row's open menu offers on the Ignore list.
+    IgnoreGame(usize),
     /// Start with Windows.
     Startup,
     /// The update check, on or off.
@@ -320,6 +342,10 @@ pub enum Target {
     IslandOpens(glint_core::config::IslandOpens),
     /// When Studio's meters run: with focus, or always.
     Meters(glint_core::config::Runs),
+    /// Whether the open clip's picture has rounded corners.
+    Rounded,
+    /// The clip full screen's place, 0 to 1 along the whole of it.
+    Seek(f32),
     /// When Studio's canvas preview runs: with focus, or always.
     CanvasRuns(glint_core::config::Runs),
     /// Show or hide a panel: System's switch, and in Studio the button its
@@ -363,6 +389,7 @@ impl Target {
             (Target::Corner(_), Target::Corner(_))
             | (Target::Scrub(_), Target::Scrub(_))
             | (Target::Listen(_), Target::Listen(_))
+            | (Target::Seek(_), Target::Seek(_))
             | (Target::OutQuality(_), Target::OutQuality(_))
             | (Target::Balance(_), Target::Balance(_))
             | (Target::Opacity(_), Target::Opacity(_)) => true,
@@ -376,6 +403,7 @@ impl Target {
             self,
             Target::Volume(..)
                 | Target::Listen(_)
+                | Target::Seek(_)
                 | Target::OutQuality(_)
                 | Target::Balance(_)
                 | Target::Opacity(_)
@@ -386,14 +414,20 @@ impl Target {
     }
 
     /// Whether the keys move this control and Enter does not press it: a slider,
-    /// the timeline, a title's bar, whose press is the pointer's place on it;
+    /// the timeline, a title's bar, the color picker's square and strip, whose press
+    /// is the pointer's place on it;
     /// a trim handle, whose press begins the hand's drag; Studio's
     /// selected source, which the arrows move.
     pub fn keyed_only(self) -> bool {
         self.is_slider()
             || matches!(
                 self,
-                Target::Scrub(_) | Target::TitleBar(_) | Target::Trim(_) | Target::Canvas
+                Target::Scrub(_)
+                    | Target::TitleBar(_)
+                    | Target::Shade(..)
+                    | Target::Hue(_)
+                    | Target::Trim(_)
+                    | Target::Canvas
             )
     }
 
@@ -454,6 +488,8 @@ pub struct Layout {
     pub keycap: Rect,
     /// The folder row.
     pub folder: Rect,
+    /// The row that offers starting with Windows.
+    pub startup: Rect,
     /// The first-run confirm button.
     pub confirm: Rect,
     /// A field's menu, open over everything.
@@ -547,6 +583,7 @@ impl Layout {
                 crate::app::Popover::Color { .. }
                     | crate::app::Popover::Words
                     | crate::app::Popover::Slides
+                    | crate::app::Popover::Captures
                     | crate::app::Popover::Transform
             )
         ) {
@@ -571,6 +608,7 @@ impl Layout {
             host.w - 2.0 * s.xl - t.row - s.sm,
             t.row,
         );
+        l.startup = Rect::new(l.keycap.x, l.keycap.y, l.keycap.w, t.row);
         l.confirm = Rect::new(
             l.card.x + l.card.w - s.xl - t.row,
             l.card.y + l.card.h - s.xl - t.row,
@@ -583,15 +621,21 @@ impl Layout {
         match (app.first_run, app.tab) {
             (Some(step), _) => {
                 l.regions.push((l.confirm, Target::Confirm));
-                if step == FirstRun::Folder {
-                    l.regions.push((l.folder, Target::Folder));
+                match step {
+                    FirstRun::Hotkey => {}
+                    FirstRun::Folder => l.regions.push((l.folder, Target::Folder)),
+                    FirstRun::Startup => l.regions.push((l.startup, Target::Startup)),
                 }
             }
             (None, Tab::Studio) => {
                 l.regions.push((l.area, Target::Canvas));
                 let panels = l.studio.regions();
                 l.regions.extend(panels);
-                l.order = l.studio.order();
+                // An open popover is over everything: the keys walk it alone.
+                l.order = match &l.studio.popover {
+                    Some(pop) if app.popover.is_some() => pop.order(),
+                    _ => l.studio.order(),
+                };
             }
             (None, Tab::System) => {
                 for (page, r) in &l.system.pages {
@@ -664,10 +708,20 @@ impl Layout {
             let under = match app.tab {
                 Tab::System => l.system.field(menu.field),
                 Tab::Studio => l.studio.field(menu.field),
-                Tab::Clips => None,
+                // The speed, over the timeline.
+                Tab::Clips => l
+                    .clips
+                    .player
+                    .as_ref()
+                    .filter(|_| menu.field == Field::Speed)
+                    .map(|p| p.speed),
             };
             if let Some(under) = under {
-                let rise = app.tab == Tab::Studio && l.studio.rises();
+                let rise = match app.tab {
+                    Tab::Studio => l.studio.rises(),
+                    Tab::Clips => true,
+                    Tab::System => false,
+                };
                 let m = widgets::menu_layout(menu, under, (size, rise), tokens);
                 l.regions.push((Rect::new(0.0, 0.0, w, h), Target::Dismiss));
                 for (i, r) in m.items.iter().enumerate() {
@@ -768,7 +822,7 @@ impl Layout {
         Some(match tab {
             Tab::System => self.system.ringed(t, r, tokens),
             Tab::Clips => (r, clips_view::ring_round(t, r, tokens)),
-            Tab::Studio => (r, studio_view::ring_round(t, tokens)),
+            Tab::Studio => self.studio.ringed(t, r, tokens),
         })
     }
 
@@ -786,6 +840,7 @@ impl Layout {
             Some((_, Target::Scrub(_))) => Target::Scrub(self.clips.scrub_value(x)),
             Some((_, Target::Volume(i, _))) => Target::Volume(*i, self.clips.volume_value(*i, x)),
             Some((_, Target::Listen(_))) => Target::Listen(self.clips.listen_value(x)),
+            Some((_, Target::Seek(_))) => Target::Seek(self.clips.seek_value(x)),
             Some((_, Target::OutQuality(_))) => Target::OutQuality(self.clips.quality_value(x)),
             Some((_, Target::Knob(knob, _))) => {
                 Target::Knob(*knob, self.system.knob_value(*knob, x))
@@ -1186,6 +1241,14 @@ impl Painter<'_> {
         }
     }
 
+    /// Moves what was drawn since `mark` down by `dy`.
+    pub(crate) fn shift_since(&mut self, mark: usize, dy: f64) {
+        let from = mark.min(self.items.len());
+        for item in &mut self.items[from..] {
+            item.shift(0.0, dy);
+        }
+    }
+
     /// Fades what was drawn since `mark` toward `edge`: a list that
     /// scrolls up under a bar. Nothing while the edge has no strength. Called once
     /// the run is drawn, and never before a cut from an earlier mark, which would
@@ -1534,6 +1597,51 @@ impl Painter<'_> {
             return 0.0;
         }
         self.text(id, &cut(lo), size, weight, x, center_y, which, opacity)
+    }
+
+    /// The wash over a draft that shows chosen, `width` of it from `x`: the next key
+    /// replaces it.
+    pub(crate) fn chosen_text(&mut self, id: &'static str, x: f64, cy: f64, width: f64, size: f64) {
+        let (s, ty) = (&self.tokens.space, &self.tokens.type_);
+        let line = size * ty.line;
+        let r = Rect::new(x - s.xs / 2.0, cy - line / 2.0, width + s.xs, line);
+        self.chosen(id, r, self.tokens.shape.radius_xs, 1.0);
+    }
+
+    /// A draft drawn at most `room` wide: one longer shows its end, an ellipsis
+    /// before it, so what is being typed stays in view by the caret. With no room at
+    /// all (a field still opening), nothing is drawn. Returns the width drawn.
+    #[expect(clippy::too_many_arguments, reason = "one run's look, place and room")]
+    pub(crate) fn text_tail(
+        &mut self,
+        id: &'static str,
+        text: &str,
+        size: f64,
+        weight: Weight,
+        x: f64,
+        center_y: f64,
+        room: f64,
+        which: Ink,
+    ) -> f64 {
+        if text.is_empty() || room <= 0.0 {
+            return 0.0;
+        }
+        if self.text_width(text, size, weight) <= room {
+            return self.text(id, text, size, weight, x, center_y, which, 1.0);
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let cut = |n: usize| strings::ELLIPSIS.to_owned() + &chars[n..].iter().collect::<String>();
+        // The longest end that fits after its ellipsis.
+        let (mut lo, mut hi) = (1, chars.len());
+        while lo < hi {
+            let mid = lo.midpoint(hi);
+            if self.text_width(&cut(mid), size, weight) <= room {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        self.text(id, &cut(lo), size, weight, x, center_y, which, 1.0)
     }
 
     pub(crate) fn text_width(&mut self, text: &str, size: f64, weight: Weight) -> f64 {
@@ -1905,7 +2013,7 @@ pub fn view(
     // An open menu grows from what opened it, and goes back.
     let start = p.len();
     let drawn = layout.menu.as_ref().and_then(|menu| {
-        widgets::menu(&mut p, app, menu);
+        widgets::menu(&mut p, app, menu, now);
         app.menu.as_ref().map(|m| Open::Menu(m.field))
     });
     p.present(start, Slot::Menu, drawn, &app.presence, now);
@@ -1939,7 +2047,7 @@ pub fn view(
         .as_ref()
         .zip(layout.context.as_ref())
         .map(|(menu, m)| {
-            crate::context::draw(&mut p, app, menu, m);
+            crate::context::draw(&mut p, app, menu, m, now);
             Open::Context
         });
     p.present(start, Slot::Context, drawn, &app.presence, now);
@@ -1984,7 +2092,9 @@ pub fn view(
         items: p.items,
         fades: p.fades,
         sky: glint_ui::sky::Sky {
-            time: app.sky,
+            // In the ambient clock's own steps, so what is behind the glass is drawn
+            // again only when it moved.
+            time: (app.sky * tokens.sky.ambient_fps).floor() / tokens.sky.ambient_fps,
             colors: app.glow.colors(now, tokens, theme),
         },
     };
@@ -2464,6 +2574,9 @@ fn keycap(p: &mut Painter<'_>, app: &App, r: Rect, live: bool) {
             tokens.layout.focus,
         );
     }
+    // Another program's: faint, with the failed mark, as on the Hotkeys page.
+    let taken = app.save_keys_taken();
+    let ink = if taken { Ink::Secondary } else { Ink::Primary };
     let size = tokens.type_.title;
     let width = p.text_width(&app.hotkey, size, Weight::SemiBold);
     p.text(
@@ -2473,9 +2586,12 @@ fn keycap(p: &mut Painter<'_>, app: &App, r: Rect, live: bool) {
         Weight::SemiBold,
         r.x + (r.w - width) / 2.0,
         r.y + r.h / 2.0,
-        Ink::Primary,
+        ink,
         1.0,
     );
+    if taken {
+        system_view::taken_mark(p, r);
+    }
 }
 
 fn folder_row(p: &mut Painter<'_>, app: &App, r: Rect, hover: bool) {
@@ -2491,16 +2607,62 @@ fn folder_row(p: &mut Painter<'_>, app: &App, r: Rect, hover: bool) {
         Ink::Secondary,
         1.0,
     );
-    p.text(
+    p.text_within(
         "folder path",
         &app.folder,
         tokens.type_.body,
         Weight::Regular,
         r.x + row,
         r.y + r.h / 2.0,
+        r.w - row - tokens.space.sm,
         Ink::Primary,
         1.0,
     );
+}
+
+/// The switch that starts Glint with Windows, and under its name what it is for.
+fn startup_row(p: &mut Painter<'_>, app: &App, r: Rect, now: Timestamp) {
+    let tokens = p.tokens;
+    let (row, ty) = (tokens.layout.row, &tokens.type_);
+    let mid = r.y + r.h / 2.0;
+    p.icon(
+        "startup",
+        Icon::Power,
+        (r.x + row / 2.0, mid),
+        Ink::Secondary,
+        1.0,
+    );
+    p.text(
+        "startup name",
+        strings::STARTUP,
+        ty.body,
+        Weight::Regular,
+        r.x + row,
+        mid,
+        Ink::Primary,
+        1.0,
+    );
+    let on = system_view::switched(app, Target::Startup);
+    let thumb = widgets::Thumb::of(app, Target::Startup, on, now);
+    let can = crate::able::can(app, Target::Startup);
+    let strength = if can { 1.0 } else { tokens.look.disabled };
+    widgets::switch(p, r, thumb, app.hover == Target::Startup, strength);
+    let lines = crate::tooltip::wrap(strings::STARTUP_OFFER, r.w - row, |t| {
+        p.text_width(t, ty.label, Weight::Regular)
+    });
+    let line_h = ty.label * ty.line;
+    for (i, line) in lines.iter().enumerate() {
+        p.text(
+            "startup offer",
+            line,
+            ty.label,
+            Weight::Regular,
+            r.x + row,
+            r.y + r.h + (i as f64 + 0.5) * line_h,
+            Ink::Secondary,
+            1.0,
+        );
+    }
 }
 
 fn first_run(p: &mut Painter<'_>, app: &App, layout: &Layout, step: FirstRun, now: Timestamp) {
@@ -2536,22 +2698,26 @@ fn first_run(p: &mut Painter<'_>, app: &App, layout: &Layout, step: FirstRun, no
             keycap(p, app, lift(layout.keycap), false);
             folder_row(p, app, lift(layout.folder), app.hover == Target::Folder);
         }
+        FirstRun::Startup => startup_row(p, app, lift(layout.startup), now),
     }
     let confirm = lift(layout.confirm);
-    p.fill("confirm", confirm, tokens.shape.radius_sm, Ink::Accent, 1.0);
+    let reads = Reads::unless(crate::able::can(app, Target::Confirm), Reads::Disabled);
+    let (ink, strength) = reads.ink(Ink::Accent, tokens);
+    p.fill("confirm", confirm, tokens.shape.radius_sm, ink, strength);
     p.icon(
         "confirm icon",
         Icon::Check,
         confirm.center(),
         Ink::OnAccent,
-        1.0,
+        strength,
     );
-    // Two steps, as two marks; the current one is the accent.
+    // A mark for each step; the current one is the accent.
     let s = &tokens.space;
-    for (i, this) in [FirstRun::Hotkey, FirstRun::Folder].iter().enumerate() {
+    for (i, this) in app.steps().iter().enumerate() {
         let r = Rect::new(
             card.x + s.xl + i as f64 * (s.lg + s.sm),
-            card.y + card.h - s.md - s.xs,
+            // In the middle of the room under the last row.
+            card.y + card.h - (s.xl + s.xs) / 2.0,
             s.lg,
             s.xs,
         );
@@ -2560,7 +2726,7 @@ fn first_run(p: &mut Painter<'_>, app: &App, layout: &Layout, step: FirstRun, no
         } else {
             Ink::Line
         };
-        p.fill("step", r, 0.0, ink_step, 1.0);
+        p.fill("step", r, r.h / 2.0, ink_step, 1.0);
     }
     p.alpha = 1.0;
 }

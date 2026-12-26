@@ -345,6 +345,13 @@ impl Touch {
                 if is_wash(item) {
                     item.fade(h.clamp(0.0, 1.0));
                 }
+                // The hand's lift is the ground's: a glyph or a word drawn a hair larger
+                // is only softer. A press is felt by all of it.
+                let k = if is_glyph(item) {
+                    1.0 - if reduced { 0.0 } else { give * p }
+                } else {
+                    k
+                };
                 if k != 1.0 {
                     item.scale_about(center, k);
                 }
@@ -430,13 +437,16 @@ fn under_glyphs(items: &[Item], r: Rect) -> usize {
             continue;
         }
         last = Some(i);
-        let is_glyph = matches!(item, Item::Text { .. } | Item::Image { .. });
-        if is_glyph && !was_glyph {
+        if is_glyph(item) && !was_glyph {
             glyphs = Some(i);
         }
-        was_glyph = is_glyph;
+        was_glyph = is_glyph(item);
     }
     glyphs.or(last.map(|i| i + 1)).unwrap_or(items.len())
+}
+
+fn is_glyph(item: &Item) -> bool {
+    matches!(item, Item::Text { .. } | Item::Image { .. })
 }
 
 fn is_ground(item: &Item) -> bool {
@@ -469,13 +479,11 @@ pub fn feels(target: Target) -> bool {
         | Target::Drag
         | Target::Island
         | Target::Canvas
-        | Target::Video
         | Target::Source(_)
         | Target::Opacity(_)
         | Target::Shade(..)
         | Target::Hue(_)
         | Target::Preview(_)
-        | Target::Strip(_)
         | Target::Fader(..)
         | Target::Balance(_)
         | Target::Knob(..)
@@ -487,6 +495,7 @@ pub fn feels(target: Target) -> bool {
         | Target::TitleBox(_)
         | Target::Volume(..)
         | Target::Listen(_)
+        | Target::Seek(_)
         | Target::OutQuality(_)
         | Target::Dial(..)
         | Target::Dismiss
@@ -494,7 +503,7 @@ pub fn feels(target: Target) -> bool {
         | Target::Words
         | Target::SceneName
         | Target::Title
-        | Target::Transform
+        | Target::TagDraft
         | Target::Event(_)
         | Target::About(_)
         | Target::Crop => false,
@@ -512,9 +521,16 @@ pub fn feels(target: Target) -> bool {
         | Target::Reorder(_)
         | Target::Remove
         | Target::Plus
+        | Target::Video
+        | Target::Strip(_)
+        | Target::Transform
         | Target::Add(_)
         | Target::AddWindow(_)
         | Target::AddDevice(_)
+        | Target::AddDisplay(_)
+        | Target::Captures
+        | Target::Capture(_)
+        | Target::SeparateFile
         | Target::Sounds
         | Target::AddSound(_)
         | Target::Scene(_)
@@ -534,6 +550,7 @@ pub fn feels(target: Target) -> bool {
         | Target::StripMute(_)
         | Target::Route(..)
         | Target::Mono
+        | Target::DesktopSound
         | Target::Link(_)
         | Target::Folder
         | Target::Confirm
@@ -596,6 +613,10 @@ pub fn feels(target: Target) -> bool {
         | Target::DropApp(_)
         | Target::AddApp
         | Target::AddGame(_)
+        | Target::AddSeenGame(..)
+        | Target::BrowseGame(_)
+        | Target::ForgetGame(_)
+        | Target::IgnoreGame(_)
         | Target::DropGame(..)
         | Target::Startup
         | Target::UpdateCheck
@@ -608,6 +629,7 @@ pub fn feels(target: Target) -> bool {
         | Target::IslandOpens(_)
         | Target::Meters(_)
         | Target::CanvasRuns(_)
+        | Target::Rounded
         | Target::Shown(_)
         | Target::Page(_)
         | Target::Field(_)

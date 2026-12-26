@@ -42,6 +42,8 @@ proptest.workspace = true
 tempfile.workspace = true
 # Validates the WGSL in tests, with no GPU (the same naga wgpu already builds).
 naga = { version = "30", features = ["wgsl-in"] }
+# A device that draws nothing, so a test can lose a GPU with no GPU.
+wgpu = { workspace = true, features = ["noop"] }
 
 [lints]
 workspace = true

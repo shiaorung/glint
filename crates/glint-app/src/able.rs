@@ -14,7 +14,7 @@ use glint_core::edits::{Piece, SPEED_MAX, SPEED_MIN, TRANSITION_LENGTHS};
 use glint_core::tokens::Tokens;
 use glint_ui::scene::Ink;
 
-use crate::app::{App, Tab};
+use crate::app::{App, FirstRun, Tab};
 use crate::editor::{Editor, Sending, Tool};
 use crate::view::Target;
 
@@ -50,9 +50,12 @@ impl Reads {
 pub fn can(app: &App, target: Target) -> bool {
     let editor = || app.editor.as_ref().filter(|_| app.tab == Tab::Clips);
     let held = || editor().is_some_and(Editor::exporting);
+    // The clip's saved edits cannot be read: nothing changes them.
+    let locked = || editor().is_some_and(|e| e.locked);
     match target {
         Target::Tool(Tool::Undo) => editor().is_some_and(|e| e.history.can_undo()),
         Target::Tool(Tool::Redo) => editor().is_some_and(|e| e.history.can_redo()),
+        Target::Tool(tool) => tool == Tool::Snap || !locked(),
         Target::PieceSpeed(faster) => piece(app).is_some_and(|p| {
             if faster {
                 p.speed() < u64::from(SPEED_MAX)
@@ -60,6 +63,8 @@ pub fn can(app: &App, target: Target) -> bool {
                 p.speed() > u64::from(SPEED_MIN)
             }
         }),
+        // A camera that is off has nothing to write.
+        Target::SeparateFile => app.config.webcam.enabled,
         // At recorded speed there is no pitch to keep.
         Target::PiecePitch => piece(app).is_some_and(|p| !p.is_recorded_speed()),
         Target::TitleSize(bigger) => title_steps(app, bigger),
@@ -91,14 +96,16 @@ pub fn can(app: &App, target: Target) -> bool {
                 Target::Aspect(a) => Some(a),
                 _ => None,
             };
-            !held() && app.locked_shape().is_none_or(|l| Some(l) == shape)
+            !held() && !locked() && app.locked_shape().is_none_or(|l| Some(l) == shape)
         }
-        Target::Webcam => editor().is_some_and(|e| e.webcam_frame.is_some() && !e.exporting()),
+        Target::Webcam => {
+            !held() && !locked() && editor().is_some_and(|e| e.webcam_frame.is_some())
+        }
         Target::Export => {
             let chosen = app.destination().map_or(0, |i| i + 1);
             held() || app.destination_fits(chosen)
         }
-        Target::Send => editor().is_some_and(|e| e.sending != Some(Sending::Running)),
+        Target::Send => editor().is_some() && app.sending() != Some(Sending::Running),
         Target::Reorder(forward) => {
             let [up, down, _] = crate::studio_view::tools_live(app);
             if forward { up } else { down }
@@ -120,6 +127,10 @@ pub fn can(app: &App, target: Target) -> bool {
         Target::Convergence => app.overlay.enabled && !app.overlay.orbit,
         // The overlay's play button: it plays on the overlay, through the service.
         Target::PlayOverlay => app.overlay.enabled && app.connected,
+        // The welcome's check, while another program holds the keys it would keep.
+        Target::Confirm => app.first_run != Some(FirstRun::Hotkey) || !app.save_keys_taken(),
+        // Saving, while nothing holds the last moments.
+        Target::Ring => app.connected,
         // Starting with Windows, until Windows says whether it does.
         Target::Startup => app.system.startup.is_some(),
         _ => true,

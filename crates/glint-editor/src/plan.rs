@@ -21,11 +21,10 @@
 //! - **Titles.** Frames under a title are re-encoded with its words laid
 //!   over them, fading in and out; the shell draws the words, having the fonts.
 //! - **Mode.** Passthrough when no frame is re-encoded, smart when some are, full
-//!   when a crop re-encodes them all.
+//!   when all are (a crop, or every piece at another speed).
 
 use glint_core::edits::{EditList, Meet, Title};
-use glint_core::media::Bgra;
-use glint_core::media::RateControl;
+use glint_core::media::{Bgra, Codec, RateControl};
 use glint_core::peaks::Peaks;
 use glint_encode::Settings;
 use glint_mux::mp4::{AudioTrack, File, SampleInfo};
@@ -43,7 +42,7 @@ pub enum Mode {
     Passthrough,
     /// Only partial groups of pictures (and gaps) re-encoded.
     Smart,
-    /// Every frame re-encoded (crop).
+    /// Every frame re-encoded: a crop, or nothing left to copy.
     Full,
 }
 
@@ -91,11 +90,31 @@ impl Step {
             Step::Black { frames } | Step::Run { frames, .. } => u64::from(frames),
         }
     }
+
+    /// How long each of its frames lasts, ticks: at recorded speed as long as its sample
+    /// of `samples` does, which is longer where the recorder missed frames; made ones,
+    /// and a retimed piece's, `frame_ticks`.
+    pub(crate) fn lengths(&self, samples: &[SampleInfo], frame_ticks: u32) -> Vec<u32> {
+        match *self {
+            Step::Copy { from, to } | Step::Encode { from, to, .. } => {
+                samples[from..to].iter().map(|s| s.duration).collect()
+            }
+            Step::Run { run, frames, .. } if run.speed_pct == 100 => (0..u64::from(frames))
+                .map(|k| samples[run.sample(k, samples, frame_ticks)].duration)
+                .collect(),
+            Step::Black { frames } | Step::Run { frames, .. } => {
+                vec![frame_ticks; frames as usize]
+            }
+        }
+    }
 }
 
-/// Where a run of frames takes its pictures: frame `k` shows the sample at its
-/// middle, `base + ⌊(2 (first + k) + 1) × speed_pct / 200⌋`, kept within the file,
-/// so a run past either end of it holds its first or last picture.
+/// Where a run of frames takes its pictures. As recorded, frame `k` shows sample
+/// `base + first + k`. At another speed it shows the sample its middle falls on, by the
+/// samples' own times: `(2 (first + k) + 1) × speed_pct / 200` frames after `base`
+/// starts. Counting samples would run ahead of the sound wherever the recorder missed
+/// frames. Either is kept within the file, so a run past an end of it holds its first
+/// or last picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Run {
     /// The sample its piece starts at.
@@ -109,10 +128,17 @@ pub struct Run {
 }
 
 impl Run {
-    /// The sample frame `k` shows.
-    pub fn sample(&self, k: u64) -> usize {
-        let middle = 2 * (self.first + k as i64) + 1;
-        let i = self.base + (middle * i64::from(self.speed_pct)).div_euclid(200);
+    /// Which of `samples`, frames of `frame_ticks`, frame `k` shows.
+    pub fn sample(&self, k: u64, samples: &[SampleInfo], frame_ticks: u32) -> usize {
+        let place = self.first + k as i64;
+        let i = if self.speed_pct == 100 {
+            self.base + place
+        } else {
+            let start = usize::try_from(self.base).ok().and_then(|b| samples.get(b));
+            let ticks = (2 * place + 1) * i64::from(frame_ticks) * i64::from(self.speed_pct);
+            let moment = start.map_or(0, |s| s.time as i64) + ticks.div_euclid(200);
+            samples.partition_point(|s| s.time as i64 <= moment) as i64 - 1
+        };
         i.clamp(0, self.last as i64) as usize
     }
 }
@@ -310,7 +336,7 @@ pub struct Plan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Render {
     /// The video codec.
-    pub codec: glint_core::media::Codec,
+    pub codec: Codec,
     /// Video bitrate, bit/s.
     pub bitrate: u64,
     /// The picture's size, px: the crop (or the frame) scaled to it.
@@ -359,6 +385,20 @@ pub fn remix(plan: &mut Plan, mixes: &Mixes, edits: &EditList) {
     });
 }
 
+/// Encodes what `steps` would copy.
+fn encode_all(steps: &mut [Step]) {
+    for step in steps {
+        if let Step::Copy { from, to } = *step {
+            // Copies start on a keyframe.
+            *step = Step::Encode {
+                decode_from: from,
+                from,
+                to,
+            };
+        }
+    }
+}
+
 /// The plan for rendering `edits` to `render`: the export's cuts, gaps and crop,
 /// every frame re-encoded at the render's codec, bitrate, size and frame rate, and
 /// every track that is on mixed into one (players and chat apps play only the
@@ -375,16 +415,7 @@ pub fn render(
         .retain(|o| !mixes.iter().any(|(d, _)| *d == o.track));
     let every = render.every.max(1);
     p.mode = Mode::Full;
-    for step in &mut p.steps {
-        if let Step::Copy { from, to } = *step {
-            // Copies start on a keyframe.
-            *step = Step::Encode {
-                decode_from: from,
-                from,
-                to,
-            };
-        }
-    }
+    encode_all(&mut p.steps);
     p.size = render.size;
     p.every = every;
     p.frames = p.steps.iter().map(|s| kept(s.frames(), every)).sum();
@@ -425,7 +456,7 @@ pub enum PlanError {
 }
 
 /// The source video's timing, as the plan sees it.
-struct Timing<'a> {
+pub(crate) struct Timing<'a> {
     samples: &'a [SampleInfo],
     timescale: i64,
     skip: i64,
@@ -438,7 +469,7 @@ struct Timing<'a> {
 
 impl<'a> Timing<'a> {
     /// The timing of `video`'s pictures.
-    fn of(video: &'a File) -> Self {
+    pub(crate) fn of(video: &'a File) -> Self {
         let track = &video.track;
         let frame_ticks = frame_ticks(&video.samples);
         let mut t = Timing {
@@ -461,7 +492,7 @@ impl Timing<'_> {
     }
 
     /// When sample `i` starts showing, µs of clip time.
-    fn start(&self, i: usize) -> i64 {
+    pub(crate) fn start(&self, i: usize) -> i64 {
         self.us(self.samples[i].time as i64 - self.skip) + self.delay_us
     }
 
@@ -503,7 +534,7 @@ impl Timing<'_> {
 }
 
 /// The most common sample duration: one frame.
-fn frame_ticks(samples: &[SampleInfo]) -> u32 {
+pub(crate) fn frame_ticks(samples: &[SampleInfo]) -> u32 {
     let mut durations: Vec<u32> = samples.iter().map(|s| s.duration).collect();
     durations.sort_unstable();
     let mut best = (0, 0);
@@ -525,6 +556,14 @@ pub fn plan(video: &File, audio: &[AudioTrack], edits: &EditList) -> Result<Plan
     }
     let track = &video.track;
     let t = Timing::of(video);
+    // An edit the editor made is tidy already and ends within the clip. One from
+    // elsewhere (a damaged file, a request over the pipe) is tidied here to twice
+    // the clip and a second more, so no time in it asks for years of black or
+    // overflows what follows.
+    let reach = u64::try_from(t.end(video.samples.len() - 1)).unwrap_or(0);
+    let mut tidied = edits.clone();
+    tidied.tidy_to(Some(reach.saturating_mul(2).saturating_add(1_000_000)));
+    let edits = &tidied;
     let crop = edits.crop().map(|k| k.pixels((track.width, track.height)));
     let laid = lay(edits, &t);
     let sides = sides(edits, &t, &laid);
@@ -547,19 +586,21 @@ pub fn plan(video: &File, audio: &[AudioTrack], edits: &EditList) -> Result<Plan
         return Err(PlanError::NothingKept);
     }
     // Titles: the frames each covers, re-encoded to carry it.
-    let total: u64 = steps.iter().map(Step::frames).sum();
-    let titles = titles(edits, &t, total);
+    let titles = titles(edits, &t, &steps);
     let covered: Vec<(u64, u64)> = titles
         .iter()
         .map(|t| (t.from, t.from + t.shown.len() as u64))
         .collect();
-    let steps = cover(steps, &covered, &t);
-    let encoded: u64 = steps
-        .iter()
-        .filter(|s| !matches!(s, Step::Copy { .. }))
-        .map(Step::frames)
-        .sum();
-    let mode = if crop.is_some() {
+    let mut steps = cover(steps, &covered, &t);
+    let copied = |s: &Step| matches!(s, Step::Copy { .. });
+    // AV1 encoded here and the clip's own cannot share one track: a player reads the
+    // whole of it by the first keyframe's sequence header.
+    if track.codec == Codec::Av1 && !steps.iter().all(copied) {
+        encode_all(&mut steps);
+    }
+    let encoded: u64 = steps.iter().filter(|s| !copied(s)).map(Step::frames).sum();
+    let copies = steps.iter().any(copied);
+    let mode = if crop.is_some() || !copies {
         Mode::Full
     } else if encoded > 0 {
         Mode::Smart
@@ -787,14 +828,19 @@ impl Pieces<'_> {
         if middle == 0 {
             return;
         }
-        let (a, b) = (l.a + n_in as usize, l.b - n_out as usize);
         if !self.edits.pieces[l.index].is_recorded_speed() {
             steps.push(Step::Run {
                 run: self.run_of(l, i64::from(n_in)),
                 frames: middle,
                 mix: None,
             });
-        } else if cropped {
+            return;
+        }
+        // At its recorded speed a piece keeps a frame for each of its source's, so
+        // its sides lie inside it; at another a slowed piece keeps more frames than
+        // its source has.
+        let (a, b) = (l.a + n_in as usize, l.b - n_out as usize);
+        if cropped {
             steps.push(Step::Encode {
                 decode_from: t.keyframe_before(a),
                 from: a,
@@ -846,21 +892,47 @@ impl Pieces<'_> {
     }
 }
 
-/// The titles with words over the export's `total` frames: the frames
-/// each covers and how much of it shows at each.
-fn titles(edits: &EditList, t: &Timing<'_>, total: u64) -> Vec<TitleOut> {
-    edits
+/// When each frame of `steps` starts in the export, and when the last one ends, µs.
+fn frame_starts(steps: &[Step], t: &Timing<'_>) -> Vec<i64> {
+    let mut ticks = 0i64;
+    let mut out = vec![0];
+    for step in steps {
+        for length in step.lengths(t.samples, t.frame_ticks) {
+            ticks += i64::from(length);
+            out.push(t.us(ticks));
+        }
+    }
+    out
+}
+
+/// The titles with words over the frames `steps` make: the frames each covers and how
+/// much of it shows at each, both by when the frames show.
+fn titles(edits: &EditList, t: &Timing<'_>, steps: &[Step]) -> Vec<TitleOut> {
+    let mut words = edits
         .titles
         .iter()
         .filter(|title| !title.words.trim().is_empty())
+        .peekable();
+    if words.peek().is_none() {
+        return Vec::new();
+    }
+    let starts = frame_starts(steps, t);
+    let frames: Vec<(i64, i64)> = starts.windows(2).map(|w| (w[0], w[1])).collect();
+    let middle = |(start, end): (i64, i64)| start.midpoint(end);
+    // The boundary nearest a time: how many frames are past their middle there.
+    let boundary = |us: u64| {
+        let us = i64::try_from(us).unwrap_or(i64::MAX);
+        frames.partition_point(|f| middle(*f) <= us)
+    };
+    words
         .filter_map(|title| {
-            let from = u64::from(t.frames_in(title.from_us as i64)).min(total);
-            let to = u64::from(t.frames_in(title.to_us as i64)).min(total);
+            let (from, to) = (boundary(title.from_us), boundary(title.to_us));
             (to > from).then(|| TitleOut {
                 title: title.clone(),
-                from,
-                shown: (from..to)
-                    .map(|k| title.shown(((2 * k + 1) * t.frame_us as u64) / 2))
+                from: from as u64,
+                shown: frames[from..to]
+                    .iter()
+                    .map(|f| title.shown(middle(*f).max(0) as u64))
                     .collect(),
                 picture: None,
             })
@@ -970,12 +1042,7 @@ fn copy_packets(track: &AudioTrack, from_us: i64, to_us: i64) -> Option<Packets>
 
 /// Settings for re-encoding: the source's codec, frame rate and keyframe
 /// interval, and its bitrate scaled to the picture kept.
-fn settings(
-    video: &File,
-    size: (u32, u32),
-    frame_ticks: u32,
-    codec: glint_core::media::Codec,
-) -> Settings {
+fn settings(video: &File, size: (u32, u32), frame_ticks: u32, codec: Codec) -> Settings {
     let track = &video.track;
     let samples = &video.samples;
     let fps = ((f64::from(track.timescale) / f64::from(frame_ticks)).round() as u32).max(1);

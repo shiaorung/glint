@@ -99,7 +99,7 @@ fn main() -> ExitCode {
         let mut packets = Vec::new();
         let mut error = None;
         for i in 0..frames {
-            let picture = gradient(w, h, i);
+            let picture = std::sync::Arc::new(gradient(w, h, i));
             let time = Timestamp::from_nanos(i * frame_ns);
             if let Err(e) = encoder.encode(&picture, time, i % gop == 0) {
                 error = Some(e);

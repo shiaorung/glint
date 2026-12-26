@@ -1,7 +1,7 @@
 //! Dev tool (Windows): runs one capture source alone for a few seconds and reports
 //! what it delivered, so a failing source can be found in isolation. Usage:
-//! `sources loopback <pid> [seconds] [raw.f32] | mic | camera | camera-encode | aac`.
-//! Not shipped. Loopback also lists when there was sound (offsets from its start), so
+//! `sources loopback <pid> [seconds] [raw.f32] | all-but <pid> [seconds] | mic |
+//! camera | camera-encode | aac`. Not shipped. Loopback also lists when there was sound (offsets from its start), so
 //! cues can be matched to what triggered them, and with a file name writes what it
 //! heard there (stereo float, 48 kHz) for sample-level checks.
 
@@ -23,7 +23,7 @@ fn main() -> Result<(), String> {
         .and_then(|s| s.parse::<f64>().ok())
         .map_or(Duration::from_secs(3), Duration::from_secs_f64);
     match args.first().map(String::as_str) {
-        Some(kind @ ("loopback" | "mic")) => listen(kind == "mic", &args, &clock, run_for)?,
+        Some(kind @ ("loopback" | "all-but" | "mic")) => listen(kind, &args, &clock, run_for)?,
         Some("aac") => {
             let mut aac = MfAac::new(160_000).map_err(|e| e.to_string())?;
             let mut packets = 0;
@@ -37,17 +37,19 @@ fn main() -> Result<(), String> {
         }
         _ => {
             return Err(
-                "usage: sources loopback <pid> | mic | camera | camera-encode | aac".into(),
+                "usage: sources loopback <pid> | all-but <pid> | mic | camera | camera-encode | aac"
+                    .into(),
             );
         }
     }
     Ok(())
 }
 
-/// Reads the mic, or the sound of process `args[1]` and its children, for `run_for`.
+/// Reads the mic, the sound of process `args[1]` and its children (`loopback`), or
+/// everything but it (`all-but`), for `run_for`.
 #[cfg(windows)]
 fn listen(
-    mic: bool,
+    kind: &str,
     args: &[String],
     clock: &std::sync::Arc<dyn glint_core::clock::Clock>,
     run_for: std::time::Duration,
@@ -58,11 +60,11 @@ fn listen(
     use glint_audio::AudioSource;
     use glint_audio::capture::Capture;
 
-    let mut source = if mic {
-        Capture::input("", Arc::clone(clock))
-    } else {
-        let pid = args.get(1).and_then(|p| p.parse().ok()).ok_or("pid")?;
-        Capture::process_tree(pid, Arc::clone(clock))
+    let pid = || args.get(1).and_then(|p| p.parse().ok()).ok_or("pid");
+    let mut source = match kind {
+        "mic" => Capture::input("", Arc::clone(clock)),
+        "loopback" => Capture::process_tree(pid()?, Arc::clone(clock)),
+        _ => Capture::all_but(pid()?, Arc::clone(clock)),
     }
     .map_err(|e| e.to_string())?;
     println!("open: {}", source.describe());

@@ -9,6 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::calendar::{ClockWatch, DAY_MS};
 use crate::config::{ClipOrder, GameOrder, Library, TrackRole};
 use crate::media::Codec;
 use crate::sidecar::Sidecar;
@@ -126,6 +127,8 @@ pub struct Index {
     pub revision: u64,
     /// Every clip and export, newest first.
     pub entries: Vec<Entry>,
+    /// The wall clock as the service last saw it, kept here from one run to the next.
+    pub clock: ClockWatch,
 }
 
 impl Index {
@@ -136,6 +139,7 @@ impl Index {
             root: root.to_owned(),
             revision: 0,
             entries: Vec::new(),
+            clock: ClockWatch::default(),
         }
     }
 
@@ -663,32 +667,51 @@ impl Mix {
     }
 }
 
-/// A day, ms.
-const DAY_MS: i64 = 86_400_000;
+/// 2026-11-01, before Glint saved its first clip: an earlier time is a wrong
+/// clock's, or the file was put there by hand.
+const FIRST_CLIP_MS: i64 = 1_793_491_200_000;
+
+/// Whether a clip's time can be told: Glint's own name or sidecar dates it, no
+/// earlier than Glint itself.
+fn dated(entry: &Entry) -> bool {
+    entry.started_unix_ms >= FIRST_CLIP_MS && !entry.started_local.is_empty()
+}
 
 /// The clips the clean-up takes at `now_unix_ms`. It only ever
-/// takes clips, never exports, and never a starred clip or one whose time is
-/// unknown. With `days` (0: no age limit), those started more than `days` days ago.
-/// With `cap_bytes` (0: no size limit), then the oldest of the rest while all clips,
-/// starred ones included, take more than `cap_bytes`; but never one from the last
-/// day, so a clip just saved is always there to watch. Oldest first.
+/// takes clips, never exports, and never a starred clip or one whose time cannot be
+/// told; nor one from the last day, or from the newest clip's, so what was just saved
+/// is always there to watch; nor one opened in the last day, or the one opened last,
+/// which may be open since. With `days` (0: no age limit), those started more than
+/// `days` days ago. With `cap_bytes` (0: no size limit), then the oldest of the rest
+/// while the clips whose time can be told, starred ones included, take more than
+/// `cap_bytes`. Oldest first.
 pub fn to_clean(entries: &[Entry], now_unix_ms: i64, days: u32, cap_bytes: u64) -> Vec<ClipId> {
-    let age = |e: &Entry| now_unix_ms.saturating_sub(e.started_unix_ms);
-    let mut takeable: Vec<&Entry> = entries
-        .iter()
-        .filter(|e| e.kind == Kind::Clip && !e.favorite && e.started_unix_ms > 0)
-        .collect();
+    // One it may never take for want of a time is not counted either: videos put in
+    // the folder by hand would push every clip out.
+    let clips = || {
+        let judged = |e: &&Entry| e.kind == Kind::Clip && dated(e);
+        entries.iter().filter(judged)
+    };
+    let mut takeable: Vec<&Entry> = clips().filter(|e| !e.favorite).collect();
+    // A clock far ahead makes today's clips look old: the newest clip does not.
+    let today = clips()
+        .map(|e| e.started_unix_ms)
+        .max()
+        .map_or(now_unix_ms, |newest| newest.min(now_unix_ms))
+        .saturating_sub(DAY_MS);
+    let last = entries.iter().filter_map(|e| e.viewed_unix_ms).max();
+    takeable.retain(|e| {
+        let opened = e.viewed_unix_ms;
+        opened.is_none_or(|at| at < now_unix_ms.saturating_sub(DAY_MS) && opened != last)
+    });
     takeable.sort_by_key(|e| e.started_unix_ms);
-    let mut total: u64 = entries
-        .iter()
-        .filter(|e| e.kind == Kind::Clip)
-        .map(|e| e.bytes)
-        .sum();
+    let mut total: u64 = clips().map(|e| e.bytes).sum();
     let mut taken = Vec::new();
     for e in takeable {
-        let too_old = days > 0 && age(e) > i64::from(days) * DAY_MS;
-        let too_big = cap_bytes > 0 && total > cap_bytes && age(e) > DAY_MS;
-        if too_old || too_big {
+        let age = now_unix_ms.saturating_sub(e.started_unix_ms);
+        let too_old = days > 0 && age > i64::from(days) * DAY_MS;
+        let too_big = cap_bytes > 0 && total > cap_bytes;
+        if e.started_unix_ms < today && (too_old || too_big) {
             total = total.saturating_sub(e.bytes);
             taken.push(e.id.clone());
         }
@@ -716,6 +739,9 @@ pub fn companions(id: &str) -> [String; 6] {
 mod tests {
     use super::*;
     use crate::sidecar::{AudioTrack, Game};
+
+    /// A clip's local time, where a test only needs it to have one.
+    const LOCAL: &str = "2026-12-06T10:00:00";
 
     fn entry(id: &str, local: &str, unix_ms: i64) -> Entry {
         Entry {
@@ -1057,35 +1083,56 @@ mod tests {
 
     #[test]
     fn the_auto_clean_takes_old_unstarred_clips_only_and_never_when_off() {
-        let day = 86_400_000;
-        let now = 100 * day;
-        let mut old = entry("Clips/A/old.mp4", "", now - 31 * day);
-        let fresh = entry("Clips/A/fresh.mp4", "", now - 2 * day);
-        let export = entry("Exports/A/old.mp4", "", now - 90 * day);
-        let mut starred = entry("Clips/A/star.mp4", "", now - 90 * day);
+        let day = DAY_MS;
+        let now = FIRST_CLIP_MS + 100 * day;
+        let mut old = entry("Clips/A/old.mp4", LOCAL, now - 31 * day);
+        let fresh = entry("Clips/A/fresh.mp4", LOCAL, now - 2 * day);
+        let export = entry("Exports/A/old.mp4", LOCAL, now - 90 * day);
+        let mut starred = entry("Clips/A/star.mp4", LOCAL, now - 90 * day);
         starred.favorite = true;
-        let unknown = entry("Clips/A/unknown.mp4", "", 0);
-        let all = [old.clone(), fresh, export, starred, unknown];
+        // Times that cannot be told: none, one from before Glint (a PC whose clock
+        // had stopped), and a file put there by hand under a name of its own.
+        let unknown = entry("Clips/A/unknown.mp4", LOCAL, 0);
+        let stopped = entry("Clips/A/stopped.mp4", LOCAL, FIRST_CLIP_MS - 400 * day);
+        let by_hand = entry("Clips/A/holiday.mp4", "", now - 90 * day);
+        let all = [
+            old.clone(),
+            fresh,
+            export,
+            starred,
+            unknown,
+            stopped,
+            by_hand,
+        ];
         assert_eq!(to_clean(&all, now, 30, 0), ["Clips/A/old.mp4"]);
         assert!(to_clean(&all, now, 0, 0).is_empty());
         old.favorite = true;
         assert!(to_clean(&[old], now, 30, 0).is_empty());
+        // The newest clip's day stays however old the clock says it is: back after two
+        // months, the last session is still there.
+        let last = entry("Clips/A/last.mp4", LOCAL, now);
+        let same_day = entry("Clips/A/same.mp4", LOCAL, now - day);
+        let before = entry("Clips/A/before.mp4", LOCAL, now - day - 1);
+        assert_eq!(
+            to_clean(&[last, same_day, before], now + 60 * day, 30, 0),
+            ["Clips/A/before.mp4"]
+        );
     }
 
     #[test]
     fn the_size_limit_takes_the_oldest_clips_until_they_fit_but_never_todays() {
-        let day = 86_400_000;
-        let now = 100 * day;
+        let day = DAY_MS;
+        let now = FIRST_CLIP_MS + 100 * day;
         let gb = 1u64 << 30;
         let clip = |id: &str, days_ago: i64, size: u64| Entry {
             bytes: size * gb,
-            ..entry(id, "", now - days_ago * day)
+            ..entry(id, LOCAL, now - days_ago * day)
         };
         let mut starred = clip("Clips/A/star.mp4", 40, 30);
         starred.favorite = true;
         let export = Entry {
             bytes: 500 * gb,
-            ..entry("Exports/A/big.mp4", "", now - 50 * day)
+            ..entry("Exports/A/big.mp4", LOCAL, now - 50 * day)
         };
         let all = [
             clip("Clips/A/today.mp4", 0, 20),
@@ -1105,11 +1152,55 @@ mod tests {
         assert!(to_clean(&all, now, 0, 80 * gb).is_empty());
         // Below what starred clips and today's take, the rest go, and those stay.
         assert_eq!(to_clean(&all, now, 0, gb).len(), 3);
+        // Videos put in the folder by hand are never taken, so what they weigh pushes
+        // no clip out.
+        let by_hand = Entry {
+            started_local: String::new(),
+            ..clip("Clips/A/2025 recordings.mp4", 0, 100)
+        };
+        let with_it: Vec<Entry> = all.iter().cloned().chain([by_hand]).collect();
+        assert!(to_clean(&with_it, now, 0, 80 * gb).is_empty());
+        assert_eq!(to_clean(&with_it, now, 0, 70 * gb), ["Clips/A/old.mp4"]);
+        // A clock years ahead: the newest clip's day still stays.
+        assert_eq!(to_clean(&all, now + 4000 * day, 0, gb).len(), 3);
         // Both limits: the age's first, then the size's.
         assert_eq!(
             to_clean(&all, now, 20, 60 * gb),
             ["Clips/A/old.mp4", "Clips/A/mid.mp4"]
         );
+    }
+
+    /// The oldest clips are what the clean-up takes first, and what the user goes
+    /// through to keep the good ones: one opened in the last day stays under either
+    /// limit, and so does the one opened last, which may be open since.
+    #[test]
+    fn the_clean_up_leaves_what_was_just_opened() {
+        const HOUR: i64 = DAY_MS / 24;
+        let now = FIRST_CLIP_MS + 100 * DAY_MS;
+        let clip = |id: &str, age: i64, opened: Option<i64>| Entry {
+            viewed_unix_ms: opened.map(|ago| now - ago),
+            bytes: 100,
+            ..entry(id, LOCAL, now - age * DAY_MS)
+        };
+        let newest = clip("Clips/A/new.mp4", 0, None);
+        let old = clip("Clips/A/old.mp4", 90, None);
+        let opened = clip("Clips/A/opened.mp4", 91, Some(HOUR));
+        let earlier = clip("Clips/A/earlier.mp4", 92, Some(25 * HOUR));
+        let all = [newest.clone(), old, opened, earlier];
+        for (days, cap) in [(30, 0), (0, 1)] {
+            assert_eq!(
+                to_clean(&all, now, days, cap),
+                ["Clips/A/earlier.mp4", "Clips/A/old.mp4"]
+            );
+        }
+        // Open for three days in a window left on: nothing was opened after it.
+        let open = clip("Clips/A/open.mp4", 91, Some(3 * DAY_MS));
+        let before = clip("Clips/A/before.mp4", 90, Some(4 * DAY_MS));
+        let mut all = vec![newest, open, before];
+        assert_eq!(to_clean(&all, now, 30, 1), ["Clips/A/before.mp4"]);
+        // Something else was, though it be an export: it is open no more.
+        all.push(clip("Exports/A/shown.mp4", 1, Some(2 * DAY_MS)));
+        assert_eq!(to_clean(&all, now, 30, 1).len(), 2);
     }
 
     #[test]

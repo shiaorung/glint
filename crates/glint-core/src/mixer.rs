@@ -102,6 +102,15 @@ impl Default for Strip {
 }
 
 impl Strip {
+    /// Its gain and balance, where not finite, as a new strip's: no file holds
+    /// such a number and loads again.
+    pub(crate) fn make_finite(&mut self) {
+        let d = Strip::default();
+        let all = (f32::MIN, f32::MAX);
+        self.gain = crate::config::finite_in(self.gain, all, d.gain);
+        self.balance = crate::config::finite_in(self.balance, all, d.balance);
+    }
+
     /// This strip with every value in range: tracks sorted, each once, 1 to 6.
     pub fn sanitized(&self) -> Strip {
         let finite = |v: f32, d: f32| if v.is_finite() { v } else { d };
@@ -215,6 +224,23 @@ pub fn strips(config: &Config, profile: &Profile) -> Vec<(Source, Strip)> {
             (source, own.unwrap_or(strip).sanitized())
         })
         .collect()
+}
+
+/// The mixer while the game's place holds everything the PC plays: an app's sound
+/// is in that already, so the app leaves each track they would share, where it
+/// would be heard twice, and keeps the rest.
+pub fn with_everything(mut strips: Vec<(Source, Strip)>) -> Vec<(Source, Strip)> {
+    let everything = strips
+        .iter()
+        .find(|(source, _)| *source == Source::Game)
+        .map(|(_, strip)| strip.tracks.clone())
+        .unwrap_or_default();
+    for (source, strip) in &mut strips {
+        if matches!(source, Source::App(_)) {
+            strip.tracks.retain(|t| !everything.contains(t));
+        }
+    }
+    strips
 }
 
 /// The game's own strip for `source`, if it keeps one.
@@ -410,9 +436,8 @@ impl Tap {
     pub fn end(&self) -> Option<Timestamp> {
         let origin = self.origin?;
         let end = self.first + (self.samples.len() / CHANNELS) as u64;
-        Some(Timestamp::from_nanos(
-            origin.as_nanos() + end * 1_000_000_000 / u64::from(RATE),
-        ))
+        let nanos = u128::from(end) * 1_000_000_000 / u128::from(RATE);
+        Some(origin + Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX)))
     }
 }
 
@@ -436,6 +461,17 @@ mod tests {
 
     fn stereo(frames: &[(f32, f32)]) -> Vec<f32> {
         frames.iter().flat_map(|(l, r)| [*l, *r]).collect()
+    }
+
+    /// Nearly five days into one unbroken track the arithmetic outgrows 64 bits.
+    #[test]
+    fn a_tap_knows_its_end_after_a_week() {
+        let mut tap = Tap::new(Duration::from_secs(1));
+        let origin = Timestamp::from_nanos(5_000_000_000);
+        let week = 7 * 24 * 3600;
+        tap.push(origin, week * u64::from(RATE), &stereo(&[(0.5, 0.5); 48]));
+        let end = origin + Duration::from_secs(week) + Duration::from_millis(1);
+        assert_eq!(tap.end(), Some(end));
     }
 
     #[test]

@@ -8,7 +8,8 @@
 //!   takes the next time waiting.
 //! - Its errors, on its standard error, are logged; the last few explain a stop.
 //! - It places its own keyframes, every `gop_frames` pictures: the count Glint
-//!   asks for them at.
+//!   asks for them at. After a long break (the PC slept) x264 is started again, since
+//!   nothing else makes its next picture a keyframe.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -31,10 +32,20 @@ use crate::{Depth, EncodeError, Encoder, Settings};
 const QUEUE: usize = 3;
 /// How long a picture waits for room before it is dropped.
 const ROOM_WAIT: Duration = Duration::from_millis(100);
+/// How long one waits where none may be lost: the program itself is loaded meanwhile,
+/// under a game or read by a virus scanner.
+const WHOLE_ROOM_WAIT: Duration = Duration::from_secs(10);
+/// The most one look at a full x264 counts as waiting: a PC that slept meanwhile gave
+/// it no time.
+const LOOK: Duration = Duration::from_millis(100);
 /// How long a start waits to see x264 refuse its arguments.
 const START_WAIT: Duration = Duration::from_millis(100);
-/// How long a flush waits for x264 to finish.
+/// How long a flush waits for x264 to finish, and how long for each picture still in it
+/// where none may be lost.
 const DRAIN_WAIT: Duration = Duration::from_secs(2);
+/// A break this long between two pictures starts x264 again. Longer than starting it
+/// again can take, which is a break too.
+const BREAK: Duration = Duration::from_secs(5);
 /// Between looks at a busy x264.
 const POLL: Duration = Duration::from_millis(1);
 /// Lines of x264's errors kept to explain a stop.
@@ -95,7 +106,7 @@ pub fn test(found: &Found) -> Result<(), EncodeError> {
     let (w, h) = TEST_SIZE;
     let settings = Settings::from_config(&encode, w, h, 30);
     let mut encoder = X264Encoder::new(found, settings)?;
-    let picture = vec![128u8; (w * h * 3 / 2) as usize];
+    let picture = Arc::new(vec![128u8; (w * h * 3 / 2) as usize]);
     for i in 0..2u64 {
         encoder.encode(&picture, Timestamp::from_nanos(i * 33_333_333), i == 0)?;
     }
@@ -114,10 +125,10 @@ pub fn test(found: &Found) -> Result<(), EncodeError> {
 /// `height / 2` of interleaved chroma, each `width` bytes.
 pub struct X264Encoder {
     settings: Settings,
-    tool: Tool,
+    found: Found,
     child: Child,
     /// To the feeding thread; `None` once flushed.
-    pictures: Option<SyncSender<Vec<u8>>>,
+    pictures: Option<SyncSender<Arc<Vec<u8>>>>,
     feeder: Option<JoinHandle<()>>,
     /// From the reading thread: each picture, Annex B.
     units: Receiver<Vec<u8>>,
@@ -126,6 +137,12 @@ pub struct X264Encoder {
     errors: Arc<Mutex<VecDeque<String>>>,
     /// Each picture's time in, in order.
     times: VecDeque<Timestamp>,
+    /// The time of the last picture given.
+    last: Option<Timestamp>,
+    /// Every picture is kept, or the encoding fails.
+    whole: bool,
+    /// How long a picture waits for x264 to have room.
+    room: Duration,
     sets: ParamSets,
     pending: VecDeque<Packet>,
 }
@@ -146,7 +163,8 @@ impl X264Encoder {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            command.creation_flags(CREATE_NO_WINDOW);
+            // At the service's own priority where it is raised.
+            command.creation_flags(CREATE_NO_WINDOW | crate::class::raised());
         }
         let mut child = command
             .spawn()
@@ -176,7 +194,7 @@ impl X264Encoder {
                 }
             })
             .map_err(spawned)?;
-        let (pictures, waiting) = mpsc::sync_channel::<Vec<u8>>(QUEUE);
+        let (pictures, waiting) = mpsc::sync_channel::<Arc<Vec<u8>>>(QUEUE);
         let feeder = named("glint-x264-in")
             .spawn(move || {
                 let mut stdin = stdin;
@@ -215,7 +233,7 @@ impl X264Encoder {
         };
         let mut encoder = Self {
             settings,
-            tool: found.tool,
+            found: found.clone(),
             child,
             pictures: Some(pictures),
             feeder: Some(feeder),
@@ -223,6 +241,9 @@ impl X264Encoder {
             reader: Some(reader),
             errors,
             times: VecDeque::new(),
+            last: None,
+            whole: false,
+            room: ROOM_WAIT,
             sets: ParamSets::default(),
             pending: VecDeque::new(),
         };
@@ -233,6 +254,23 @@ impl X264Encoder {
             std::thread::sleep(POLL);
         }
         Ok(encoder)
+    }
+
+    /// For an export, which has time and must hold every picture: each waits far longer
+    /// for room, and one lost is an error.
+    pub fn whole(mut self) -> Self {
+        self.whole = true;
+        self.room = WHOLE_ROOM_WAIT;
+        self
+    }
+
+    /// Starts x264 again, keeping what it finished: its next picture is a keyframe.
+    fn start_over(&mut self) -> Result<(), EncodeError> {
+        let mut fresh = Self::new(&self.found, self.settings)?;
+        (fresh.whole, fresh.room) = (self.whole, self.room);
+        let mut old = std::mem::replace(self, fresh);
+        self.pending.extend(old.flush()?);
+        Ok(())
     }
 
     /// An error if x264 has stopped, with what it said last.
@@ -304,14 +342,15 @@ impl X264Encoder {
 }
 
 impl Encoder for X264Encoder {
-    type Image = Vec<u8>;
+    /// Shared, so handing one to x264's thread copies nothing.
+    type Image = Arc<Vec<u8>>;
 
     fn stream(&self) -> StreamInfo {
         self.settings.stream()
     }
 
     fn backend(&self) -> String {
-        match self.tool {
+        match self.found.tool {
             Tool::X264 => "x264".into(),
             Tool::Ffmpeg => "x264 (ffmpeg)".into(),
         }
@@ -323,7 +362,7 @@ impl Encoder for X264Encoder {
 
     fn encode(
         &mut self,
-        image: &Vec<u8>,
+        image: &Arc<Vec<u8>>,
         time: Timestamp,
         _keyframe: bool,
     ) -> Result<(), EncodeError> {
@@ -335,21 +374,37 @@ impl Encoder for X264Encoder {
                 image.len()
             )));
         }
+        if self
+            .last
+            .replace(time)
+            .is_some_and(|last| time.saturating_since(last) >= BREAK)
+        {
+            self.start_over()?;
+            self.last = Some(time);
+        }
         self.running()?;
         let Some(pictures) = self.pictures.clone() else {
             return Err(EncodeError::Backend("x264 has finished".into()));
         };
-        let until = Instant::now() + ROOM_WAIT;
-        let mut picture = image.clone();
+        let mut waited = Duration::ZERO;
+        let mut picture = Arc::clone(image);
         loop {
             match pictures.try_send(picture) {
                 Ok(()) => {
                     self.times.push_back(time);
                     break;
                 }
-                Err(TrySendError::Full(back)) if Instant::now() < until => {
+                Err(TrySendError::Full(back)) if waited < self.room => {
                     picture = back;
+                    let looked = Instant::now();
                     std::thread::sleep(POLL);
+                    waited += looked.elapsed().min(LOOK);
+                }
+                Err(TrySendError::Full(_)) if self.whole => {
+                    return Err(EncodeError::Backend(format!(
+                        "x264: no room for a frame in {:?}",
+                        self.room
+                    )));
                 }
                 Err(TrySendError::Full(_)) => {
                     tracing::warn!("x264 is behind: a frame is dropped");
@@ -377,13 +432,20 @@ impl Encoder for X264Encoder {
     }
 
     fn flush(&mut self) -> Result<Vec<Packet>, EncodeError> {
-        self.end(Instant::now() + DRAIN_WAIT);
-        if !self.times.is_empty() {
-            tracing::warn!(
-                lost = self.times.len(),
-                "x264 ended before its last pictures"
-            );
-            self.times.clear();
+        let held = u32::try_from(self.times.len()).unwrap_or(1).max(1);
+        // An export's last pictures may be its first too, x264 still being loaded.
+        let wait = if self.whole {
+            (DRAIN_WAIT * held).max(self.room)
+        } else {
+            DRAIN_WAIT
+        };
+        self.end(Instant::now() + wait);
+        let lost = std::mem::take(&mut self.times).len();
+        if lost > 0 && self.whole {
+            let error = format!("x264 ended before its last {lost} pictures");
+            return Err(EncodeError::Backend(error));
+        } else if lost > 0 {
+            tracing::warn!(lost, "x264 ended before its last pictures");
         }
         Ok(self.pending.drain(..).collect())
     }
@@ -395,5 +457,141 @@ impl Drop for X264Encoder {
             let _ = self.child.kill();
         }
         self.end(Instant::now());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Found, Settings, TEST_SIZE, Tool, X264Encoder, found};
+    use crate::Encoder;
+    use glint_core::clock::Timestamp;
+    use glint_core::config::Encode;
+    use glint_core::media::Codec;
+    use std::sync::Arc;
+
+    /// An x264 that runs `script`, in a temporary folder of its own.
+    #[cfg(windows)]
+    fn played_by(name: &str, script: &str) -> Found {
+        let dir = std::env::temp_dir().join(format!("glint-x264-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let path = dir.join("x264.bat");
+        std::fs::write(&path, script).expect("written");
+        Found {
+            tool: Tool::X264,
+            path,
+        }
+    }
+
+    /// The program is loaded, and read by a virus scanner, while the first pictures
+    /// already wait: an export given `pictures`, through an x264 that reads its input
+    /// after three seconds and gives back one picture.
+    #[cfg(windows)]
+    fn slow_to_start(name: &str, pictures: u64) -> X264Encoder {
+        let script = "@ping -n 4 127.0.0.1 >nul\r\n@findstr x >nul\r\n@echo picture\r\n";
+        let slow = played_by(name, script);
+        let encode = Encode {
+            codec: Codec::H264,
+            ..Encode::default()
+        };
+        let (w, h) = (1280, 720);
+        let settings = Settings::from_config(&encode, w, h, 30);
+        let mut export = X264Encoder::new(&slow, settings).expect("starts").whole();
+        let picture = Arc::new(vec![128u8; (w * h * 3 / 2) as usize]);
+        for i in 0..pictures {
+            let time = Timestamp::from_nanos(i * 33_333_333);
+            assert_eq!(export.encode(&picture, time, i == 0), Ok(()), "picture {i}");
+        }
+        export
+    }
+
+    /// Clears up after [`played_by`].
+    #[cfg(windows)]
+    fn clear(encoder: X264Encoder) {
+        let path = encoder.found.path.clone();
+        drop(encoder);
+        let _ = std::fs::remove_dir_all(path.parent().expect("its folder"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn an_export_waits_for_an_x264_that_is_slow_to_start() {
+        clear(slow_to_start("slow", 5));
+    }
+
+    /// Its only picture ends before x264 has begun.
+    #[test]
+    #[cfg(windows)]
+    fn an_export_of_one_picture_waits_for_an_x264_that_is_slow_to_start() {
+        let mut export = slow_to_start("short", 1);
+        assert_eq!(export.flush().map(|packets| packets.len()), Ok(1));
+        clear(export);
+    }
+
+    /// A picture x264 has no room for is left out of a recording, which goes on. An
+    /// export would run ahead of its sound without it: it fails.
+    #[test]
+    #[cfg(windows)]
+    fn a_picture_with_no_room_is_dropped_by_a_recording_and_fails_an_export() {
+        // Takes no picture for three seconds, as an x264 that is far behind.
+        let behind = played_by("behind", "@ping -n 4 127.0.0.1 >nul\r\n");
+        let encode = Encode {
+            codec: Codec::H264,
+            ..Encode::default()
+        };
+        // More than a pipe holds.
+        let (w, h) = (1280, 720);
+        let start = || {
+            let settings = Settings::from_config(&encode, w, h, 30);
+            X264Encoder::new(&behind, settings).expect("starts")
+        };
+        let (mut recording, mut export) = (start(), start().whole());
+        export.room = std::time::Duration::from_secs(1);
+        let picture = Arc::new(vec![128u8; (w * h * 3 / 2) as usize]);
+        // One on its way into the program, and three waiting.
+        for encoder in [&mut recording, &mut export] {
+            for i in 0..4 {
+                let time = Timestamp::from_nanos(i * 33_333_333);
+                encoder.encode(&picture, time, i == 0).expect("has room");
+            }
+        }
+        let fifth = Timestamp::from_nanos(4 * 33_333_333);
+        assert_eq!(recording.encode(&picture, fifth, false), Ok(()));
+        assert_eq!(recording.times.len(), 4, "dropped");
+        let error = export.encode(&picture, fifth, false).expect_err("fails");
+        assert!(error.to_string().contains("no room"), "{error}");
+        // What it took and never gave back is an export's error too.
+        assert!(export.flush().is_err());
+        assert_eq!(recording.flush(), Ok(Vec::new()));
+        drop(export);
+        clear(recording);
+    }
+
+    /// x264 takes no word on where a keyframe goes, so a sleep between two pictures
+    /// would leave them in one group.
+    #[test]
+    #[ignore = "runs the x264 on the PATH, on the processor"]
+    fn the_first_picture_after_a_long_break_is_a_keyframe() {
+        let found = found().expect("an x264 on the PATH");
+        let encode = Encode {
+            codec: Codec::H264,
+            ..Encode::default()
+        };
+        let (w, h) = TEST_SIZE;
+        let mut encoder =
+            X264Encoder::new(found, Settings::from_config(&encode, w, h, 30)).expect("starts");
+        let picture = Arc::new(vec![128u8; (w * h * 3 / 2) as usize]);
+        let hour = 3600 * 30;
+        let times: Vec<Timestamp> = (0..5)
+            .chain(hour..hour + 5)
+            .map(|n: u64| Timestamp::from_nanos(n * 1_000_000_000 / 30))
+            .collect();
+        for (i, time) in times.iter().enumerate() {
+            encoder.encode(&picture, *time, i == 0).expect("encodes");
+        }
+        let packets = encoder.flush().expect("finishes");
+        let out: Vec<Timestamp> = packets.iter().map(|p| p.time).collect();
+        assert_eq!(out, times, "every picture, before the break and after");
+        let keys: Vec<usize> = (0..10).filter(|&i| packets[i].keyframe).collect();
+        assert_eq!(keys, [0, 5]);
     }
 }

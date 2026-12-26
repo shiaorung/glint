@@ -19,6 +19,17 @@ pub fn data_dir() -> PathBuf {
     PathBuf::from("glint")
 }
 
+/// An error where Windows is one of its N editions, which come without its media
+/// libraries: asked before the first call into one, which would end the program.
+pub fn media_foundation() -> Result<(), String> {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let system = PathBuf::from(windows).join("System32");
+    let missing = ["mf.dll", "mfplat.dll", "mfreadwrite.dll"]
+        .into_iter()
+        .find(|dll| !system.join(dll).exists());
+    missing.map_or(Ok(()), |dll| Err(format!("Windows has no {dll}")))
+}
+
 /// Rotated log files: `<data_dir>\logs`.
 pub fn log_dir() -> PathBuf {
     data_dir().join("logs")

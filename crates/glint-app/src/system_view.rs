@@ -640,6 +640,12 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
                     button(l, g.square(r, 0), Target::DropApp(i), Icon::Close);
                 }
                 l.tracks.push(TrackRow { index: i, dial });
+                // The mic's device, under its track.
+                if i == 1 {
+                    let reads = Reads::unless(on, Reads::Inactive);
+                    let r = g.setting(l, None, strings::INPUT, reads);
+                    field(l, &g, r, Field::Input);
+                }
             }
             // The apps with sound open now, faint, each a plus away from a track
             // of its own; then a program found by browsing.
@@ -778,6 +784,10 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
             let r = g.setting(l, None, strings::CANVAS, Reads::Live);
             g.about(l, r, About::Canvas);
             segments(l, &g, r, &Runs::ALL.map(Target::CanvasRuns));
+            // The open clip's picture.
+            let r = g.setting(l, None, strings::ROUNDED, Reads::Live);
+            g.about(l, r, About::Rounded);
+            switch(l, &g, r, Target::Rounded, tokens);
         }
         Page::Performance => performance_page(app, l, &mut g),
     }
@@ -801,10 +811,17 @@ const READOUTS: [&[Cost]; 2] = [
 /// The readouts: rows in cards, as the settings are, a name at the left
 /// and its reading at the right, then a card of each audio track's share. A row
 /// whose measure is not running now is faint, as a setting that cannot act is.
+/// The service's share of the machine opens with its priority, the one setting
+/// here.
 fn performance_page(app: &App, l: &mut SystemLayout, g: &mut Grid) {
-    for card in READOUTS {
+    for (i, card) in READOUTS.iter().enumerate() {
         g.card(l);
-        for &cost in card {
+        if i + 1 == READOUTS.len() {
+            let r = g.setting(l, None, strings::PRIORITY, Reads::Live);
+            g.about(l, r, About::Priority);
+            field(l, g, r, Field::Priority);
+        }
+        for &cost in *card {
             let dim = reads_of(&measured(app, cost));
             let r = g.setting(l, None, cost_label(cost), dim);
             let about = match cost {
@@ -865,9 +882,10 @@ fn reads_of(reading: &Reading) -> Reads {
     Reads::unless(*reading != Reading::Inactive, Reads::Inactive)
 }
 
-/// What readout `cost` shows with `app`'s status.
+/// What readout `cost` shows with `app`'s status. With the service gone nothing is
+/// measured: its last figures are not now's.
 pub(crate) fn measured(app: &App, cost: Cost) -> Reading {
-    let Some(status) = app.status.as_ref() else {
+    let Some(status) = app.status.as_ref().filter(|_| app.connected) else {
         return Reading::Unavailable;
     };
     let perf = &status.perf;
@@ -1192,6 +1210,7 @@ pub(crate) fn switched_with(c: &Config, overlay: &OverlaySettings, target: Targe
         Target::CleanUp => c.storage.clean,
         Target::Cursor => c.capture.cursor,
         Target::Desktop => c.capture.desktop,
+        Target::Rounded => c.window.rounded,
         Target::Lookahead => c.encode.lookahead,
         Target::PsychoVisual => c.encode.psycho_visual,
         Target::OverlayOn => overlay.enabled,
@@ -1230,6 +1249,20 @@ fn keycap(p: &mut Painter<'_>, cap: Rect, text: &str, live: bool, ok: bool, hove
     );
 }
 
+/// The mark at the end of a keycap whose keys another program holds.
+pub(crate) fn taken_mark(p: &mut Painter<'_>, cap: Rect) {
+    p.icon(
+        "hotkey taken",
+        Icon::Failed,
+        (
+            cap.x + cap.w - p.tokens.layout.row / 2.0,
+            cap.y + cap.h / 2.0,
+        ),
+        Ink::Secondary,
+        1.0,
+    );
+}
+
 /// What control `target` shows with `c` and `overlay`, as a number to compare
 /// with what it shows with the defaults; `None` where there is no
 /// default to compare with: the startup switch (Windows keeps it), a gain or a
@@ -1239,10 +1272,11 @@ pub(crate) fn reading(c: &Config, overlay: &OverlaySettings, target: Target) -> 
     use crate::field::Home;
     let on = |b: bool| f64::from(u8::from(b));
     match target {
-        Target::Field(f) | Target::Open(f) => {
-            matches!(f.home(), Home::Encode | Home::Audio | Home::Storage)
-                .then(|| f.get(c, &Output::default(), &Strip::default()))
-        }
+        Target::Field(f) | Target::Open(f) => matches!(
+            f.home(),
+            Home::Encode | Home::Audio | Home::Storage | Home::System
+        )
+        .then(|| f.get(c, &Output::default(), &Strip::default())),
         Target::Dial(Dial::Gain(i), _) => crate::system::gain(c, i).map(f64::from),
         Target::Dial(dial, _) => Some(dial.fraction(c)),
         Target::Knob(knob, _) => Some(f64::from(knob.fraction(overlay))),
@@ -1692,15 +1726,6 @@ fn sliders(p: &mut Painter<'_>, app: &App, l: &SystemLayout, now: Timestamp) {
 }
 
 fn keys(p: &mut Painter<'_>, app: &App, l: &SystemLayout) {
-    let tokens = p.tokens;
-    let t = &tokens.layout;
-    let held = |i: usize| {
-        let action = HOTKEYS[i].0;
-        app.status
-            .as_ref()
-            .and_then(|s| s.hotkeys.iter().find(|h| h.action == action))
-            .is_none_or(|h| h.registered || h.combo.is_empty())
-    };
     for (i, cap) in &l.binds {
         let setting = app.system.binding.as_ref().filter(|(b, _)| b == i);
         let text = match setting {
@@ -1708,7 +1733,7 @@ fn keys(p: &mut Painter<'_>, app: &App, l: &SystemLayout) {
             None => combo(&app.config.hotkeys, *i),
         };
         // Another app holds the combination: the keys show faint, with the failed mark.
-        let ok = setting.is_some() || held(*i);
+        let ok = setting.is_some() || app.taken(HOTKEYS[*i].0).is_none();
         keycap(
             p,
             *cap,
@@ -1718,13 +1743,7 @@ fn keys(p: &mut Painter<'_>, app: &App, l: &SystemLayout) {
             app.hover == Target::Bind(*i),
         );
         if !ok {
-            p.icon(
-                "hotkey taken",
-                Icon::Failed,
-                (cap.x + cap.w - t.row / 2.0, cap.y + cap.h / 2.0),
-                Ink::Secondary,
-                1.0,
-            );
+            taken_mark(p, *cap);
         }
     }
     let saves = app.config.saves();

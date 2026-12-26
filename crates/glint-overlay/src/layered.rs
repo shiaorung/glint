@@ -20,10 +20,11 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, IDC_ARROW, LoadCursorW, RegisterClassExW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SetWindowDisplayAffinity, ShowWindow, ULW_ALPHA, UpdateLayeredWindow,
-    WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE, WNDCLASSEXW, WNDPROC, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, HWND_TOPMOST, IDC_ARROW, LoadCursorW, RegisterClassExW,
+    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity,
+    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE,
+    WINDOW_EX_STYLE, WNDCLASSEXW, WNDPROC, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -98,8 +99,14 @@ impl Layered {
         };
         let mut bits: *mut c_void = std::ptr::null_mut();
         // SAFETY: `info` describes a w x h 32-bit top-down DIB; `bits` receives its memory.
-        let bitmap =
-            unsafe { CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) }?;
+        let made = unsafe { CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) };
+        let bitmap = made.inspect_err(|_| {
+            // SAFETY: both were made just above and nothing else holds them.
+            unsafe {
+                let _ = DeleteDC(dc);
+                let _ = DestroyWindow(hwnd);
+            }
+        })?;
         // SAFETY: both handles are valid; the previous object is restored in Drop.
         let previous = unsafe { SelectObject(dc, bitmap.into()) };
         Ok(Self {
@@ -198,6 +205,23 @@ impl Layered {
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
         }
+    }
+
+    /// In front of every other window that is always on top, where it is and without
+    /// taking the focus.
+    pub(crate) fn raise(&self) {
+        // SAFETY: hwnd owned by this object; only its place in front changes.
+        let _ = unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        };
     }
 
     pub(crate) fn hide(&self) {

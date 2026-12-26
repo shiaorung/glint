@@ -9,8 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use glint_core::clock::Clock;
-use glint_core::media::Bgra;
-use windows::Foundation::TypedEventHandler;
+use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{
     Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
@@ -31,7 +30,7 @@ use windows::Win32::System::WinRT::Direct3D11::{
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::core::Interface;
 
-use crate::{CaptureError, CaptureSource, Frame};
+use crate::{CaptureError, CaptureSource, Frame, Reading};
 
 /// Copies kept, so the encoder can still read one while the next is written.
 const COPIES: usize = 2;
@@ -52,6 +51,22 @@ pub fn is_supported() -> bool {
 
 fn fail(what: &str, e: &windows::core::Error) -> CaptureError {
     CaptureError::Failed(format!("{what}: {e}"))
+}
+
+/// The shortest time between two frames asked of Windows for a clip at `fps`, 100 ns
+/// units: half a clip frame. Windows rounds it up to whole refreshes of the display,
+/// and half a frame rounded so is never more than one, so each clip frame finds a new
+/// one. Shorter would copy the screen more often for frames nobody reads.
+fn update_interval(fps: u32) -> i64 {
+    10_000_000 / 2 / i64::from(fps.max(1))
+}
+
+/// The size frames come at from now on, once it is not `pool`'s. A window being
+/// minimized or closed can send a frame with no area: nothing can be made that size,
+/// and the next one says where it went.
+fn resized(pool: SizeInt32, content: SizeInt32) -> Option<SizeInt32> {
+    let empty = content.Width <= 0 || content.Height <= 0;
+    (content != pool && !empty).then_some(content)
 }
 
 /// A running capture session.
@@ -77,11 +92,13 @@ pub struct Wgc {
 unsafe impl Send for Wgc {}
 
 impl Wgc {
-    /// Starts capturing `target` onto `device` (from [`crate::d3d::create_device`]).
+    /// Starts capturing `target` onto `device` (from [`crate::d3d::create_device`]) for
+    /// a clip at `fps`.
     pub fn start(
         device: &ID3D11Device,
         target: Target,
         cursor: bool,
+        fps: u32,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, CaptureError> {
         let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()
@@ -118,9 +135,14 @@ impl Wgc {
         let session = pool
             .CreateCaptureSession(&item)
             .map_err(|e| fail("capture session", &e))?;
-        // Both are newer APIs; older Windows keeps the defaults.
+        // All are newer APIs; older Windows keeps the defaults. Without the last, the
+        // Windows that has it sends no more than 60 frames a second, and fewer on a
+        // display whose refresh is no multiple of 60.
         let _ = session.SetIsBorderRequired(false);
         let _ = session.SetIsCursorCaptureEnabled(cursor);
+        let _ = session.SetMinUpdateInterval(TimeSpan {
+            Duration: update_interval(fps),
+        });
 
         let closed = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&closed);
@@ -221,7 +243,7 @@ impl CaptureSource for Wgc {
             unsafe { access.GetInterface() }.map_err(|e| fail("frame texture", &e))?;
         let width = u32::try_from(content.Width.min(self.pool_size.Width)).unwrap_or(0);
         let height = u32::try_from(content.Height.min(self.pool_size.Height)).unwrap_or(0);
-        if content.Width != self.pool_size.Width || content.Height != self.pool_size.Height {
+        if let Some(content) = resized(self.pool_size, content) {
             // The window changed size: new frames come at the new size from now on.
             // Capture carries on; the line keeps a flapping window visible in the log.
             tracing::info!(
@@ -270,7 +292,7 @@ impl CaptureSource for Wgc {
 
     /// The frame shrunk on the GPU: copied into a mipmapped texture, mips
     /// generated, and the smallest level still at least [`THUMBNAIL`] read back.
-    fn thumbnail(&mut self, image: &ID3D11Texture2D) -> Option<Bgra> {
+    fn thumbnail(&mut self, image: &ID3D11Texture2D) -> Option<Reading> {
         crate::d3d::thumbnail(&self.device, &self.context, image)
     }
 }
@@ -279,5 +301,43 @@ impl Drop for Wgc {
     fn drop(&mut self) {
         let _ = self.session.Close();
         let _ = self.pool.Close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resized, update_interval};
+    use windows::Graphics::SizeInt32;
+
+    /// Windows' own interval, 16 ms, is three refreshes at 165 Hz: 55 new frames a
+    /// second, and the clip repeats one in twelve.
+    #[test]
+    fn every_clip_frame_finds_a_new_one_at_any_refresh_rate() {
+        for hz in [60, 75, 100, 120, 144, 165, 240, 360, 500] {
+            let refresh = 10_000_000.0 / f64::from(hz);
+            for fps in 1..=hz {
+                let asked = update_interval(fps) as f64;
+                let sent = (asked / refresh).ceil().max(1.0) * refresh;
+                let frame = 10_000_000.0 / f64::from(fps);
+                assert!(
+                    sent <= frame + 1.0,
+                    "{fps} fps at {hz} Hz: {sent} > {frame}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_frame_without_area_leaves_the_frame_pool_as_it_is() {
+        let size = |w, h| SizeInt32 {
+            Width: w,
+            Height: h,
+        };
+        let pool = size(2560, 1440);
+        assert_eq!(resized(pool, pool), None);
+        assert_eq!(resized(pool, size(2560, 1439)), Some(size(2560, 1439)));
+        for empty in [size(0, 0), size(0, 1440), size(2560, 0), size(-1, 9)] {
+            assert_eq!(resized(pool, empty), None, "{empty:?}");
+        }
     }
 }

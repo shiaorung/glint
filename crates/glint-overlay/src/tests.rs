@@ -63,6 +63,11 @@ fn ids(scene: &Scene) -> Vec<&'static str> {
         .collect()
 }
 
+/// Whether something on `board` moves at `now`.
+fn moves(board: &Board, now: Timestamp) -> bool {
+    board.next_change(now, &Tokens::builtin()) == Some(now)
+}
+
 /// Every plate named `name`: its rect, scale, brightness and opacity.
 fn lenses(scene: &Scene, name: &str) -> Vec<(Rect, f64, f64, f64)> {
     scene
@@ -340,8 +345,11 @@ fn the_hud_sits_in_the_corner_still_and_is_drawn_only_when_it_changes() {
     let s = hud_settings();
     let mut board = Board::new();
     board.hud(Some(Hud::Live), at(0), false);
-    assert!(board.animating(at(100), &tokens), "it fades in");
-    assert!(!board.animating(at(2000), &tokens), "then it is still");
+    assert!(moves(&board, at(100)), "it fades in");
+    assert!(
+        board.next_change(at(2000), &tokens).is_none(),
+        "then it is still"
+    );
     assert!(
         !board.idle(at(60_000), &tokens),
         "and stays while capturing"
@@ -390,12 +398,15 @@ fn the_hud_sits_in_the_corner_still_and_is_drawn_only_when_it_changes() {
     let mid = tones(4000 + over / 2);
     assert_eq!(mid.len(), 2, "both lights, mid-way");
     assert!(mid.iter().all(|(_, o)| *o > 0.0 && *o < 1.0));
-    assert!(board.animating(at(4000 + over / 2), &tokens));
+    assert!(moves(&board, at(4000 + over / 2)));
     assert_eq!(tones(4000 + over), vec![(Tone::Warm, 1.0)]);
-    assert!(!board.animating(at(4000 + over), &tokens), "still again");
+    assert!(
+        board.next_change(at(4000 + over), &tokens).is_none(),
+        "still again"
+    );
     // Capture stops: it leaves, and the board goes idle.
     board.hud(None, at(5000), false);
-    assert!(board.animating(at(5100), &tokens));
+    assert!(moves(&board, at(5100)));
     assert!(board.idle(at(7000), &tokens));
 }
 
@@ -835,6 +846,25 @@ fn save(board: &mut Board, s: &Overlay, pressed: u64, after: u64, clip: &str) {
     );
 }
 
+/// The save waiting on `board` is written at `now` ms: 30 s, with its picture.
+fn save_answered(board: &mut Board, s: &Overlay, now: u64) {
+    let saved = OverlayEvent::Saved {
+        duration_ms: 30_000,
+        requested_ms: 30_000,
+        thumbnail: String::new(),
+        clip: String::new(),
+        game: "Roblox".into(),
+    };
+    board.push(
+        saved,
+        Some(thumbnail()),
+        at(now),
+        &Tokens::builtin(),
+        s,
+        false,
+    );
+}
+
 /// The newest clip's picture: its rect and strength.
 fn newest(scene: &Scene) -> Option<(Rect, f64)> {
     scene.items.iter().find_map(|i| match i {
@@ -967,4 +997,331 @@ fn with_convergence_off_a_second_save_carries_the_drawer_on() {
         (again.h - open.h).abs() < 1.0,
         "it stays open, no snap shut"
     );
+}
+
+#[test]
+fn a_save_whose_answer_is_hidden_is_over_with_its_answer() {
+    let tokens = Tokens::builtin();
+    let saved = || OverlayEvent::Saved {
+        duration_ms: 30_000,
+        requested_ms: 30_000,
+        thumbnail: String::new(),
+        clip: "clips/a.mp4".into(),
+        game: "Roblox".into(),
+    };
+    let failed = || OverlayEvent::SaveFailed(Failure::DiskFull);
+    let card = Overlay {
+        orbit: false,
+        ..settings()
+    };
+    for shown in [settings(), card, drawer()] {
+        for (name, answer) in [("saved", saved()), ("failed", failed())] {
+            for reduced in [false, true] {
+                let mut s = shown.clone();
+                s.hidden = vec![name.into()];
+                let mut board = Board::new();
+                let pressed = OverlayEvent::SavePressed {
+                    requested_ms: 30_000,
+                    held_ms: 120_000,
+                };
+                board.push(pressed, None, at(0), &tokens, &s, reduced);
+                let before = scene(&board, at(900), &s);
+                board.push(answer.clone(), None, at(900), &tokens, &s, reduced);
+                assert_eq!(before, scene(&board, at(900), &s), "it leaves from there");
+                assert!(!board.idle(at(950), &tokens), "it goes, it does not vanish");
+                assert!(board.idle(at(2000), &tokens), "over: {name} {s:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_save_answered_out_of_sight_leaves_the_next_one_alone() {
+    let tokens = Tokens::builtin();
+    for shown in [settings(), drawer()] {
+        let mut hidden = shown.clone();
+        hidden.hidden = vec!["saved".into()];
+        let saved = OverlayEvent::Saved {
+            duration_ms: 30_000,
+            requested_ms: 30_000,
+            thumbnail: String::new(),
+            clip: "clips/a.mp4".into(),
+            game: "Roblox".into(),
+        };
+        let mut board = Board::new();
+        // Written before its star has formed or its glint gone round: it is seen whole
+        // first, as an answer that shows is.
+        press(&mut board, &hidden, at(0));
+        board.push(saved.clone(), None, at(20), &tokens, &hidden, false);
+        assert!(!board.idle(at(150), &tokens));
+        // Pressed again on its way out, now with its answer to show: it plays.
+        save(&mut board, &shown, 400, 900, "clips/b.mp4");
+        assert!(newest(&scene(&board, at(2500), &shown).expect("shown")).is_some());
+        // An answer to nothing that shows brings nothing.
+        let mut empty = Board::new();
+        empty.push(saved, None, at(0), &tokens, &hidden, false);
+        assert!(empty.idle(at(0), &tokens));
+    }
+}
+
+/// A chip's parts: its pill, glyph, name and key, each from where to where across.
+fn chip_parts(scene: &Scene) -> Vec<(&'static str, f64, f64)> {
+    scene
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Light {
+                id: id @ "chip",
+                light: Light::Plate { rect, .. },
+                ..
+            }
+            | Item::Image {
+                id: id @ "chip glyph",
+                rect,
+                ..
+            }
+            | Item::Fill {
+                id: id @ "chip key",
+                rect,
+                ..
+            } => Some((*id, rect.x, rect.x + rect.w)),
+            Item::Text {
+                id: id @ ("chip text" | "chip key text"),
+                x,
+                run,
+                ..
+            } => Some((*id, *x, *x + f64::from(run.width))),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_chip_is_whole_in_every_corner_at_every_size_however_long_its_name() {
+    let tokens = Tokens::builtin();
+    let long = "The Elder Scrolls V: Skyrim Special Edition, the Anniversary Upgrade";
+    let exe = "FortniteClient-Win64-Shipping.exe";
+    let keys = ["Alt+F11", "Ctrl+Alt+Shift+Win+PrintScreen"];
+    let mut events = vec![
+        (OverlayEvent::Armed { game: long.into() }, 3),
+        (OverlayEvent::Retargeted { game: long.into() }, 3),
+        (
+            OverlayEvent::Armed {
+                game: "\u{ac8c}\u{c784}".repeat(40),
+            },
+            3,
+        ),
+    ];
+    for key in keys {
+        events.push((
+            OverlayEvent::WrongTarget {
+                focused: exe.into(),
+                key: key.into(),
+            },
+            4,
+        ));
+        events.push((
+            OverlayEvent::DisplayOffer {
+                game: exe.into(),
+                key: key.into(),
+            },
+            4,
+        ));
+    }
+    let mut fonts = Fonts::embedded();
+    for corner in [
+        Corner::TopLeft,
+        Corner::TopRight,
+        Corner::BottomLeft,
+        Corner::BottomRight,
+    ] {
+        for size in [0.5f32, 1.0, 1.25, 2.0] {
+            for (event, least) in &events {
+                let s = Overlay {
+                    corner,
+                    size,
+                    ..settings()
+                };
+                let mut board = Board::new();
+                board.push(event.clone(), None, at(0), &tokens, &s, false);
+                let scale = size * 1.5;
+                let shown = board
+                    .scene(at(1000), &tokens, &s, scale, &mut fonts)
+                    .expect("shown");
+                let parts = chip_parts(&shown);
+                let room = crate::board::room(&tokens, &s);
+                let (w, _) = stage(&tokens, &s);
+                assert!(parts.len() >= *least, "{event:?} at {size}: {parts:?}");
+                let pill = parts[0];
+                assert!(
+                    pill.1 >= room - 1e-6 && pill.2 <= w - room + 1e-6,
+                    "out of its window ({w}): {event:?} at {size}, {corner:?}: {parts:?}"
+                );
+                for part in &parts[1..] {
+                    assert!(
+                        part.1 > pill.1 && part.2 < pill.2,
+                        "out of its pill: {event:?} at {size}, {corner:?}: {parts:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_chip_s_name_gives_way_at_its_end_and_a_short_one_does_not() {
+    let tokens = Tokens::builtin();
+    let s = settings();
+    let name = |game: &str| {
+        let mut board = Board::new();
+        board.push(
+            OverlayEvent::Armed { game: game.into() },
+            None,
+            at(0),
+            &tokens,
+            &s,
+            false,
+        );
+        scene(&board, at(1000), &s)
+            .expect("shown")
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Text {
+                    id: "chip text",
+                    run,
+                    ..
+                } => Some(run.text.clone()),
+                _ => None,
+            })
+            .expect("a name")
+    };
+    assert_eq!(name("Counter-Strike 2"), "Counter-Strike 2");
+    let long = "The Elder Scrolls V: Skyrim Special Edition";
+    let cut = name(long);
+    let kept = cut.strip_suffix('\u{2026}').expect("an ellipsis");
+    assert!(long.starts_with(kept) && kept.len() > 15, "{cut}");
+}
+
+// ---- Drawn only when it changes --------------------------------------------------
+
+/// What a window that sleeps until the board next changes shows of it.
+#[derive(Default)]
+struct Sleeper {
+    seen: Timestamp,
+    revision: Option<u64>,
+    shown: Option<Scene>,
+    /// Pictures drawn.
+    drawn: usize,
+    /// Of those, the same as the one before.
+    alike: usize,
+}
+
+impl Sleeper {
+    /// The time is `now`: it looks if the board said the picture would have changed by
+    /// then or something happened, draws what changed, and must then show the board as
+    /// it is.
+    fn at(&mut self, board: &Board, now: Timestamp, s: &Overlay) {
+        let tokens = Tokens::builtin();
+        let fresh = scene(board, now, s);
+        let heard = self.revision != Some(board.revision());
+        let woken = board
+            .next_change(self.seen, &tokens)
+            .is_some_and(|at| at <= now);
+        if heard || woken {
+            if heard || board.changed(self.seen, now, &tokens) {
+                self.drawn += 1;
+                self.alike += usize::from(self.shown == fresh);
+                self.shown = fresh.clone();
+            }
+            self.seen = now;
+            self.revision = Some(board.revision());
+        }
+        assert!(self.shown == fresh, "an old picture stands at {now:?}");
+    }
+
+    /// Looks at `board` 60 times a second from `from` to `to`, ms.
+    fn play(&mut self, board: &Board, s: &Overlay, from: u64, to: u64) {
+        for frame in 0..=(to - from) * 60 / 1000 {
+            let now = at(from) + Duration::from_nanos(frame * 1_000_000_000 / 60);
+            self.at(board, now, s);
+        }
+    }
+}
+
+#[test]
+fn a_chip_is_drawn_while_it_moves_and_not_while_it_stays() {
+    let tokens = Tokens::builtin();
+    let s = settings();
+    let mut board = Board::new();
+    board.push(OverlayEvent::Stalled, None, at(0), &tokens, &s, false);
+    let mut window = Sleeper::default();
+    window.play(&board, &s, 0, 4000);
+    assert_eq!(window.alike, 0, "of {} pictures", window.drawn);
+    // 250 ms in and 125 ms out.
+    assert!(window.drawn <= 25, "{} pictures", window.drawn);
+}
+
+#[test]
+fn a_save_is_drawn_while_it_moves_and_not_while_it_stays_or_waits() {
+    let card = Overlay {
+        orbit: false,
+        ..settings()
+    };
+    for (s, most) in [(settings(), 45), (card, 45), (drawer(), 80)] {
+        let mut board = Board::new();
+        let mut window = Sleeper::default();
+        press(&mut board, &s, at(0));
+        // Its star waits a second for the file.
+        window.play(&board, &s, 0, 1000);
+        save_answered(&mut board, &s, 1000);
+        window.play(&board, &s, 1000, 6000);
+        assert!(window.shown.is_none(), "it is gone");
+        assert_eq!(window.alike, 0, "of {} pictures: {s:?}", window.drawn);
+        assert!(window.drawn <= most, "{} pictures: {s:?}", window.drawn);
+    }
+}
+
+#[test]
+fn a_second_save_round_the_orbit_is_drawn_until_the_first_has_settled() {
+    let s = settings();
+    let mut board = Board::new();
+    let mut window = Sleeper::default();
+    save(&mut board, &s, 0, 300, "");
+    window.play(&board, &s, 300, 2000);
+    save(&mut board, &s, 2000, 300, "");
+    window.play(&board, &s, 2300, 8000);
+    assert!(window.shown.is_none(), "it is gone");
+    assert_eq!(window.alike, 0, "of {} pictures", window.drawn);
+}
+
+/// A failed save's mark is there at once with reduced motion: a look at that very moment
+/// shows it.
+#[test]
+fn a_failure_shows_at_the_moment_it_comes() {
+    let tokens = Tokens::builtin();
+    let s = drawer();
+    let mut board = Board::new();
+    let failed = OverlayEvent::SaveFailed(Failure::DiskFull);
+    board.push(failed, None, at(1000), &tokens, &s, true);
+    let mut window = Sleeper::default();
+    while let Some(next) = board.next_change(window.seen, &tokens) {
+        let frame = window.seen + Duration::from_millis(25);
+        window.at(&board, next.max(frame).max(at(1000)), &s);
+    }
+}
+
+/// Animation is switched off in Windows while the HUD stays: it leaves without moving.
+#[test]
+fn the_hud_leaves_as_motion_is_set_by_then() {
+    let s = hud_settings();
+    let leaves = |came: bool, left: bool| {
+        let mut board = Board::new();
+        board.hud(Some(Hud::Live), at(0), came);
+        board.hud(None, at(5000), left);
+        scene(&board, at(5060), &s)
+    };
+    assert_ne!(leaves(true, true), leaves(false, false));
+    assert_eq!(leaves(false, true), leaves(true, true));
+    assert_eq!(leaves(true, false), leaves(false, false));
 }

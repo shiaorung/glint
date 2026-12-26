@@ -7,12 +7,13 @@
 //! click. Either way the menu lists the presets in order, the value's own first
 //! where 0 has a name ("Native", "Auto", "Off", "System").
 
-use glint_core::config::{Config, EncoderChoice, Preset, Profile, ScaleFilter, limits};
+use glint_core::config::{Config, EncoderChoice, Preset, Priority, Profile, ScaleFilter, limits};
 use glint_core::media::Codec;
 use glint_core::media::{ColorRange, ColorSpace};
 use glint_core::mixer::{OFFSET_MAX_MS, Strip};
 use glint_core::profiles::{MAX_SIDE, MIN_SIDE, Output};
 use glint_core::scene::Bounds;
+use glint_player::SPEEDS;
 use glint_ui::strings;
 
 /// A setting whose value is picked from a menu, or typed.
@@ -49,6 +50,13 @@ pub enum Field {
     Keyframe,
     /// AAC bitrate per track, kbit/s.
     AudioBitrate,
+    /// The open clip's playback speed: one of the player's speeds, which the
+    /// app reads and sets on the transport.
+    Speed,
+    /// The mic's input device: 0 Windows' default, else its place in
+    /// `App::inputs_offered` after it. The app reads and names it, since only
+    /// the service's list says which device a place is.
+    Input,
     /// While the clean-up is on, clips older than this many days go; 0 no age
     /// limit.
     Clean,
@@ -73,6 +81,8 @@ pub enum Field {
     Turn,
     /// The selected source's bounding box, its place in `scene::Bounds::ALL`.
     Bounds,
+    /// The service's priority, its place in `Priority::ALL`.
+    Priority,
 }
 
 /// Frame rates offered, ascending.
@@ -93,6 +103,8 @@ pub enum Home {
     Audio,
     /// `[storage]`.
     Storage,
+    /// `[system]`.
+    System,
     /// The edited game's profile.
     Profile,
     /// The selected mixer strip, wherever it lives.
@@ -100,6 +112,8 @@ pub enum Home {
     /// The selected Studio source's transform, which Studio reads and
     /// writes: [`crate::studio::Studio::part`].
     Source,
+    /// The open clip's transport, which the app reads and sets.
+    Playback,
 }
 
 /// Turns offered, degrees.
@@ -115,6 +129,8 @@ impl Field {
             Field::Encoder
                 | Field::Codec
                 | Field::AudioBitrate
+                | Field::Input
+                | Field::Speed
                 | Field::Clean
                 | Field::CleanSize
                 | Field::Bounds
@@ -123,6 +139,7 @@ impl Field {
                 | Field::Filter
                 | Field::ColorSpace
                 | Field::ColorRange
+                | Field::Priority
         )
     }
 
@@ -139,15 +156,22 @@ impl Field {
     /// Where its value is kept.
     pub fn home(self) -> Home {
         match self {
-            Field::AudioBitrate => Home::Audio,
+            Field::AudioBitrate | Field::Input => Home::Audio,
             Field::Clean | Field::CleanSize => Home::Storage,
+            Field::Priority => Home::System,
             Field::OutputFps | Field::OutputHeight => Home::Profile,
             Field::Delay => Home::Strip,
+            Field::Speed => Home::Playback,
             Field::Left | Field::Top | Field::Width | Field::Tall | Field::Turn | Field::Bounds => {
                 Home::Source
             }
             _ => Home::Encode,
         }
+    }
+
+    /// Whether it is a value of the layout Studio edits, or of what is in it.
+    pub fn of_layout(self) -> bool {
+        matches!(self.home(), Home::Profile | Home::Strip | Home::Source)
     }
 
     /// What the menu offers, in order.
@@ -170,12 +194,16 @@ impl Field {
             Field::ColorRange => (0..ColorRange::ALL.len()).map(|i| i as f64).collect(),
             Field::Keyframe => vec![0.5, 1.0, 2.0, 4.0],
             Field::AudioBitrate => limits::AAC_KBPS.iter().map(|k| f64::from(*k)).collect(),
+            // As many places as a menu shows; `App::menu_shown` keeps those listed.
+            Field::Input => (0..u32::BITS).map(f64::from).collect(),
+            Field::Speed => SPEEDS.iter().map(|s| f64::from(*s)).collect(),
             Field::Clean => with_zero(&[7.0, 30.0, 90.0, 365.0]),
             Field::CleanSize => with_zero(&[25.0, 50.0, 100.0, 250.0, 500.0, 1_000.0]),
             Field::Delay => vec![0.0, 20.0, 50.0, 100.0, 150.0, 200.0, 300.0, 500.0, 1_000.0],
             Field::Left | Field::Top | Field::Width | Field::Tall => Vec::new(),
             Field::Turn => TURNS.to_vec(),
             Field::Bounds => (0..Bounds::ALL.len()).map(|i| i as f64).collect(),
+            Field::Priority => (0..Priority::ALL.len()).map(|i| i as f64).collect(),
         }
     }
 
@@ -198,12 +226,15 @@ impl Field {
             Field::Codec => (0.0, (CODECS.len() - 1) as f64),
             Field::Encoder => (0.0, (EncoderChoice::ALL.len() - 1) as f64),
             Field::AudioBitrate | Field::Clean | Field::CleanSize => (0.0, f64::MAX),
+            Field::Input => (0.0, f64::from(u32::BITS - 1)),
+            Field::Speed => (f64::from(SPEEDS[0]), f64::from(SPEEDS[SPEEDS.len() - 1])),
             Field::Delay => (0.0, f64::from(OFFSET_MAX_MS)),
             Field::Left | Field::Top => (-MOST_PX, MOST_PX),
             Field::Width | Field::Tall => (1.0, MOST_PX),
             // Any turn typed comes round to within a half turn (Studio).
             Field::Turn => (-360.0, 360.0),
             Field::Bounds => (0.0, (Bounds::ALL.len() - 1) as f64),
+            Field::Priority => (0.0, (Priority::ALL.len() - 1) as f64),
         }
     }
 
@@ -214,6 +245,7 @@ impl Field {
             Field::Bitrate | Field::MaxBitrate => Some(strings::AUTO),
             Field::Clean | Field::CleanSize => Some(strings::OFF),
             Field::OutputFps | Field::OutputHeight => Some(strings::FROM_SYSTEM),
+            Field::Input => Some(strings::DEFAULT_INPUT),
             _ => None,
         }
     }
@@ -221,7 +253,7 @@ impl Field {
     /// Decimal places a value keeps.
     pub fn decimals(self) -> usize {
         match self {
-            Field::Keyframe => 2,
+            Field::Keyframe | Field::Speed => 2,
             Field::Turn => 1,
             _ => 0,
         }
@@ -261,8 +293,16 @@ impl Field {
                 .unwrap_or(1) as f64,
             Field::Keyframe => e.keyframe_seconds,
             Field::AudioBitrate => f64::from(config.audio.bitrate_kbps),
+            // Chosen or not: the place is the app's to read (`App::field_value`).
+            Field::Input => f64::from(u8::from(!config.audio.mic.device.is_empty())),
+            // The transport's: `App::field_value`.
+            Field::Speed => 1.0,
             Field::Clean => f64::from(config.storage.clean_after_days),
             Field::CleanSize => f64::from(config.storage.clean_over_gb),
+            Field::Priority => Priority::ALL
+                .iter()
+                .position(|p| *p == config.system.priority)
+                .unwrap_or(0) as f64,
             Field::OutputFps => f64::from(output.fps),
             Field::OutputHeight => f64::from(output.height),
             Field::Delay => f64::from(strip.offset_ms),
@@ -322,17 +362,36 @@ impl Field {
             }
             Field::Keyframe => e.keyframe_seconds = value,
             Field::AudioBitrate => config.audio.bitrate_kbps = whole,
+            // Back to the default; a device is the app's to name (`App::set_field`).
+            Field::Input => {
+                if whole == 0 {
+                    config.audio.mic.device.clear();
+                }
+            }
             Field::Clean => config.storage.clean_after_days = whole,
             Field::CleanSize => config.storage.clean_over_gb = whole,
+            Field::Priority => {
+                let s = &mut config.system;
+                s.priority = Priority::ALL
+                    .get(whole as usize)
+                    .copied()
+                    .unwrap_or(s.priority);
+            }
             Field::OutputFps => output.fps = whole,
             Field::OutputHeight => {
                 output.width = 0;
                 output.height = whole;
             }
             Field::Delay => strip.offset_ms = whole.min(OFFSET_MAX_MS),
-            // Studio's to write: `Studio::set_part`.
-            Field::Left | Field::Top | Field::Width | Field::Tall | Field::Turn | Field::Bounds => {
-            }
+            // Studio's to write (`Studio::set_part`), and the transport's
+            // (`App::set_field`).
+            Field::Left
+            | Field::Top
+            | Field::Width
+            | Field::Tall
+            | Field::Turn
+            | Field::Bounds
+            | Field::Speed => {}
         }
     }
 
@@ -401,6 +460,9 @@ impl Field {
             Field::CleanSize => format!("{number} {}", strings::GIGABYTES),
             Field::Delay => format!("{number} {}", strings::MILLISECONDS),
             Field::Qp | Field::Quality => number,
+            // A device by its name: `App::field_label`.
+            Field::Input => String::new(),
+            Field::Speed => crate::clips_view::speed_text((value * 100.0).round() as u64),
             Field::Left | Field::Top | Field::Width | Field::Tall => {
                 format!("{number} {}", strings::PX)
             }
@@ -412,6 +474,12 @@ impl Field {
                 Some(Bounds::Width) => strings::WIDTH,
                 Some(Bounds::Height) => strings::HEIGHT,
                 _ => strings::OFF,
+            }
+            .to_owned(),
+            Field::Priority => match Priority::ALL.get(value.round().max(0.0) as usize) {
+                Some(Priority::AboveNormal) => strings::ABOVE_NORMAL,
+                Some(Priority::High) => strings::HIGH,
+                _ => strings::NORMAL,
             }
             .to_owned(),
         }

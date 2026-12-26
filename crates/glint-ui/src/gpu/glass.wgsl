@@ -16,7 +16,7 @@ struct Globals {
     shadow: vec4<f32>,      // rgb + strength
     shadow_geo: vec4<f32>,  // offset y, blur, spread (logical px), saturate
     text: vec4<f32>,        // primary text color, used by the fake thumbnail
-    extras: vec4<f32>,      // x: stand-in content in the backdrop, 0 or 1; y: rim light
+    extras: vec4<f32>,      // x: stand-in content in the backdrop, 0 or 1; y: rim light; z: the brightest the backdrop shows through glass, 0 for as it is
     sky_srgb: array<vec4<f32>, 3>,  // the sky's stops, sRGB (mixed as the CPU mixes)
     lights: array<vec4<f32>, 3>,       // sky.rs lights: center x, y, size x, y (fractions)
     light_colors: array<vec4<f32>, 3>, // their colors, sRGB; a: alpha times strength
@@ -169,14 +169,19 @@ fn glyph_cover(a: f32, ink: f32, ground: f32) -> f32 {
     return clamp((want - ground) / (ink - ground), 0.0, 1.0);
 }
 
-// The sky to the screen, dithered: a triangular half-step of noise in sRGB, so a dark
+// `c`, sRGB, dithered at the pixel `at`: a triangular half-step of noise, so a dark
 // gradient written to 8 bits shows no bands.
+fn dithered(c: vec3<f32>, at: vec2<f32>) -> vec3<f32> {
+    let p = floor(at);
+    let n = hash(p) + hash(p + vec2<f32>(7.0, 113.0)) - 1.0;
+    return clamp(c + vec3<f32>(n / 255.0), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// The sky to the screen.
 @fragment
 fn fs_copy(in: FullOut) -> @location(0) vec4<f32> {
     let c = textureSample(src, samp, in.uv);
-    let p = floor(in.pos.xy);
-    let n = hash(p) + hash(p + vec2<f32>(7.0, 113.0)) - 1.0;
-    let s = clamp(linear_to_srgb(max(c.rgb, vec3<f32>(0.0))) + vec3<f32>(n / 255.0), vec3<f32>(0.0), vec3<f32>(1.0));
+    let s = dithered(linear_to_srgb(max(c.rgb, vec3<f32>(0.0))), in.pos.xy);
     return vec4<f32>(srgb_to_linear(s), c.a);
 }
 
@@ -229,6 +234,9 @@ fn vs_item(@builtin(vertex_index) vi: u32, item: Item) -> ItemOut {
     }
     if (kind > 9.5 && kind < 10.5) {
         pad = item.color.w + 2.0;
+    }
+    if (kind > 17.5) {
+        pad = item.p1.z + 2.0;
     }
     let lo = item.rect.xy - vec2<f32>(pad);
     let size = item.rect.zw + vec2<f32>(pad * 2.0);
@@ -349,11 +357,28 @@ fn edge(fade: vec4<f32>, y: f32) -> f32 {
 
 @fragment
 fn fs_item(in: ItemOut) -> @location(0) vec4<f32> {
+    // 18: light along an edge and a halo past it.
+    if (in.p0.x > 17.5) {
+        return lit_edge(in) * edge(in.fade, in.pos.y);
+    }
     // 12 to 17: the intro, whose instances use every slot.
     if (in.p0.x > 11.5) {
         return intro_color(in);
     }
     return item_color(in) * edge(in.fade, in.pos.y);
+}
+
+// A line 1 px wide (p1.w) just inside the edge, p1.x strong, and outside it a halo
+// p1.y strong at the edge, gone p1.z px out (`sheet::raster`, `halo`).
+fn lit_edge(in: ItemOut) -> vec4<f32> {
+    let half = in.rect.zw * 0.5;
+    let d = sd_round(in.local, half, min(in.p0.y, min(half.x, half.y)));
+    let line = clamp(0.5 - (abs(d + 0.5 * in.p1.w) - 0.5 * in.p1.w), 0.0, 1.0) * in.p1.x;
+    let out = max(1.0 - max(d, 0.0) / max(in.p1.z, 0.5), 0.0);
+    let halo = out * out * in.p1.y * clamp(d + 0.5, 0.0, 1.0);
+    // Blended as the reference blends it, over a ground of luminance p2.x.
+    let a = glyph_cover((line + halo * (1.0 - line)) * in.p0.z, luma(in.color.rgb), in.p2.x);
+    return vec4<f32>(in.color.rgb * a, a);
 }
 
 fn item_color(in: ItemOut) -> vec4<f32> {
@@ -569,6 +594,11 @@ fn item_color(in: ItemOut) -> vec4<f32> {
     );
     let lum = dot(back, vec3<f32>(0.2126, 0.7152, 0.0722));
     back = mix(vec3<f32>(lum), back, g.shadow_geo.w);
+    // A bright picture is held back (blend::held_back), so what is on the glass reads.
+    let knee = 0.5 * g.extras.z;
+    if (knee > 0.0 && lum > knee) {
+        back *= (knee + knee * (1.0 - exp(-(lum - knee) / knee))) / lum;
+    }
     let alpha = in.p3.x;
     var c = mix(back, g.tint.rgb, alpha);
 
@@ -815,7 +845,7 @@ fn intro_color(in: ItemOut) -> vec4<f32> {
         let dark = g.intro_look.x * ss(g.intro_look.y, 1.0, min(length(uv), 1.0));
         let s = in.p1.y * opacity;
         let n = in.p1.z * opacity;
-        let rgb = srgb_to_linear(c * (1.0 - dark)) * s + srgb_to_linear(g.intro_night.rgb) * n * (1.0 - s);
+        let rgb = srgb_to_linear(dithered(c * (1.0 - dark), p)) * s + srgb_to_linear(g.intro_night.rgb) * n * (1.0 - s);
         return vec4<f32>(rgb, s + n * (1.0 - s));
     }
 

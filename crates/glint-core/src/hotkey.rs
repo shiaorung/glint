@@ -159,9 +159,9 @@ impl Hotkey {
 }
 
 impl Key {
-    /// Its Windows virtual-key code: a fixed table, so the service's hotkeys and the
-    /// overlay's held keys agree on it. No Windows call.
-    pub fn virtual_key(self) -> u32 {
+    /// Its Windows virtual-key code with `held` down: a fixed table, so the service's
+    /// hotkeys and the overlay's held keys agree on it. No Windows call.
+    pub fn virtual_key(self, held: Modifiers) -> u32 {
         match self {
             Key::F(n) => 0x70 + u32::from(n) - 1,
             Key::Letter(c) => c as u32,
@@ -169,6 +169,7 @@ impl Key {
             Key::Numpad(d) => 0x60 + u32::from(d),
             Key::PrintScreen => 0x2c,
             Key::ScrollLock => 0x91,
+            Key::Pause if held.ctrl => 0x03, // Break
             Key::Pause => 0x13,
             Key::Insert => 0x2d,
             Key::Delete => 0x2e,
@@ -288,7 +289,7 @@ impl fmt::Display for Hotkey {
 
 #[cfg(test)]
 mod tests {
-    use super::{Hold, Hotkey, HotkeyError, Key};
+    use super::{Hold, Hotkey, HotkeyError, Key, Modifiers};
 
     #[test]
     fn a_hold_is_modifiers_alone_or_a_hotkey() {
@@ -303,8 +304,18 @@ mod tests {
         assert_eq!(Hold::parse("Ctrl+Nope"), None);
         // A bare letter would be held while typing in the game.
         assert_eq!(Hold::parse("Q"), None);
-        assert_eq!(Key::F(8).virtual_key(), 0x77);
-        assert_eq!(Key::Letter('I').virtual_key(), 0x49);
+        let none = Modifiers::default();
+        assert_eq!(Key::F(8).virtual_key(none), 0x77);
+        assert_eq!(Key::Letter('I').virtual_key(none), 0x49);
+        // With Ctrl, that key is Break: another code.
+        let code = |text| {
+            let hotkey = Hotkey::parse(text).unwrap();
+            hotkey.key.virtual_key(hotkey.modifiers)
+        };
+        assert_eq!(code("Pause"), 0x13);
+        assert_eq!(code("Alt+Pause"), 0x13);
+        assert_eq!(code("Ctrl+Pause"), 0x03);
+        assert_eq!(code("Ctrl+Shift+Pause"), 0x03);
     }
 
     #[test]

@@ -4,11 +4,12 @@
 
 use glint_core::clock::Timestamp;
 use glint_core::config::EncoderChoice;
+use glint_core::tokens::Tokens;
 
 use super::{App, Cmd, Key, Mods, cue};
 use crate::field::{Field, Home, Menu, Typing};
 use crate::settings::Section;
-use crate::view::Target;
+use crate::view::{Layout, Target};
 
 impl App {
     /// A field's value now.
@@ -16,16 +17,59 @@ impl App {
         if field.home() == Home::Source {
             return self.studio.part(field);
         }
+        if field == Field::Speed {
+            return f64::from(self.playback.transport.speed);
+        }
+        if field == Field::Input {
+            let chosen = &self.config.audio.mic.device;
+            return self
+                .inputs_offered()
+                .iter()
+                .position(|name| !chosen.is_empty() && name.eq_ignore_ascii_case(chosen))
+                .map_or(0.0, |i| (i + 1) as f64);
+        }
         let strip = self.selected_strip().map(|(_, _, s)| s).unwrap_or_default();
         field.get(&self.config, &self.studio.profile.output, &strip)
     }
 
-    /// Sets `field` to `value` and writes it where it lives; nothing when it is
-    /// already that.
+    /// The mics the Input menu offers after Windows' default: each input the
+    /// service listed, then the one chosen where it is not connected, so the choice
+    /// always shows.
+    pub fn inputs_offered(&self) -> Vec<String> {
+        let mut names = self
+            .status
+            .as_ref()
+            .map(|s| s.inputs.clone())
+            .unwrap_or_default();
+        let chosen = &self.config.audio.mic.device;
+        if !chosen.is_empty() && !names.iter().any(|n| n.eq_ignore_ascii_case(chosen)) {
+            names.push(chosen.clone());
+        }
+        names
+    }
+
+    /// A field's value as its field and its menu show it: a mic by its name.
+    pub fn field_label(&self, field: Field, value: f64) -> String {
+        if field == Field::Input && value >= 0.5 {
+            let place = value.round() as usize - 1;
+            return self
+                .inputs_offered()
+                .get(place)
+                .cloned()
+                .unwrap_or_default();
+        }
+        field.text(value)
+    }
+
     /// Which of `field`'s presets its menu shows: for the encoder, Glint's
     /// pick, each the machine has, and the one chosen even where it lacks it, so
     /// the choice always shows; for every other field, all.
     pub fn menu_shown(&self, field: Field) -> u32 {
+        if field == Field::Input {
+            // The default, then a place for each mic offered.
+            let places = (self.inputs_offered().len() + 1).min(u32::BITS as usize);
+            return u32::MAX >> (u32::BITS as usize - places);
+        }
         if field != Field::Encoder {
             return u32::MAX;
         }
@@ -64,9 +108,15 @@ impl App {
         }
     }
 
+    /// Sets `field` to `value` and writes it where it lives; nothing when it is
+    /// already that.
     pub(super) fn set_field(&mut self, field: Field, value: f64, now: Timestamp) -> Vec<Cmd> {
         if (self.field_value(field) - value).abs() < 1e-9 {
             return Vec::new();
+        }
+        if field.home() == Home::Playback {
+            self.playback.transport.set_speed(value as f32, now);
+            return vec![self.sync(now), Cmd::Cue(cue::SELECT)];
         }
 
         let mut output = self.studio.profile.output;
@@ -75,7 +125,12 @@ impl App {
             .as_ref()
             .map(|(_, _, s)| s.clone())
             .unwrap_or_default();
+        // A mic is named from the list as it stands before the change.
+        let input = (field == Field::Input).then(|| self.field_label(field, value));
         field.set(&mut self.config, &mut output, &mut strip, value);
+        if let Some(name) = input.filter(|_| value >= 0.5) {
+            self.config.audio.mic.device = name;
+        }
         if field == Field::Encoder {
             self.fit_codec();
         }
@@ -98,6 +153,7 @@ impl App {
             Home::Encode => Section::Encode(c.encode.clone()),
             Home::Audio => Section::Audio(c.audio.clone()),
             Home::Storage => Section::Storage(c.storage.clone()),
+            Home::System => Section::System(c.system.clone()),
             Home::Profile => {
                 let edit = self.studio.set_output(output);
                 return self.send_profile(edit, now);
@@ -106,6 +162,8 @@ impl App {
                 let edit = self.studio.set_part(field, value);
                 return self.send_profile(edit, now);
             }
+            // Set above, before the config is touched.
+            Home::Playback => return Vec::new(),
         };
         self.studio.config_height = self.config.encode.height;
         vec![Cmd::SetSection(Box::new(section)), Cmd::Cue(cue::SELECT)]
@@ -181,6 +239,70 @@ impl App {
         false
     }
 
+    /// The text being typed, wherever that is, and whether it shows chosen.
+    fn drafted(&mut self) -> Option<(&mut String, &mut bool)> {
+        if self.palette.open {
+            return Some((&mut self.palette.query, &mut self.palette.fresh));
+        }
+        if let Some(draft) = &mut self.words {
+            let source = self.studio.profile.sources_mut().get_mut(draft.index);
+            let source = source.filter(|s| s.kind == glint_core::scene::Kind::Text)?;
+            return Some((&mut source.text.words, &mut draft.fresh));
+        }
+        if let Some(draft) = &mut self.scene_name {
+            let scenes = &mut self.studio.profile.scenes;
+            let scene = scenes.iter_mut().find(|s| s.id == draft.id)?;
+            return Some((&mut scene.name, &mut draft.fresh));
+        }
+        if self.tab == super::Tab::Clips {
+            if let Some(draft) = self.editor.as_mut().and_then(|e| e.drafting.as_mut()) {
+                return Some((&mut draft.title.words, &mut draft.fresh));
+            }
+            if self.clips.field.is_some() {
+                return Some((&mut self.clips.draft, &mut self.clips.draft_fresh));
+            }
+        }
+        let typing = self.typing.as_mut()?;
+        Some((&mut typing.text, &mut typing.fresh))
+    }
+
+    /// The keys every text field answers, as Windows' own do: with Ctrl, A chooses
+    /// all of it, Backspace drops a word and V puts in the clipboard's text; Right
+    /// and End go to the end of what shows chosen, to add to it. `None` for the
+    /// rest, and while nothing is typed.
+    pub(super) fn draft_key(
+        &mut self,
+        key: Key,
+        mods: Mods,
+        now: Timestamp,
+        layout: &Layout,
+        tokens: &Tokens,
+    ) -> Option<Vec<Cmd>> {
+        let (text, fresh) = self.drafted()?;
+        let to_end = matches!(key, Key::Right | Key::Other(glint_core::hotkey::Key::End));
+        if to_end && *fresh {
+            *fresh = false;
+            return Some(Vec::new());
+        }
+        if !mods.ctrl || mods.alt {
+            return None;
+        }
+        match key {
+            Key::Letter('A') => *fresh = !text.is_empty(),
+            Key::Letter('V') => return Some(vec![Cmd::PasteText]),
+            Key::Backspace => {
+                crate::typed::back_word(text, fresh);
+                if self.palette.open {
+                    self.palette.refind(tokens);
+                } else {
+                    self.refiltered(now, layout, tokens, |clips| clips.follow_draft());
+                }
+            }
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
     /// Keys while a menu is open or a value is typed, and the arrows and Space on
     /// a focused field. Up raises a value: it goes down the menu, where values
     /// grow. `None` for a key none of these takes (a Ctrl shortcut passes, and
@@ -236,6 +358,8 @@ impl App {
                 let to = field.step_in(self.field_value(field), key == Key::Up, &shown);
                 Some(self.set_field(field, to, now))
             }
+            // Without a menu it is typed in, as Enter does.
+            Key::Space if !field.has_menu() => Some(self.field_pressed(field)),
             Key::Space => Some(self.toggle_menu(field)),
             _ => None,
         }

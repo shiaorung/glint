@@ -95,7 +95,7 @@ fn main() -> std::process::ExitCode {
         )
         .expect("sidecar written");
     }
-    let index = glint_service::library::scan(&root, &Index::default());
+    let index = glint_service::library::scan(&root, &Index::default()).expect("read");
     println!("{} clips indexed", index.entries.len());
     std::fs::create_dir_all(&data).expect("data dir");
     std::fs::write(
@@ -109,7 +109,7 @@ fn main() -> std::process::ExitCode {
     );
     std::fs::write(data.join("config.toml"), config).expect("config");
     let cache = glint_app::cache::Cache {
-        first_run_done: true,
+        welcome: glint_app::cache::Welcome::Done,
         tab: glint_app::app::Tab::Clips,
         ..glint_app::cache::Cache::default()
     };

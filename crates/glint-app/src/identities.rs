@@ -133,14 +133,32 @@ impl Identities {
     /// The games in `index` not asked for yet, each once, in order; `None` when
     /// there are none. They count as asked from here on.
     pub fn ask(&mut self, index: &Index) -> Option<Vec<Pair>> {
+        self.ask_for(
+            index
+                .entries
+                .iter()
+                .map(|e| (e.game.as_str(), e.exe.as_str())),
+        )
+    }
+
+    /// The games captured (`known`, by their name and executable) not asked for
+    /// yet: Studio's chooser shows them by name and icon, clips or none.
+    pub fn ask_seen(&mut self, known: &[glint_core::profiles::Seen]) -> Option<Vec<Pair>> {
+        let named = known.iter().filter(|s| !s.name.is_empty());
+        self.ask_for(named.map(|s| (s.name.as_str(), s.exe.as_str())))
+    }
+
+    /// The games of `pairs` (name, executable) not asked for yet, each once, in
+    /// order; `None` when there are none. They count as asked from here on.
+    fn ask_for<'a>(
+        &mut self,
+        pairs: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> Option<Vec<Pair>> {
         let mut new = BTreeSet::new();
-        for entry in &index.entries {
-            let asked = self
-                .asked
-                .get(&entry.game)
-                .is_some_and(|exes| exes.contains(&entry.exe));
+        for (game, exe) in pairs {
+            let asked = self.asked.get(game).is_some_and(|exes| exes.contains(exe));
             if !asked {
-                new.insert((entry.game.clone(), entry.exe.clone()));
+                new.insert((game.to_owned(), exe.to_owned()));
             }
         }
         for (game, exe) in &new {

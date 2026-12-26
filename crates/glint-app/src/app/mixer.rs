@@ -73,6 +73,12 @@ impl App {
         !self.studio.profile.exe.is_empty()
     }
 
+    /// Whether the open strip's settings hold the desktop's sound: the game's strip,
+    /// where no game is edited and its place is the desktop's.
+    pub fn asks_desktop_sound(&self) -> bool {
+        self.popover == Some(Popover::Strip(Source::Game)) && !self.can_own()
+    }
+
     /// The strip whose settings are open, while one is: its place in
     /// [`App::strips`], its source and its strip.
     pub fn selected_strip(&self) -> Option<(usize, Source, Strip)> {
@@ -188,6 +194,10 @@ impl App {
                 Some((i, ..)) => self.edit_strip(i, now, |s| s.mono = !s.mono),
                 None => Vec::new(),
             },
+            Target::DesktopSound => {
+                self.config.audio.desktop = !self.config.audio.desktop;
+                super::system::write(vec![Section::Audio(self.config.audio.clone())], cue::SELECT)
+            }
             Target::Balance(value) => {
                 if let Some((i, ..)) = selected {
                     self.change_strip(i, |s| s.balance = value);

@@ -68,7 +68,8 @@ pub const TRAY_EXPLORER: &str = "File Explorer";
 // why: the only way to end the background service short of Task Manager.
 pub const TRAY_QUIT: &str = "Quit";
 
-/// Overlay: a save failed because the disk is full.
+/// Overlay: a save failed because the disk is full; and the export's button, when
+/// that is why the last one failed.
 // why: the one failure that needs the player to act (free space), and no glyph
 // says which action; a short word is allowed for failures that need one.
 pub const DISK_FULL: &str = "Disk full";
@@ -342,6 +343,17 @@ pub const TRACKS: &str = "Tracks";
 // mixer.
 pub const MONO: &str = "Mono";
 
+/// Studio: the camera's list: whether the camera is also a video of its own.
+// why: a bare switch cannot say what it turns on, and "File" alone reads as a choice
+// of one; its tip says the rest.
+pub const SEPARATE_FILE: &str = "Separate file";
+
+/// Studio: the game's strip, with no game running: whether everything the PC plays
+/// is recorded with the desktop.
+// why: a bare switch cannot say what it turns on; Desktop names whose sound it is,
+// as the capture it goes with is named.
+pub const DESKTOP_SOUND: &str = "Desktop";
+
 /// Studio: the selected strip's slider between left and right.
 // why: a centered slider alone reads as any value; Balance is the setting's
 // standard name.
@@ -407,14 +419,19 @@ pub const PAGE_GAMES: &str = "Games";
 // why: as General's.
 pub const PAGE_WINDOW: &str = "Window";
 
-/// System: the performance page (what capture costs).
+/// System: the performance page (the service's priority and what capture costs).
 // why: as General's.
 pub const PAGE_PERFORMANCE: &str = "Performance";
 
 /// A setting: start Glint with Windows.
-// why: a setting's row names its setting (0031); a power glyph alone
-// reads as "quit".
+// why: a setting's row names its setting; a power glyph alone reads as
+// "quit".
 pub const STARTUP: &str = "Start with Windows";
+
+/// The welcome's offer to start with Windows.
+// why: without it nothing is recorded after a restart until Glint is opened, which
+// no switch can show.
+pub const STARTUP_OFFER: &str = "Records your games automatically, with no need to open Glint.";
 
 /// A setting: check for updates.
 // why: as Start with Windows'.
@@ -558,8 +575,8 @@ pub const BASELINE: &str = "Baseline";
 // why: as Baseline's.
 pub const MAIN: &str = "Main";
 
-/// A choice: H.264's High profile.
-// why: as Baseline's.
+/// A choice: H.264's High profile, and the highest priority offered.
+// why: as Baseline's; for the priority, Windows' own name for the class.
 pub const HIGH: &str = "High";
 
 /// A setting: how the game is resampled into a smaller output, and every other
@@ -659,6 +676,10 @@ pub const KBPS: &str = "kbps";
 /// A unit: megabits per second, an export's bitrate.
 // why: as fps'.
 pub const MBPS: &str = "Mbps";
+
+/// Before a size not known until it is made.
+// why: without it an estimate would read as a promise.
+pub const ABOUT: &str = "~";
 
 /// A unit: a height in lines, as in 1080p.
 // why: as fps'; "1080p" is how sizes are named.
@@ -829,6 +850,21 @@ pub const ALWAYS: &str = "Always";
 // why: a track's row names it when no device name is known.
 pub const MIC: &str = "Mic";
 
+/// A setting: which input device the mic records.
+// why: Windows' Sound settings name the same choice Input; under the Mic track,
+// the word says it picks the device, not the track.
+pub const INPUT: &str = "Input";
+
+/// A menu entry: find a program in File Explorer.
+// why: the last entry of a game list's add menu, after the games seen; the
+// folder glyph beside it alone could read as "open the folder".
+pub const BROWSE: &str = "Browse";
+
+/// A value: the mic left to Windows' default input.
+// why: Windows' own word for the device it picks; the device's name alone would
+// not say it changes when Windows' choice does.
+pub const DEFAULT_INPUT: &str = "Default";
+
 /// A readout: the encoder in use.
 // why: a readout's row names what it measures.
 pub const ENCODER_IN_USE: &str = "Encoder";
@@ -848,6 +884,19 @@ pub const LOAD: &str = "Load";
 /// A readout: frames dropped.
 // why: as Encoder's.
 pub const DROPPED: &str = "Dropped";
+
+/// A setting: the service's priority on the processor and the graphics card.
+// why: Windows' own name for it (Task Manager's "Set priority"); no one word says it
+// better.
+pub const PRIORITY: &str = "Priority";
+
+/// A choice: the priority any app has.
+// why: Windows' own name for the class.
+pub const NORMAL: &str = "Normal";
+
+/// A choice: a priority above any app's.
+// why: Windows' own name for the class.
+pub const ABOVE_NORMAL: &str = "Above normal";
 
 /// Between the facts on the encoder's line (backend, codec, size, rate, bitrate),
 /// and on the export panel's line of what a place makes (size, rate, cap).
@@ -1135,8 +1184,10 @@ pub const FLIP: &str = "Flip";
 // why: four arrows could mean full screen.
 pub const TRANSFORM: &str = "Transform";
 
-/// Tooltip: a mask with rounded corners.
-// why: the four masks are told apart by shape only.
+/// Tooltip: a mask with rounded corners; System, Window: whether the open clip's
+/// picture has them.
+// why: the four masks are told apart by shape only, and a bare switch cannot say
+// what it turns on.
 pub const ROUNDED: &str = "Rounded";
 
 /// Tooltip: a round mask.
@@ -1444,6 +1495,11 @@ pub const ABOUT_METERS: &str =
 pub const ABOUT_CANVAS: &str =
     "Whether Studio's preview keeps running while another window is in front; Always costs more.";
 
+/// Rounded's tip.
+// why: the word does not say whose corners.
+pub const ABOUT_ROUNDED: &str =
+    "Whether an open clip's picture has rounded corners or square ones.";
+
 /// Render's tip.
 // why: a diagnostic's name; it says what is timed.
 pub const ABOUT_RENDER: &str =
@@ -1464,6 +1520,11 @@ pub const ABOUT_LOAD: &str =
 pub const ABOUT_DROPPED: &str =
     "Frames skipped since capture began; each shows as a small stutter in clips.";
 
+/// Priority's tip.
+// why: a priority class is the scheduler's term; it says what raising it changes.
+pub const ABOUT_PRIORITY: &str =
+    "How Glint shares the processor and graphics card with the game; higher keeps clips smooth.";
+
 /// A source's bounds' tip.
 // why: a compositor's term; it says what the box does.
 pub const ABOUT_BOUNDS: &str =
@@ -1473,6 +1534,17 @@ pub const ABOUT_BOUNDS: &str =
 // why: it says when one channel for both ears helps.
 pub const ABOUT_MONO: &str =
     "Plays this sound the same in both ears, for a mic heard on one side only.";
+
+/// The camera's own file's tip.
+// why: it says what the file holds and where it goes, and that hiding the camera in
+// the clip does not stop it.
+pub const ABOUT_SEPARATE_FILE: &str =
+    "Also saves the camera as its own video beside each clip, even while it is hidden here.";
+
+/// The desktop's sound's tip.
+// why: it says whose sound, and when: with a game running only the game's is
+// recorded here.
+pub const ABOUT_DESKTOP_SOUND: &str = "Records everything the PC plays while no game is running.";
 
 /// A sound's delay's tip.
 // why: it says what is delayed, and why one would.

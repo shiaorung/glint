@@ -17,6 +17,9 @@ pub const MAX_SIDE: u32 = 2048;
 pub const MIN_DELAY: Duration = Duration::from_millis(20);
 /// Most frames kept from an animation.
 pub const MAX_FRAMES: usize = 600;
+/// Most bytes an animation's frames take, all held decoded beside the game. A full
+/// screen of 1080p is 32 frames of it, a second at 30 fps: a longer one is held smaller.
+pub const MAX_HELD: usize = 256 << 20;
 
 /// A decoded image: one frame, or many with their delays.
 #[derive(Clone, Debug)]
@@ -49,23 +52,67 @@ fn bgra(rgba: &image::RgbaImage) -> Bgra {
     }
 }
 
-fn fitted(rgba: image::RgbaImage) -> image::RgbaImage {
-    let (w, h) = rgba.dimensions();
-    if w.max(h) <= MAX_SIDE {
-        return rgba;
-    }
-    let scale = f64::from(MAX_SIDE) / f64::from(w.max(h));
-    let nw = ((f64::from(w) * scale).round() as u32).max(1);
-    let nh = ((f64::from(h) * scale).round() as u32).max(1);
-    image::imageops::resize(&rgba, nw, nh, image::imageops::FilterType::Triangle)
+/// `size` scaled down (never up) to at most `side` on its longer one.
+fn within((w, h): (u32, u32), side: u32) -> (u32, u32) {
+    let scale = (f64::from(side) / f64::from(w.max(h))).min(1.0);
+    let scaled = |v: u32| ((f64::from(v) * scale).round() as u32).max(1);
+    (scaled(w), scaled(h))
 }
 
-fn frames<'a>(decoder: impl AnimationDecoder<'a>) -> Result<Vec<(Bgra, Duration)>, ImageError> {
-    let mut out = Vec::new();
-    for frame in decoder.into_frames().take(MAX_FRAMES) {
+fn fitted(rgba: image::RgbaImage, side: u32) -> image::RgbaImage {
+    let size = rgba.dimensions();
+    let (w, h) = within(size, side);
+    if (w, h) == size {
+        return rgba;
+    }
+    image::imageops::resize(&rgba, w, h, image::imageops::FilterType::Triangle)
+}
+
+/// The longest side at which `count` frames of `size` take at most `most` bytes.
+fn side_for(size: (u32, u32), count: usize, most: usize) -> u32 {
+    let bytes = |side: u32| {
+        let (w, h) = within(size, side);
+        w as usize * h as usize * 4 * count
+    };
+    let mut side = size.0.max(size.1);
+    let over = bytes(side) as f64 / most.max(1) as f64;
+    if over > 1.0 {
+        side = (f64::from(side) / over.sqrt()).ceil() as u32;
+    }
+    while side > 1 && bytes(side) > most {
+        side -= 1;
+    }
+    side
+}
+
+/// The frames of the animation `open` starts from its first, all of one size and
+/// within `most` bytes together.
+fn frames<'a, D: AnimationDecoder<'a>>(
+    open: impl Fn() -> Result<D, ImageError>,
+    most: usize,
+) -> Result<Vec<(Bgra, Duration)>, ImageError> {
+    let read = |frame: Result<image::Frame, image::ImageError>, side| {
         let frame = frame.map_err(|e| ImageError::Decode(e.to_string()))?;
         let delay = Duration::from(frame.delay()).max(MIN_DELAY);
-        out.push((bgra(&fitted(frame.into_buffer())), delay));
+        Ok((bgra(&fitted(frame.into_buffer(), side)), delay))
+    };
+    let mut out: Vec<(Bgra, Duration)> = Vec::new();
+    let mut held = 0;
+    let mut coming = open()?.into_frames().take(MAX_FRAMES);
+    while let Some(frame) = coming.next() {
+        let (picture, delay) = read(frame, MAX_SIDE)?;
+        held += picture.data.len();
+        if held > most {
+            // Too many at this size: counted to the end, then read again smaller.
+            let count = out.len() + 1 + coming.count();
+            out = Vec::with_capacity(count);
+            let side = side_for((picture.width, picture.height), count, most);
+            for frame in open()?.into_frames().take(MAX_FRAMES) {
+                out.push(read(frame, side)?);
+            }
+            return Ok(out);
+        }
+        out.push((picture, delay));
     }
     Ok(out)
 }
@@ -73,6 +120,11 @@ fn frames<'a>(decoder: impl AnimationDecoder<'a>) -> Result<Vec<(Bgra, Duration)
 impl Animation {
     /// Decodes PNG (and APNG), JPEG, GIF or WebP from `bytes`.
     pub fn decode(bytes: &[u8]) -> Result<Self, ImageError> {
+        Self::decode_within(bytes, MAX_HELD)
+    }
+
+    /// As [`Animation::decode`], an animation's frames within `most` bytes together.
+    fn decode_within(bytes: &[u8], most: usize) -> Result<Self, ImageError> {
         let fail = |e: image::ImageError| ImageError::Decode(e.to_string());
         let format = image::guess_format(bytes).map_err(fail)?;
         #[expect(
@@ -81,22 +133,22 @@ impl Animation {
         )]
         let animated = match format {
             ImageFormat::Gif => {
-                frames(image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).map_err(fail)?)?
+                let open = || image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).map_err(fail);
+                frames(open, most)?
             }
             ImageFormat::WebP => {
-                let decoder =
-                    image::codecs::webp::WebPDecoder::new(Cursor::new(bytes)).map_err(fail)?;
-                if decoder.has_animation() {
-                    frames(decoder)?
+                let open =
+                    || image::codecs::webp::WebPDecoder::new(Cursor::new(bytes)).map_err(fail);
+                if open()?.has_animation() {
+                    frames(open, most)?
                 } else {
                     Vec::new()
                 }
             }
             ImageFormat::Png => {
-                let decoder =
-                    image::codecs::png::PngDecoder::new(Cursor::new(bytes)).map_err(fail)?;
-                if decoder.is_apng().map_err(fail)? {
-                    frames(decoder.apng().map_err(fail)?)?
+                let open = || image::codecs::png::PngDecoder::new(Cursor::new(bytes)).map_err(fail);
+                if open()?.is_apng().map_err(fail)? {
+                    frames(|| open()?.apng().map_err(fail), most)?
                 } else {
                     Vec::new()
                 }
@@ -108,7 +160,7 @@ impl Animation {
         }
         let still = image::load_from_memory(bytes).map_err(fail)?.to_rgba8();
         Ok(Self {
-            frames: vec![(bgra(&fitted(still)), Duration::ZERO)],
+            frames: vec![(bgra(&fitted(still, MAX_SIDE)), Duration::ZERO)],
         })
     }
 
@@ -162,7 +214,7 @@ pub fn still(bytes: &[u8]) -> Result<Bgra, ImageError> {
     let picture = image::load_from_memory(bytes)
         .map_err(|e| ImageError::Decode(e.to_string()))?
         .to_rgba8();
-    Ok(bgra(&fitted(picture)))
+    Ok(bgra(&fitted(picture, MAX_SIDE)))
 }
 
 /// A slideshow's canvas: its first picture's shape, scaled down (never up) to fit
@@ -296,12 +348,16 @@ mod tests {
     }
 
     fn gif(delays_ms: &[u32]) -> Vec<u8> {
+        gif_of((4, 3), delays_ms)
+    }
+
+    fn gif_of((w, h): (u32, u32), delays_ms: &[u32]) -> Vec<u8> {
         let mut out = Vec::new();
         {
             let mut encoder = GifEncoder::new(&mut out);
             for (i, ms) in delays_ms.iter().enumerate() {
                 let shade = (i as u8).wrapping_mul(60);
-                let img = RgbaImage::from_pixel(4, 3, Rgba([shade, 0, 0, 255]));
+                let img = RgbaImage::from_pixel(w, h, Rgba([shade, 0, 0, 255]));
                 let frame = Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(*ms, 1));
                 encoder.encode_frame(frame).expect("frame");
             }
@@ -395,6 +451,31 @@ mod tests {
         assert_eq!(a.index_at(ms(150)), 2);
         assert_eq!(a.index_at(ms(350)), 0, "loops after 350 ms");
         assert_eq!(a.until_next(ms(120)), Some(ms(30)));
+    }
+
+    /// Every frame is held decoded beside the game, so a long full-screen overlay
+    /// would take gigabytes: it is held smaller, and plays as it did.
+    #[test]
+    fn a_long_animation_is_held_smaller_with_every_frame_and_delay() {
+        let delays: Vec<u32> = (0..10).map(|i| 50 + 10 * i).collect();
+        let bytes = gif_of((80, 60), &delays);
+        let held = |a: &Animation| a.frames.iter().map(|(f, _)| f.data.len()).sum::<usize>();
+        let whole = Animation::decode(&bytes).expect("decodes");
+        assert_eq!(held(&whole), 80 * 60 * 4 * 10, "within the limit: as it is");
+        let most = held(&whole) / 5;
+        let small = Animation::decode_within(&bytes, most).expect("decodes");
+        assert!(held(&small) <= most, "{} of {most}", held(&small));
+        assert!(held(&small) > most * 9 / 10, "no smaller than it must be");
+        assert_eq!(small.frames.len(), 10);
+        for ((a, was), (b, now)) in whole.frames.iter().zip(&small.frames) {
+            assert_eq!(was, now);
+            assert_eq!((b.width, b.height), (35, 26), "its shape kept");
+            assert_eq!(a.data[..4], b.data[..4], "the same picture");
+        }
+        // A strip whose short side rounds up still fits.
+        assert!(side_for((2000, 3), 600, 1 << 20) >= 1);
+        let (w, h) = within((2000, 3), side_for((2000, 3), 600, 1 << 20));
+        assert!(w as usize * h as usize * 4 * 600 <= 1 << 20);
     }
 
     #[test]

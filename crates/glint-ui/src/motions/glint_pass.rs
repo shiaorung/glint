@@ -73,14 +73,10 @@ impl NamedMotion for GlintPassMotion {
     fn scene(&self, tokens: &Tokens, t: Duration) -> Scene {
         let mut glint = Glint::default();
         glint.trigger(at(Duration::ZERO), self.kind, self.reduced);
-        Scene {
-            pointer: None,
-            backdrop: Vec::new(),
-            fades: Vec::new(),
-            sky: crate::sky::Sky::default(),
-            width: 400.0,
-            height: 260.0,
-            items: vec![Item::Glass {
+        Scene::new(
+            400.0,
+            260.0,
+            vec![Item::Glass {
                 id: "card",
                 rect: Rect::new(60.0, 50.0, 280.0, 160.0),
                 radius: tokens.shape.radius_md,
@@ -90,7 +86,7 @@ impl NamedMotion for GlintPassMotion {
                 brightness: 1.0,
                 glint: glint.sample(tokens, at(t)),
             }],
-        }
+        )
     }
 
     fn reduced(&self) -> bool {

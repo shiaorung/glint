@@ -5,10 +5,14 @@
 //! - [`app`]: state and decisions, pure; [`able`]: which controls can act now.
 //! - [`studio`]: Studio's editing, pure.
 //! - [`editor`]: the clip editor's state, pure.
+//! - [`typed`]: what the text fields do with what is typed, pure.
 //! - [`system`]: the System tab's settings as values, pure.
 //! - [`view`]: layout and the scene, pure.
 //! - [`link`]: the line to the service (a thread).
-//! - [`cache`], [`settings`]: the files the app keeps and edits.
+//! - [`cache`], [`settings`]: the files the app keeps and edits; [`writer`]: the
+//!   thread that writes them.
+//! - [`closing`]: how long its process outlives a closed window, pure.
+//! - [`place`]: where the window goes on the displays there are, pure.
 //! - [`platform`]: what the app asks of Windows.
 //! - [`identities`]: each library game's display name and icon, pure;
 //!   [`identify`]: the shell that resolves them.
@@ -28,6 +32,7 @@ pub mod cache;
 pub mod chrome;
 pub mod clips;
 pub mod clips_view;
+pub mod closing;
 pub mod coast;
 pub mod context;
 pub mod editor;
@@ -41,8 +46,11 @@ pub mod keyed;
 pub mod link;
 pub mod liquid;
 pub mod magnet;
+pub mod opening;
+pub mod pacing;
 pub mod palette;
 pub mod palette_view;
+pub mod place;
 pub mod platform;
 pub mod pointer;
 pub mod presence;
@@ -55,7 +63,10 @@ pub mod studio;
 pub mod studio_view;
 pub mod system;
 pub mod system_view;
+pub mod theatre;
 pub mod tooltip;
 pub mod touch;
+pub mod typed;
 pub mod view;
 pub mod widgets;
+pub mod writer;

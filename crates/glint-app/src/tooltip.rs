@@ -16,7 +16,7 @@ use glint_ui::strings as s;
 use glint_ui::text::Weight;
 
 use crate::about::About;
-use crate::app::{App, FirstRun, Full, Tab};
+use crate::app::{App, Full, Tab};
 use crate::editor::Tool;
 use crate::presence::{Open, Slot};
 use crate::view::{Layout, Painter, Target};
@@ -151,9 +151,11 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
         Target::Remove => Tip::key(s::REMOVE, letter(s::KEY_DELETE)),
         Target::MoveScene(false) => Tip::named(s::EARLIER),
         Target::MoveScene(true) => Tip::named(s::LATER),
-        Target::RemoveScene | Target::DropApp(_) | Target::DropGame(..) | Target::ClearWebhook => {
-            Tip::named(s::REMOVE)
-        }
+        Target::RemoveScene
+        | Target::DropApp(_)
+        | Target::DropGame(..)
+        | Target::ClearWebhook
+        | Target::Tag(_) => Tip::named(s::REMOVE),
         Target::Mask(shape) => Tip::named(match shape {
             Shape::Rect => s::SQUARE,
             Shape::Rounded => s::ROUNDED,
@@ -164,6 +166,9 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
         Target::Swatch => Tip::named(s::SOURCE_COLOR),
         Target::Letters => Tip::named(s::SOURCE_TEXT),
         Target::Slides => Tip::named(s::SOURCE_SLIDESHOW),
+        Target::Captures => {
+            Tip::named(crate::studio_view::kind_name(app.studio.selected_kind()?).1)
+        }
         Target::Transform => Tip::named(s::TRANSFORM),
         Target::Mirror(true) => Tip::key(s::MIRROR, letter("M")),
         Target::Mirror(false) => Tip::key(s::FLIP, chord(false, true, "M")),
@@ -256,8 +261,8 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
         Target::Uncrop => Tip::named(s::WHOLE),
         Target::Crop => Tip::named(s::CROP),
         Target::Webcam => Tip::named(s::SOURCE_CAMERA),
-        Target::Copy => Tip::named(s::COPY),
-        Target::Reveal => Tip::named(s::REVEAL),
+        Target::CardCopy(_) | Target::Copy => Tip::named(s::COPY),
+        Target::CardReveal(_) | Target::Reveal => Tip::named(s::REVEAL),
         // System.
         Target::Reset(_) => Tip::named(s::RESET),
         Target::Folder => Tip::named(s::FOLDER),
@@ -265,11 +270,12 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
         Target::PasteWebhook => Tip::named(s::PASTE),
         Target::Release => Tip::named(s::UPDATE),
         // First run.
-        Target::Confirm => match app.first_run {
-            Some(FirstRun::Hotkey) => Tip::key(s::NEXT, letter(s::KEY_ENTER)),
-            Some(FirstRun::Folder) => Tip::key(s::DONE, letter(s::KEY_ENTER)),
-            None => return None,
-        },
+        Target::Confirm => {
+            let step = app.first_run?;
+            let last = app.steps().last() == Some(&step);
+            let name = if last { s::DONE } else { s::NEXT };
+            Tip::key(name, letter(s::KEY_ENTER))
+        }
         _ => return None,
     })
 }
@@ -518,7 +524,7 @@ fn sentence(
 
 /// `text` broken at its spaces into lines no wider than `width` by `measure`; a
 /// word wider than that has a line of its own.
-fn wrap(text: &str, width: f64, mut measure: impl FnMut(&str) -> f64) -> Vec<&str> {
+pub(crate) fn wrap(text: &str, width: f64, mut measure: impl FnMut(&str) -> f64) -> Vec<&str> {
     let mut lines = Vec::new();
     let (mut start, mut end) = (0, 0);
     let breaks = text.match_indices(' ').map(|(i, _)| i);

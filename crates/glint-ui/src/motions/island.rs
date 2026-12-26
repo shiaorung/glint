@@ -22,14 +22,10 @@ fn island(tokens: &Tokens, width: f64, comet: (f64, f64), swell: f64) -> Scene {
     let k = &tokens.island;
     let rect = Rect::new((STAGE.0 - width) / 2.0, k.top, width, k.height);
     let radius = k.height / 2.0;
-    Scene {
-        pointer: None,
-        backdrop: Vec::new(),
-        fades: Vec::new(),
-        sky: crate::sky::Sky::default(),
-        width: STAGE.0,
-        height: STAGE.1,
-        items: vec![
+    Scene::new(
+        STAGE.0,
+        STAGE.1,
+        vec![
             Item::Glass {
                 id: "island",
                 rect,
@@ -51,7 +47,7 @@ fn island(tokens: &Tokens, width: f64, comet: (f64, f64), swell: f64) -> Scene {
                 opacity: 1.0,
             },
         ],
-    }
+    )
 }
 
 /// The Island opening on its spring (common tier).

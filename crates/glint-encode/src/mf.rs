@@ -55,7 +55,9 @@ pub fn started() -> Result<(), EncodeError> {
     static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
     STARTED
         .get_or_init(|| {
-            // SAFETY: starts Media Foundation for the process's life.
+            glint_core::paths::media_foundation()?;
+            // SAFETY: starts Media Foundation for the process's life. It is there: a
+            // packaged Glint loads it at this call.
             unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL).map_err(|e| e.to_string()) }
         })
         .clone()
@@ -155,11 +157,13 @@ impl MfAac {
             .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes())
             .collect();
         let frames = (samples.len() / CHANNELS) as u64;
+        // A buffer's length is a u32: one that wrapped would be too small to fill.
+        let length = u32::try_from(bytes.len())
+            .map_err(|_| EncodeError::Backend(format!("{} bytes at once", bytes.len())))?;
         // SAFETY: the buffer is sized for `bytes`, filled while locked, unlocked
         // before the sample is handed to the encoder.
         unsafe {
-            let buffer =
-                MFCreateMemoryBuffer(bytes.len() as u32).map_err(|e| fail("buffer", &e))?;
+            let buffer = MFCreateMemoryBuffer(length).map_err(|e| fail("buffer", &e))?;
             let mut ptr = std::ptr::null_mut();
             buffer
                 .Lock(&mut ptr, None, None)
@@ -167,7 +171,7 @@ impl MfAac {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
             let _ = buffer.Unlock();
             buffer
-                .SetCurrentLength(bytes.len() as u32)
+                .SetCurrentLength(length)
                 .map_err(|e| fail("length", &e))?;
             let sample = MFCreateSample().map_err(|e| fail("sample", &e))?;
             sample

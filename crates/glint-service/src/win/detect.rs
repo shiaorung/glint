@@ -35,7 +35,10 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+    SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
@@ -48,7 +51,7 @@ use windows::core::BOOL;
 use windows::core::{HSTRING, PWSTR};
 
 use crate::logic::gpu::render_load;
-use crate::service::{RunningApp, Window};
+use crate::service::{MainDisplay, RunningApp, Window};
 use crate::win::gpu::RenderLoad;
 
 /// How long Windows' game list is trusted before it is read again, while an app
@@ -584,6 +587,14 @@ fn app_windows() -> Vec<(HWND, String)> {
         .collect()
 }
 
+/// Has Windows give this process every rectangle in physical pixels, as judging whether a
+/// window fills its display needs. Called once, before anything asks for one.
+pub fn see_physical_pixels() {
+    // SAFETY: a setting of this process, made before it has a window. It fails only where
+    // it is made already.
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
 /// Every window an app shows as its own, by handle: what `glint doctor --games`
 /// judges.
 pub fn open_windows() -> Vec<isize> {
@@ -620,14 +631,21 @@ fn named(
         if exe.is_empty() || ours || out.iter().any(|a| a.exe.eq_ignore_ascii_case(&exe)) {
             continue;
         }
-        let name = names
-            .entry(path.clone())
-            .or_insert_with(|| display_name(&path))
-            .clone();
+        let name = name_of(path, names);
         out.push(AppWindow { exe, name });
     }
     out.sort_by_key(|a| a.name.to_lowercase());
     out
+}
+
+/// The display name of the executable at `path`, read from it once.
+fn name_of(path: String, names: &mut HashMap<String, String>) -> String {
+    if let Some(name) = names.get(&path) {
+        return name.clone();
+    }
+    let name = display_name(&path);
+    names.insert(path, name.clone());
+    name
 }
 
 /// The largest window of the app `exe` (compared without case), if it shows one.
@@ -658,6 +676,17 @@ pub fn monitor_named(name: &str) -> Option<isize> {
         .iter()
         .find(|(_, d)| d.name == display.name)
         .map(|(handle, _)| *handle)
+}
+
+/// The main display, if one is connected.
+pub fn main_display() -> Option<MainDisplay> {
+    let displays = displays();
+    let (monitor, main) = displays.first()?;
+    Some(MainDisplay {
+        monitor: *monitor,
+        size: (main.width, main.height),
+        refresh: refresh_rate(*monitor),
+    })
 }
 
 /// The refresh rate of the monitor `monitor`, in Hz, if Windows reports one.
@@ -770,20 +799,25 @@ pub fn processes() -> Vec<Process> {
     out
 }
 
-/// The running roots of each of `exes` (lowercase), with display names.
-pub fn running_apps(exes: &[String]) -> Vec<RunningApp> {
+/// The running roots of each of `exes` (lowercase), with display names, each read from
+/// its executable once and kept in `names`.
+pub fn running_apps(exes: &[String], names: &mut HashMap<String, String>) -> Vec<RunningApp> {
     let list = processes();
-    exes.iter()
-        .flat_map(|exe| {
-            tree_roots(&list, exe).into_iter().map(|pid| RunningApp {
+    let mut out = Vec::new();
+    for exe in exes {
+        for pid in tree_roots(&list, exe) {
+            let name = process_path(pid).map_or_else(
+                || exe.trim_end_matches(".exe").to_owned(),
+                |path| name_of(path, names),
+            );
+            out.push(RunningApp {
                 exe: exe.clone(),
                 pid,
-                name: process_path(pid)
-                    .map(|path| display_name(&path))
-                    .unwrap_or_else(|| exe.trim_end_matches(".exe").to_owned()),
-            })
-        })
-        .collect()
+                name,
+            });
+        }
+    }
+    out
 }
 
 fn process_path(pid: u32) -> Option<String> {

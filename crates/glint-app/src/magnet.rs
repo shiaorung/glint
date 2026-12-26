@@ -43,11 +43,7 @@ impl Magnet {
         let pull: [f32; 4] = std::array::from_fn(|i| s[i] - f[i]);
         let held: [Option<f32>; 4] =
             std::array::from_fn(|i| (pull[i].abs() > 1e-3).then_some(s[i]));
-        if self.glide.as_ref().is_none_or(|(i, _)| *i != index) {
-            let params = tokens.spring(tokens.studio.snap_spring);
-            let rest = || Spring::new(params, Rest::PIXELS, 0.0);
-            self.glide = Some((index, std::array::from_fn(|_| rest())));
-        }
+        self.glides(index, tokens);
         if let Some((_, springs)) = self.glide.as_mut() {
             for (i, spring) in springs.iter_mut().enumerate() {
                 if held[i] == self.held[i] {
@@ -64,6 +60,36 @@ impl Magnet {
         }
         self.held = held;
         self.pull = pull;
+    }
+
+    /// `index`'s own springs, at rest unless they are its already.
+    fn glides(&mut self, index: usize, tokens: &Tokens) {
+        if self.glide.as_ref().is_none_or(|(i, _)| *i != index) {
+            let params = tokens.spring(tokens.studio.snap_spring);
+            let rest = || Spring::new(params, Rest::PIXELS, 0.0);
+            self.glide = Some((index, std::array::from_fn(|_| rest())));
+        }
+    }
+
+    /// The drag of source `index` was called off: it was at `from`, it is back at
+    /// `to`, and it glides there from where it was drawn. With `reduced` motion, at
+    /// once.
+    pub fn home(
+        &mut self,
+        index: usize,
+        (from, to): (PxRect, PxRect),
+        now: Timestamp,
+        tokens: &Tokens,
+        reduced: bool,
+    ) {
+        self.glides(index, tokens);
+        let (from, to) = (sides(from), sides(to));
+        for (i, spring) in self.glide.iter_mut().flat_map(|(_, s)| s).enumerate() {
+            let off = spring.value(now) + f64::from(from[i] - to[i]);
+            spring.snap(now, if reduced { 0.0 } else { off });
+            spring.retarget(now, 0.0);
+        }
+        self.let_go();
     }
 
     /// No drag is under way: what glides goes on to rest, and the next drag starts

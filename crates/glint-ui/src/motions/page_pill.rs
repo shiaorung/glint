@@ -130,15 +130,7 @@ impl NamedMotion for PagePill {
                 }
             }
         }
-        Scene {
-            pointer: None,
-            backdrop: Vec::new(),
-            fades: Vec::new(),
-            sky: crate::sky::Sky::default(),
-            width: STAGE.0,
-            height: STAGE.1,
-            items,
-        }
+        Scene::new(STAGE.0, STAGE.1, items)
     }
 
     fn reduced(&self) -> bool {

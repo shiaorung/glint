@@ -137,14 +137,10 @@ impl NamedMotion for ExportSettle {
         }
         let center = BUTTON.center();
         let radius = BUTTON.w / 2.0 + RING_GAP;
-        Scene {
-            pointer: None,
-            backdrop: Vec::new(),
-            fades: Vec::new(),
-            sky: crate::sky::Sky::default(),
-            width: STAGE.0,
-            height: STAGE.1,
-            items: vec![
+        Scene::new(
+            STAGE.0,
+            STAGE.1,
+            vec![
                 Item::Glass {
                     id: "panel",
                     rect: PANEL,
@@ -176,7 +172,7 @@ impl NamedMotion for ExportSettle {
                     opacity: s.ring,
                 },
             ],
-        }
+        )
     }
 
     fn reduced(&self) -> bool {

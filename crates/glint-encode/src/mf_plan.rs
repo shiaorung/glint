@@ -1,8 +1,12 @@
 //! What Glint asks a Media Foundation video encoder for, pure, so
 //! it is tested on any OS: the codec API's values for the settings, the profile
-//! code, and the parameter sets every keyframe must carry.
+//! code, the parameter sets every keyframe must carry, and what an asynchronous
+//! (hardware) encoder is owed as its events come.
 //!
 //! The Windows side is `mf_encode`: it opens the encoder and applies these.
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use glint_core::config::{Preset, Profile};
 use glint_core::media::{Codec, RateControl};
@@ -139,9 +143,146 @@ impl ParamSets {
     }
 }
 
+/// An asynchronous encoder's event, as far as feeding it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// It wants a frame (`METransformNeedInput`).
+    NeedInput,
+    /// It has an encoded frame to take (`METransformHaveOutput`).
+    HaveOutput,
+    /// It has finished every frame it held (`METransformDrainComplete`).
+    Drained,
+    /// Anything else.
+    Other,
+}
+
+/// What an asynchronous encoder asked for and has not had. Media Foundation's
+/// hardware encoders ask for each frame with an event, and the ask may come
+/// before the frame exists (the first comes as streaming starts). A frame that
+/// comes after its ask is owed at once: no other event will come, the encoder
+/// waiting for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asks {
+    asked: u32,
+    drained: bool,
+}
+
+impl Asks {
+    /// `event` came: true when it brought an encoded frame to take.
+    fn heard(&mut self, event: Event) -> bool {
+        match event {
+            Event::NeedInput => self.asked += 1,
+            Event::Drained => self.drained = true,
+            Event::HaveOutput => return true,
+            Event::Other => {}
+        }
+        false
+    }
+
+    /// How many of the `waiting` frames to hand over now, the asks they answer
+    /// counted off.
+    fn owed(&mut self, waiting: usize) -> usize {
+        let n = waiting.min(self.asked as usize);
+        self.asked -= n as u32;
+        n
+    }
+
+    /// Whether it has finished every frame it held.
+    pub fn drained(&self) -> bool {
+        self.drained
+    }
+
+    /// Hears every event `next` has, calling `take` for each that brought an
+    /// encoded frame, and says how many of the `waiting` frames to hand over now.
+    pub fn pump<E>(
+        &mut self,
+        waiting: usize,
+        mut next: impl FnMut() -> Result<Option<Event>, E>,
+        mut take: impl FnMut() -> Result<(), E>,
+    ) -> Result<usize, E> {
+        while let Some(event) = next()? {
+            if self.heard(event) {
+                take()?;
+            }
+        }
+        Ok(self.owed(waiting))
+    }
+}
+
+/// Whether a hardware encoder has stopped taking frames: every frame since
+/// some moment found its slots full. One that hung, or that drops frames of its
+/// own and so never gives their slots back, would otherwise drop every frame
+/// from then on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stall {
+    full_since: Option<Instant>,
+}
+
+impl Stall {
+    /// A frame found room at `now`, or none: whether the encoder has had no room
+    /// for `after` or more.
+    pub fn heard(&mut self, room: bool, now: Instant, after: Duration) -> bool {
+        if room {
+            self.full_since = None;
+            return false;
+        }
+        let since = *self.full_since.get_or_insert(now);
+        now.duration_since(since) >= after
+    }
+
+    /// Until when a flush at `now` waits for the frames held: for `after`, counted from
+    /// when the encoder last had room. One given up for having none is not waited for
+    /// again.
+    pub fn flushed_by(&self, now: Instant, after: Duration) -> Instant {
+        self.full_since.unwrap_or(now) + after
+    }
+}
+
+/// How far from its time a frame may come out, 100 ns: an encoder that counts in units
+/// of its own rounds it, to a millisecond at most.
+const ROUNDED: i64 = 10_000;
+
+/// Takes from `times`, those of the frames put in, in the encoder's units and Glint's
+/// own, the frame that came out at `hns`, and any before it, which the encoder left out:
+/// frames come out in order (no B-frames).
+pub fn came_out<T: Copy>(times: &mut VecDeque<(i64, T)>, hns: i64) -> Option<T> {
+    let mut found = None;
+    while let Some(&(at, time)) = times.front() {
+        let off = at.saturating_sub(hns).saturating_abs();
+        let nearer = found.is_none_or(|(least, _)| off < least);
+        if at > hns && !(nearer && off <= ROUNDED) {
+            break;
+        }
+        times.pop_front();
+        found = Some((off, time));
+    }
+    found.map(|(_, time)| time)
+}
+
+/// The keyframes asked of a hardware encoder. One asked of a frame that found no room
+/// is owed to the next that does: whoever asked goes on as if it were made, and what
+/// follows would belong to the group before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Keyframes {
+    owed: bool,
+}
+
+impl Keyframes {
+    /// A frame found room, or none, and was to be a keyframe or not: whether it goes
+    /// in as one.
+    pub fn heard(&mut self, asked: bool, room: bool) -> bool {
+        let due = asked || self.owed;
+        self.owed = due && !room;
+        due && room
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Control, ParamSets, RATE_CBR, RATE_QUALITY, RATE_VBR, controls, profile_code};
+    use super::{
+        Asks, Control, Event, ParamSets, RATE_CBR, RATE_QUALITY, RATE_VBR, Stall, came_out,
+        controls, profile_code,
+    };
     use crate::Settings;
     use glint_core::config::{Encode, Profile};
     use glint_core::media::{Codec, RateControl};
@@ -158,6 +299,44 @@ mod tests {
             ..Encode::default()
         };
         Settings::asked(&encode, 1920, 1080, 60)
+    }
+
+    /// The frames that come out at `out`, of five put in 1/60 s apart.
+    fn frames_out(out: [i64; 3]) -> [Option<i64>; 3] {
+        let mut times = (0..5).map(|n| (n * 10_000_000 / 60, n)).collect();
+        out.map(|hns| came_out(&mut times, hns))
+    }
+
+    /// An encoder that counts in units of its own (1/90,000 s, a millisecond) gives a
+    /// frame's time back a little off: it is that frame's all the same, not the one
+    /// before it.
+    #[test]
+    fn a_frame_comes_out_at_its_time_or_near_it() {
+        let whole = [Some(0), Some(1), Some(2)];
+        assert_eq!(frames_out([0, 166_666, 333_333]), whole);
+        assert_eq!(frames_out([0, 166_555, 333_222]), whole, "1/90,000 s");
+        assert_eq!(frames_out([0, 160_000, 330_000]), whole, "down to a ms");
+        assert_eq!(
+            frames_out([0, 170_000, 330_000]),
+            whole,
+            "to the nearest ms"
+        );
+        // Two left out, rounded or not.
+        assert_eq!(
+            frames_out([0, 500_000, 666_666]),
+            [Some(0), Some(3), Some(4)]
+        );
+        assert_eq!(
+            frames_out([0, 499_888, 666_555]),
+            [Some(0), Some(3), Some(4)]
+        );
+        // Frames closer than that keep their own times.
+        let mut close = [(0, 0), (4_000, 1), (8_000, 2)].into();
+        assert_eq!(
+            [0, 4_000, 8_000].map(|hns| came_out(&mut close, hns)),
+            whole
+        );
+        assert_eq!(came_out(&mut close, 9_000), None, "none left");
     }
 
     #[test]
@@ -213,5 +392,88 @@ mod tests {
         let mut fresh = ParamSets::default();
         assert_eq!(fresh.mend(Codec::H264, &bare, false), (bare.clone(), true));
         assert_eq!(fresh.mend(Codec::Av1, &[1, 2], true), (vec![1, 2], true));
+    }
+
+    #[test]
+    fn a_frame_after_its_ask_is_owed_with_no_event_after_it() {
+        // Events as an encoder sends them, and how many frames were taken.
+        fn pump(asks: &mut Asks, waiting: usize, events: &[Event]) -> (usize, usize) {
+            let mut events = events.iter().copied();
+            let mut taken = 0;
+            let fed = asks
+                .pump::<()>(
+                    waiting,
+                    || Ok(events.next()),
+                    || {
+                        taken += 1;
+                        Ok(())
+                    },
+                )
+                .unwrap_or_default();
+            (fed, taken)
+        }
+        let mut asks = Asks::default();
+        // Streaming starts: the encoder asks before any frame exists.
+        assert_eq!(pump(&mut asks, 0, &[Event::NeedInput]), (0, 0));
+        // The first frame comes with no event after it: it is owed now, or the
+        // encoder, waiting for it, never asks again.
+        assert_eq!(pump(&mut asks, 1, &[]), (1, 0), "the frame was asked for");
+        assert_eq!(pump(&mut asks, 1, &[]), (0, 0), "one ask, one frame");
+        // Asks pile up; frames go as they come, never more than asked.
+        let three = [Event::NeedInput; 3];
+        assert_eq!(pump(&mut asks, 2, &three), (2, 0));
+        assert_eq!(pump(&mut asks, 5, &[]), (1, 0));
+        assert_eq!(pump(&mut asks, 5, &[Event::Other]), (0, 0));
+        // Output is taken as it is announced; the drain is remembered.
+        let out = [Event::HaveOutput, Event::NeedInput, Event::HaveOutput];
+        assert_eq!(pump(&mut asks, 1, &out), (1, 2));
+        assert!(!asks.drained());
+        pump(&mut asks, 0, &[Event::Drained]);
+        assert!(asks.drained());
+    }
+
+    #[test]
+    fn an_encoder_with_no_room_for_long_enough_has_stalled() {
+        use std::time::{Duration, Instant};
+        let after = Duration::from_secs(2);
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut stall = Stall::default();
+        assert!(!stall.heard(false, at(0), after));
+        assert!(!stall.heard(false, at(1_999), after));
+        assert!(stall.heard(false, at(2_000), after));
+        // Room again starts the count over.
+        assert!(!stall.heard(true, at(2_100), after));
+        assert!(!stall.heard(false, at(2_200), after));
+        assert!(!stall.heard(false, at(4_100), after));
+        assert!(stall.heard(false, at(4_200), after));
+    }
+
+    #[test]
+    fn a_keyframe_asked_of_a_dropped_frame_is_owed_to_the_next() {
+        let mut keys = super::Keyframes::default();
+        assert!(keys.heard(true, true));
+        assert!(!keys.heard(false, true), "one only");
+        assert!(!keys.heard(true, false), "dropped");
+        assert!(!keys.heard(false, false), "and the one after it");
+        assert!(keys.heard(false, true), "owed");
+        assert!(!keys.heard(false, true), "and paid");
+    }
+
+    #[test]
+    fn a_flush_does_not_wait_again_for_an_encoder_that_was_given_up() {
+        use std::time::{Duration, Instant};
+        let after = Duration::from_secs(2);
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut stall = Stall::default();
+        assert_eq!(stall.flushed_by(at(0), after), at(2_000));
+        // Stopped while it is behind, it has what is left of its time.
+        stall.heard(false, at(100), after);
+        assert_eq!(stall.flushed_by(at(600), after), at(2_100));
+        assert!(stall.heard(false, at(2_100), after));
+        assert_eq!(stall.flushed_by(at(2_200), after), at(2_100));
+        stall.heard(true, at(3_000), after);
+        assert_eq!(stall.flushed_by(at(3_000), after), at(5_000));
     }
 }

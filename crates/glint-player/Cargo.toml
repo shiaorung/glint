@@ -9,11 +9,11 @@ publish.workspace = true
 [dependencies]
 glint-core.workspace = true
 glint-mux.workspace = true
+tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 glint-encode.workspace = true
 glint-ui.workspace = true
-tracing.workspace = true
 wgpu.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
@@ -38,6 +38,8 @@ glint-ui.workspace = true
 wgpu.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
+# Synthetic clips for the decoder's tests.
+glint-editor.workspace = true
 windows = { workspace = true, features = ["Win32_Media_MediaFoundation"] }
 
 [lints]

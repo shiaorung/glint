@@ -11,9 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use glint_capture::{CaptureError, CaptureSource, Frame};
+use glint_capture::{CaptureError, CaptureSource, Frame, Reading};
 use glint_core::clock::{Clock, Timestamp};
-use glint_core::media::Bgra;
 use glint_encode::mf_video::Decoder;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device,
@@ -36,7 +35,8 @@ pub struct VideoFile {
 }
 
 // SAFETY: D3D11 objects are free-threaded (the pipeline's device is created
-// multithread-protected); the capture is made and used on the pipeline thread.
+// multithread-protected); the capture is used by one thread at a time: the one that
+// opens it, then the pipeline's, then the one that closes it.
 unsafe impl Send for VideoFile {}
 
 impl VideoFile {
@@ -141,7 +141,7 @@ impl CaptureSource for VideoFile {
         }))
     }
 
-    fn thumbnail(&mut self, image: &ID3D11Texture2D) -> Option<Bgra> {
+    fn thumbnail(&mut self, image: &ID3D11Texture2D) -> Option<Reading> {
         glint_capture::d3d::thumbnail(&self.device, &self.context, image)
     }
 }

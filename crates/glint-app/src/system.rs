@@ -343,7 +343,7 @@ pub enum Page {
     Games,
     /// The window's arrangement and Studio's panels.
     Window,
-    /// What capture costs (read only).
+    /// The service's priority, and what capture costs.
     Performance,
 }
 

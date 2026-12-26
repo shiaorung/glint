@@ -49,7 +49,7 @@ use crate::presets::{Ladder, Preset};
 use crate::profiles::{Profile, Profiles};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 34;
+pub const PROTOCOL: u32 = 37;
 
 /// The window class of the app's window, so the service can find it (quitting Glint
 /// from the tray closes the app too).
@@ -97,7 +97,7 @@ pub const MAX_FRAME: u32 = 32 << 20;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
     /// Report state (`glint status`). With `sources`, the lists of apps with a
-    /// window or sound open and of cameras are listed again where stale, for
+    /// window or sound open, of cameras and of mics are listed again where stale, for
     /// Studio's pickers and the names the System tab shows; without, they come as
     /// last listed and nothing is listed.
     Status {
@@ -126,6 +126,10 @@ pub enum Request {
         /// By its display.
         display: bool,
     },
+    /// Take the game `exe` (its executable) off the games Studio offers, and keep
+    /// it off: forgotten, or hidden with its own profile kept, until it is
+    /// captured again.
+    ForgetGame(String),
     /// The newest game and camera frames, each fitted within `width` by `height`, for
     /// Studio's preview.
     Preview {
@@ -368,6 +372,8 @@ pub struct Status {
     pub devices: Vec<String>,
     /// The video encoders this machine has, in Glint's order.
     pub encoders: Vec<EncoderOffer>,
+    /// The audio input devices (microphones) by name, in Windows' order.
+    pub inputs: Vec<String>,
 }
 
 /// A video encoder this machine has, and the codecs it makes.
@@ -944,6 +950,7 @@ mod tests {
                 name: "Spotify".into(),
             }],
             devices: vec!["Cam Link 4K".into()],
+            inputs: vec!["Microphone (USB Audio)".into()],
             encoders: vec![
                 EncoderOffer {
                     choice: EncoderChoice::Nvidia,
@@ -976,6 +983,7 @@ mod tests {
                 exe: "Fortress.exe".into(),
                 display: true,
             },
+            Request::ForgetGame("Fortress.exe".into()),
             Request::Preview {
                 width: 640,
                 height: 360,
@@ -1095,6 +1103,7 @@ mod tests {
                 Request::Profiles => "request.profiles",
                 Request::SetProfile(_) => "request.set_profile",
                 Request::CaptureByDisplay { .. } => "request.capture_by_display",
+                Request::ForgetGame(_) => "request.forget_game",
                 Request::Preview { .. } => "request.preview",
                 Request::DebugEvent(_) => "request.debug_event",
                 Request::Library => "request.library",

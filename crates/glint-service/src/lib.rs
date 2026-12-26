@@ -15,7 +15,9 @@ pub mod saver;
 pub mod selftest;
 pub mod service;
 pub mod synthetic;
+mod timers;
 pub mod webcam;
+pub mod worker;
 
 #[cfg(windows)]
 pub mod win;

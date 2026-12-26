@@ -20,7 +20,7 @@ pub mod mask;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use glint_capture::{CaptureError, CaptureSource, Frame};
+use glint_capture::{CaptureError, CaptureSource, Frame, Reading};
 use glint_core::clock::{Clock, Timestamp};
 use glint_core::media::Bgra;
 use glint_core::scene::{self, Kind, Layer, Source};
@@ -108,6 +108,13 @@ impl Stage {
         self.webcam.lock().ok().and_then(|w| w.clone())
     }
 
+    /// The camera's newest frame where `sources` show it: recorded but hidden there,
+    /// it changes nothing the frame shows.
+    fn webcam_in(&self, sources: &[Source]) -> Option<Stamped<Bgra>> {
+        let shown = |s: &Source| s.kind == Kind::Webcam && s.visible && s.opacity > 0.0;
+        sources.iter().any(shown).then(|| self.webcam())?
+    }
+
     /// An image's current frame, by its path; `None` removes it.
     pub fn set_image(&self, path: &str, frame: Option<Stamped<Bgra>>) {
         if let Ok(mut images) = self.images.lock() {
@@ -146,7 +153,7 @@ pub enum ComposeError {
 
 impl From<ComposeError> for CaptureError {
     fn from(error: ComposeError) -> Self {
-        CaptureError::Failed(error.to_string())
+        CaptureError::Graphics(error.to_string())
     }
 }
 
@@ -243,6 +250,9 @@ pub trait Compositor: Send {
         live: &Live<'_, Self::Image>,
         inputs: &Inputs<'_>,
     ) -> Result<Self::Image, ComposeError>;
+
+    /// The game is shown alone and nothing is drawn: what was kept to draw with goes.
+    fn release(&mut self) {}
 }
 
 /// Starts capturing what a source names: a display by its device name (empty: the
@@ -268,6 +278,17 @@ struct Screen<I> {
     told: bool,
 }
 
+impl<I> Default for Screen<I> {
+    fn default() -> Self {
+        Self {
+            capture: None,
+            frame: None,
+            failed: None,
+            told: false,
+        }
+    }
+}
+
 /// What the last composite was made from, to tell whether anything changed.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Made {
@@ -290,13 +311,17 @@ where
     stage: Arc<Stage>,
     output: (u32, u32),
     game: Option<Frame<C::Image>>,
+    /// Whether the scene's game source shows the capture: not for the desktop
+    /// captured only because the scene shows a display.
+    game_shown: bool,
     made: Made,
     passthrough: bool,
     opener: Option<Opener<C::Image>>,
     screens: BTreeMap<String, Screen<C::Image>>,
-    /// Each text source's last drawing, by its place in the scene: shown while
-    /// changed words are drawn again, so they never drop out of a frame.
-    texts: BTreeMap<usize, Stamped<Bgra>>,
+    /// The displays `capture` itself captures, by key: a source showing one shows
+    /// its frames, and no second capture of the same display runs beside it.
+    held: Vec<String>,
+    texts: Drawn,
 }
 
 impl<C, K> Composed<C, K>
@@ -316,12 +341,21 @@ where
             stage,
             output,
             game: None,
+            game_shown: true,
             made: Made::default(),
             passthrough: false,
             opener: None,
             screens: BTreeMap::new(),
+            held: Vec::new(),
             texts: BTreeMap::new(),
         }
+    }
+
+    /// `capture` is of the display these keys name ([`scene::Source::capture_key`]).
+    #[must_use]
+    pub fn holding(mut self, displays: Vec<String>) -> Self {
+        self.held = displays;
+        self
     }
 
     /// Lets the scene show displays and windows, each captured by `open` while it is
@@ -332,12 +366,24 @@ where
         self
     }
 
+    /// Whether the scene's game source shows what `capture` captures. Hidden,
+    /// the capture still paces the frames, and the rest of the scene shows alone.
+    #[must_use]
+    pub fn with_game_shown(mut self, shown: bool) -> Self {
+        self.game_shown = shown;
+        self
+    }
+
     /// Keeps a capture running for each display and window `sources` show, and
     /// takes their newest frames. One that cannot be opened, or stops, is left out and
     /// tried again after [`CAPTURE_RETRY`]; the game's capture goes on regardless.
     fn poll_captures(&mut self, sources: &[Source]) {
-        let wanted = scene::captures_shown(sources);
+        let mut wanted = scene::captures_shown(sources);
         self.screens.retain(|key, _| wanted.contains(key));
+        for key in self.held.iter().filter(|key| wanted.remove(*key)) {
+            let screen = self.screens.entry(key.clone()).or_default();
+            screen.frame.clone_from(&self.game);
+        }
         let Some(opener) = &mut self.opener else {
             return;
         };
@@ -346,12 +392,7 @@ where
             let Some((kind, target)) = scene::capture_of(&key) else {
                 continue;
             };
-            let screen = self.screens.entry(key.clone()).or_insert(Screen {
-                capture: None,
-                frame: None,
-                failed: None,
-                told: false,
-            });
+            let screen = self.screens.entry(key.clone()).or_default();
             let due = screen
                 .failed
                 .is_none_or(|at| now.saturating_since(at) >= CAPTURE_RETRY);
@@ -360,11 +401,11 @@ where
                     Ok(capture) => {
                         screen.capture = Some(capture);
                         screen.failed = None;
-                        screen.told = false;
                     }
                     Err(error) => {
-                        // Told once until it opens: an app closed for an hour would
-                        // otherwise fill the log every few seconds.
+                        // Told once until it shows: an app closed for an hour, or a
+                        // card left unplugged, which opens and fails its first frame,
+                        // would otherwise fill the log every few seconds.
                         if !std::mem::replace(&mut screen.told, true) {
                             tracing::warn!(%key, %error, "not captured");
                         }
@@ -374,10 +415,15 @@ where
             }
             if let Some(capture) = &mut screen.capture {
                 match capture.latest() {
-                    Ok(Some(frame)) => screen.frame = Some(frame),
+                    Ok(Some(frame)) => {
+                        screen.frame = Some(frame);
+                        screen.told = false;
+                    }
                     Ok(None) => {}
                     Err(error) => {
-                        tracing::info!(%key, %error, "capture stopped");
+                        if !std::mem::replace(&mut screen.told, true) {
+                            tracing::warn!(%key, %error, "capture stopped");
+                        }
                         screen.capture = None;
                         screen.frame = None;
                         screen.failed = Some(now);
@@ -403,6 +449,37 @@ where
     }
 }
 
+/// Each text source's last drawing and its key, by its place in the scene: shown
+/// while changed words are drawn again, so they never drop out of a frame.
+type Drawn = BTreeMap<usize, (String, Stamped<Bgra>)>;
+
+/// Puts each text's last drawing among the `images` while its new one is made. One
+/// changed while nobody sees it has none: its old words would be recorded when it
+/// shows again.
+fn stand_in(texts: &mut Drawn, sources: &[Source], images: &mut BTreeMap<String, Stamped<Bgra>>) {
+    texts.retain(|index, (drawn, _)| {
+        sources.get(*index).is_some_and(|s| {
+            let seen = s.visible && s.opacity > 0.0;
+            s.kind == Kind::Text && (seen || s.text_key().as_ref() == Some(drawn))
+        })
+    });
+    for (index, source) in sources.iter().enumerate() {
+        let Some(key) = source.text_key() else {
+            continue;
+        };
+        match images.get(&key) {
+            Some(drawn) => {
+                texts.insert(index, (key, drawn.clone()));
+            }
+            None => {
+                if let Some((_, last)) = texts.get(&index) {
+                    images.insert(key, last.clone());
+                }
+            }
+        }
+    }
+}
+
 impl<C, K> CaptureSource for Composed<C, K>
 where
     C: CaptureSource,
@@ -424,30 +501,14 @@ where
         let Some(game) = &self.game else {
             return Ok(None);
         };
-        let webcam = self.stage.webcam();
+        let webcam = self.stage.webcam_in(&sources);
         let mut images = self.stage.images();
         for source in sources.iter().filter(|s| s.kind == Kind::Color) {
             images
                 .entry(color_key(&source.color))
                 .or_insert_with(|| color_pixel(&source.color));
         }
-        self.texts
-            .retain(|index, _| sources.get(*index).is_some_and(|s| s.kind == Kind::Text));
-        for (index, source) in sources.iter().enumerate() {
-            let Some(key) = source.text_key() else {
-                continue;
-            };
-            match images.get(&key) {
-                Some(drawn) => {
-                    self.texts.insert(index, drawn.clone());
-                }
-                None => {
-                    if let Some(last) = self.texts.get(&index) {
-                        images.insert(key, last.clone());
-                    }
-                }
-            }
-        }
+        stand_in(&mut self.texts, &sources, &mut images);
         let shown: BTreeMap<String, C::Image> = self
             .screens
             .iter()
@@ -476,8 +537,9 @@ where
             sources: &sources,
         };
         let screens = &self.screens;
+        let game_shown = self.game_shown;
         let layers = scene::layers(&sources, self.output, |index, source| match source.kind {
-            Kind::Game => Some(game_size),
+            Kind::Game => game_shown.then_some(game_size),
             Kind::Display | Kind::Window | Kind::Video | Kind::Device => source
                 .capture_key()
                 .and_then(|key| screens.get(&key))
@@ -502,6 +564,7 @@ where
         });
         self.passthrough = scene::is_passthrough(&layers, self.output, game_size);
         if self.passthrough {
+            self.compositor.release();
             return Ok(Some(game.clone()));
         }
         let live = Live {
@@ -521,19 +584,22 @@ where
         }))
     }
 
-    fn thumbnail(&mut self, image: &Self::Image) -> Option<Bgra> {
+    fn thumbnail(&mut self, image: &Self::Image) -> Option<Reading> {
         self.capture.thumbnail(image)
     }
 
-    fn source_thumbnail(&mut self) -> Option<Bgra> {
+    fn source_thumbnail(&mut self) -> Option<Reading> {
         let image = self.game.as_ref()?.image.clone();
         self.capture.thumbnail(&image)
     }
 
-    fn capture_thumbnail(&mut self, key: &str) -> Option<Bgra> {
+    fn capture_thumbnail(&mut self, key: &str) -> Option<Reading> {
         let screen = self.screens.get_mut(key)?;
         let image = screen.frame.as_ref()?.image.clone();
-        screen.capture.as_mut()?.thumbnail(&image)
+        match screen.capture.as_mut() {
+            Some(capture) => capture.thumbnail(&image),
+            None => self.capture.thumbnail(&image),
+        }
     }
 }
 

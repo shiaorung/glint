@@ -25,6 +25,8 @@ use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
 
+use crate::calendar::DAY_MS;
+use crate::config::limits::FPS;
 use crate::mixer::{Own, Strip};
 use crate::scene::{Anchor, Border, Bounds, Crop, Kind, Mask, Placement, Shape, Source, Transform};
 use crate::schema::{Format, Migration, Schema, adds_only};
@@ -64,9 +66,9 @@ impl Output {
     }
 
     /// The size and rate to encode at, given the size of the display the game is on
-    /// and the config's rate. Sizes are even (the encoders need it) and within range;
-    /// a size given on one axis only keeps the display's aspect. The scene fits the
-    /// game into it.
+    /// and the config's rate. Sizes are even (the encoders need it) and within range,
+    /// and the rate is within the one the settings allow; a size given on one axis
+    /// only keeps the display's aspect. The scene fits the game into it.
     pub fn resolve(&self, display: (u32, u32), config_fps: u32) -> (u32, u32, u32) {
         let (ww, wh) = (display.0.max(2), display.1.max(2));
         let (w, h) = match (self.width, self.height) {
@@ -76,8 +78,13 @@ impl Output {
             (w, h) => (w, h),
         };
         let even = |v: u32| (v.clamp(MIN_SIDE, MAX_SIDE)) & !1;
+        (even(w), even(h), self.rate(config_fps))
+    }
+
+    /// The rate to encode at, whatever the size: within the one the settings allow.
+    pub fn rate(&self, config_fps: u32) -> u32 {
         let fps = if self.fps == 0 { config_fps } else { self.fps };
-        (even(w), even(h), fps.max(1))
+        fps.clamp(FPS.0, FPS.1)
     }
 }
 
@@ -105,6 +112,15 @@ pub fn recording_canvas(
     game: (u32, u32),
 ) -> (u32, u32) {
     display.or(held).unwrap_or(game)
+}
+
+/// The rate a capture records at: the buffer's, `held`, where the capture carries it
+/// on, as a stream of another rate would empty it; else the one `asked` for, but never
+/// above the display's `refresh`, whose pictures would only repeat. Windows says 59
+/// for a display at 59.94 Hz, so one above what it says is the display's own rate.
+pub fn recording_rate(asked: u32, refresh: Option<u32>, held: Option<u32>) -> u32 {
+    let shown = refresh.filter(|hz| asked > hz.saturating_add(1));
+    held.or(shown).unwrap_or(asked)
 }
 
 fn scale(value: u32, num: u32, den: u32) -> u32 {
@@ -191,6 +207,19 @@ pub enum Change {
 }
 
 impl Profile {
+    /// This profile with every number finite: one that is not (a client sent it
+    /// so) takes its default, so the file it is saved in loads again.
+    pub fn finite(mut self) -> Profile {
+        self.scenes
+            .iter_mut()
+            .flat_map(|scene| scene.sources.iter_mut())
+            .for_each(crate::scene::Source::make_finite);
+        self.mixer
+            .iter_mut()
+            .for_each(|own| own.strip.make_finite());
+        self
+    }
+
     /// A game's profile, starting from the default's look.
     pub fn for_game(exe: impl Into<String>, name: impl Into<String>, from: &Profile) -> Self {
         Self {
@@ -272,6 +301,9 @@ pub struct Seen {
     pub exe: String,
     /// The game's name as shown, from detection.
     pub name: String,
+    /// When it was last captured, ms since 1970 UTC: 0 until the service next
+    /// dates it (each capture leaves it undated; see [`Profiles::age`]).
+    pub last: i64,
 }
 
 /// Every profile.
@@ -287,11 +319,23 @@ pub struct Profiles {
     /// Games captured by the display they are on, not their window: their window
     /// could not be captured and the overlay's offer was taken. By exe.
     pub display: Vec<String>,
+    /// Games with their own profile taken off the games Studio offers. Each
+    /// comes back, its profile intact, when it is captured again. By exe.
+    pub hidden: Vec<String>,
 }
 
 impl Profiles {
     /// The most games [`Profiles::seen`] remembers.
     pub const SEEN_MAX: usize = 16;
+
+    /// How long a game seen without its own profile stays after its last
+    /// capture: 30 days.
+    pub const SEEN_FOR_MS: i64 = 30 * DAY_MS;
+
+    /// Whether `exe` (compared without case) has its own profile.
+    pub fn laid_out(&self, exe: &str) -> bool {
+        self.games.iter().any(|p| p.exe.eq_ignore_ascii_case(exe))
+    }
 
     /// Whether `exe` (compared without case) is captured by its display.
     pub fn by_display(&self, exe: &str) -> bool {
@@ -313,15 +357,17 @@ impl Profiles {
     }
 
     /// `exe` (named `name`) was just captured: it moves to the front of
-    /// [`Profiles::seen`]. Returns whether anything changed, so the file is written
-    /// only when a different game starts.
+    /// [`Profiles::seen`], undated until [`Profiles::age`] dates it, and is no
+    /// longer hidden. Returns whether anything changed, so the file is written only
+    /// then: a game captured again, already first and undated, changes nothing.
     pub fn saw(&mut self, exe: &str, name: &str) -> bool {
         if exe.is_empty() {
             return false;
         }
+        let shown = self.unhide(exe);
         let first = self.seen.first();
-        if first.is_some_and(|s| s.exe.eq_ignore_ascii_case(exe) && s.name == name) {
-            return false;
+        if first.is_some_and(|s| s.exe.eq_ignore_ascii_case(exe) && s.name == name && s.last == 0) {
+            return shown;
         }
         self.seen.retain(|s| !s.exe.eq_ignore_ascii_case(exe));
         self.seen.insert(
@@ -329,22 +375,85 @@ impl Profiles {
             Seen {
                 exe: exe.to_owned(),
                 name: name.to_owned(),
+                last: 0,
             },
         );
         self.seen.truncate(Self::SEEN_MAX);
         true
     }
 
+    /// Takes `exe` off the games Studio offers: it leaves [`Profiles::seen`] and,
+    /// with its own profile, is hidden, the profile kept. Returns whether
+    /// anything changed.
+    pub fn forget(&mut self, exe: &str) -> bool {
+        let before = self.seen.len();
+        self.seen.retain(|s| !s.exe.eq_ignore_ascii_case(exe));
+        let mut changed = self.seen.len() != before;
+        if self.laid_out(exe) && !self.hidden.iter().any(|e| e.eq_ignore_ascii_case(exe)) {
+            self.hidden.push(exe.to_owned());
+            changed = true;
+        }
+        changed
+    }
+
+    /// Dates the games seen at `now_unix_ms` and lets the old go. An undated game
+    /// is dated now. The game being captured (`playing`) is dated again once a day
+    /// of its date has passed. A game without its own profile, not captured for
+    /// [`Profiles::SEEN_FOR_MS`], leaves [`Profiles::seen`]. A game with its own
+    /// profile, or the one being captured, always stays. Returns whether anything
+    /// changed, so the file is written only then. While the clock is not `believed`
+    /// (it just jumped), nothing leaves; a date from a clock that was ahead is put
+    /// right once it is.
+    pub fn age(&mut self, now_unix_ms: i64, believed: bool, playing: Option<&str>) -> bool {
+        let mut changed = false;
+        for seen in &mut self.seen {
+            let live = playing.is_some_and(|p| p.eq_ignore_ascii_case(&seen.exe));
+            let ahead = believed && seen.last > now_unix_ms;
+            let dated = now_unix_ms.saturating_sub(seen.last) < DAY_MS;
+            if seen.last == 0 || ahead || (live && !dated) {
+                seen.last = now_unix_ms;
+                changed = true;
+            }
+        }
+        let before = self.seen.len();
+        let games = std::mem::take(&mut self.seen);
+        self.seen = games
+            .into_iter()
+            .filter(|s| {
+                !believed
+                    || self.laid_out(&s.exe)
+                    || now_unix_ms.saturating_sub(s.last) < Self::SEEN_FOR_MS
+            })
+            .collect();
+        changed || self.seen.len() != before
+    }
+
+    /// `exe` is offered again; whether it was hidden.
+    fn unhide(&mut self, exe: &str) -> bool {
+        let before = self.hidden.len();
+        self.hidden.retain(|e| !e.eq_ignore_ascii_case(exe));
+        self.hidden.len() != before
+    }
+
     /// Every game Studio can edit, the most recently captured first: those seen,
-    /// then any other with its own profile. Each once (exe compared without case).
+    /// then any other with its own profile, but not those hidden. Each once (exe
+    /// compared without case).
     pub fn known(&self) -> Vec<Seen> {
         let mut out: Vec<Seen> = Vec::new();
         let others = self.games.iter().map(|p| Seen {
             exe: p.exe.clone(),
             name: p.name.clone(),
+            last: 0,
         });
         for game in self.seen.iter().cloned().chain(others) {
-            if !game.exe.is_empty() && !out.iter().any(|o| o.exe.eq_ignore_ascii_case(&game.exe)) {
+            let hidden = self
+                .hidden
+                .iter()
+                .any(|e| e.eq_ignore_ascii_case(&game.exe));
+            if !game.exe.is_empty()
+                && !hidden
+                && !out.iter().any(|o| o.exe.eq_ignore_ascii_case(&game.exe))
+            {
                 out.push(game);
             }
         }
@@ -412,7 +521,7 @@ impl Profiles {
 
 impl Schema for Profiles {
     const NAME: &'static str = "profiles";
-    const VERSION: u32 = 13;
+    const VERSION: u32 = 14;
     const FORMAT: Format = Format::Toml;
     const MIGRATIONS: &'static [Migration] = &[
         adds_only,  // v2: `seen`, the games captured; none in a v1 file
@@ -428,6 +537,10 @@ impl Schema for Profiles {
         v11_to_v12, // v12
         // v13: every source's transform, centered and free, and
         // its placement's box width, unused until it has a bounding box.
+        adds_only,
+        // v14: when each game seen was last captured, undated (dated at the
+        // service's next tick, so a v13 game stays 30 days from then); no game
+        // hidden.
         adds_only,
     ];
 
@@ -520,13 +633,16 @@ impl Schema for Profiles {
                 Seen {
                     exe: "Other.exe".into(),
                     name: "Other".into(),
+                    last: 1_766_000_000_000,
                 },
                 Seen {
                     exe: "Game.exe".into(),
                     name: "Game".into(),
+                    last: 0,
                 },
             ],
             display: vec!["Fortress.exe".into()],
+            hidden: vec!["Retired.exe".into()],
         }
     }
 }
@@ -694,9 +810,90 @@ mod tests {
         profiles.seen.push(Seen {
             exe: "GAME.exe".into(),
             name: "Again".into(),
+            last: 0,
         });
         let names: Vec<_> = profiles.known().into_iter().map(|s| s.name).collect();
         assert_eq!(names, ["Other", "Game", "Third"]);
+    }
+
+    #[test]
+    fn a_game_seen_is_dated_and_leaves_after_30_days_unless_laid_out_or_playing() {
+        let now = 1_766_000_000_000;
+        let mut profiles = Profiles::default();
+        profiles.saw("plain.exe", "Plain");
+        profiles.saw("laid.exe", "Laid");
+        profiles.saw("live.exe", "Live");
+        let laid = Profile::for_game("laid.exe", "Laid", &profiles.default);
+        profiles.games.push(laid);
+        assert!(
+            profiles.seen.iter().all(|s| s.last == 0),
+            "undated when seen"
+        );
+        assert!(profiles.age(now, true, Some("live.exe")));
+        assert!(
+            profiles.seen.iter().all(|s| s.last == now),
+            "dated at the tick"
+        );
+        assert!(
+            !profiles.age(now + 1, true, Some("live.exe")),
+            "nothing to write"
+        );
+        // A day on, the live game is dated again; the rest keep their date.
+        assert!(profiles.age(now + DAY_MS, true, Some("LIVE.exe")));
+        assert_eq!(profiles.seen[0].last, now + DAY_MS);
+        assert_eq!(profiles.seen[2].last, now);
+        // 30 days after its capture, the plain game goes; the laid out stays,
+        // and so does a game being captured, however old its date.
+        let later = now + Profiles::SEEN_FOR_MS;
+        profiles.seen[0].last = now;
+        // A clock that just jumped makes nothing leave.
+        profiles.age(later, false, None);
+        assert_eq!(profiles.seen.len(), 3);
+        assert!(profiles.age(later, true, Some("live.exe")));
+        let left: Vec<_> = profiles.seen.iter().map(|s| s.exe.as_str()).collect();
+        assert_eq!(left, ["live.exe", "laid.exe"]);
+        // The clock was a year ahead when this was dated: put right with it.
+        assert!(profiles.age(now, true, None));
+        assert!(profiles.seen.iter().all(|s| s.last == now));
+        // Captured again: undated, so the next tick dates it from then.
+        assert!(profiles.saw("laid.exe", "Laid"));
+        assert_eq!(profiles.seen[0].last, 0);
+        assert!(!profiles.saw("laid.exe", "Laid"), "already first, undated");
+    }
+
+    #[test]
+    fn a_v13_file_is_dated_at_the_first_tick_and_nothing_leaves() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/schemas/profiles/v13.toml");
+        let text = std::fs::read_to_string(path).expect("fixture");
+        let mut profiles = crate::schema::load::<Profiles>(&text).expect("loads").value;
+        let seen = profiles.seen.len();
+        assert!(seen > 0 && profiles.seen.iter().all(|s| s.last == 0));
+        assert!(profiles.hidden.is_empty());
+        assert!(profiles.age(1_766_000_000_000, true, None));
+        assert_eq!(
+            profiles.seen.len(),
+            seen,
+            "a year's clock does not empty it"
+        );
+    }
+
+    #[test]
+    fn a_forgotten_game_leaves_and_one_laid_out_hides_until_captured() {
+        let mut profiles = Profiles::default();
+        profiles.saw("plain.exe", "Plain");
+        profiles.saw("laid.exe", "Laid");
+        let laid = Profile::for_game("laid.exe", "Laid", &profiles.default);
+        profiles.games.push(laid);
+        assert!(profiles.forget("PLAIN.exe"));
+        assert!(profiles.forget("laid.exe"));
+        assert!(!profiles.forget("laid.exe"), "once");
+        assert!(profiles.known().is_empty());
+        assert!(profiles.laid_out("laid.exe"), "its profile kept");
+        assert!(profiles.saw("laid.exe", "Laid"));
+        let names: Vec<_> = profiles.known().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["Laid"], "back when captured");
+        assert!(profiles.hidden.is_empty());
     }
 
     #[test]
@@ -848,6 +1045,23 @@ mod tests {
     }
 
     #[test]
+    fn a_rate_typed_into_the_file_stays_in_the_settings_range() {
+        let rate = |fps| {
+            Output {
+                fps,
+                ..Output::default()
+            }
+            .resolve((1920, 1080), 60)
+            .2
+        };
+        assert_eq!(rate(u32::MAX), 360);
+        assert_eq!(rate(100_000), 360);
+        assert_eq!(rate(1), 10);
+        assert_eq!(rate(0), 60);
+        assert_eq!(rate(240), 240);
+    }
+
+    #[test]
     fn every_game_records_against_the_main_display() {
         use crate::ipc::Display;
         let display = |name: &str, width, height, primary| Display {
@@ -886,6 +1100,20 @@ mod tests {
     }
 
     #[test]
+    fn a_rate_is_the_buffer_s_else_as_asked_up_to_the_display_s() {
+        assert_eq!(recording_rate(120, Some(144), None), 120);
+        assert_eq!(recording_rate(120, Some(60), None), 60);
+        assert_eq!(recording_rate(120, None, None), 120);
+        // A display at 59.94 or 119.88 Hz shows 60 or 120.
+        assert_eq!(recording_rate(60, Some(59), None), 60);
+        assert_eq!(recording_rate(120, Some(119), None), 120);
+        assert_eq!(recording_rate(60, Some(58), None), 58);
+        // The buffer goes on, on a slower display and on a faster one.
+        assert_eq!(recording_rate(120, Some(60), Some(120)), 120);
+        assert_eq!(recording_rate(120, Some(144), Some(60)), 60);
+    }
+
+    #[test]
     fn output_resolves_against_the_display() {
         let display = (2560, 1440);
         assert_eq!(Output::default().resolve(display, 60), (2560, 1440, 60));
@@ -902,7 +1130,7 @@ mod tests {
         assert_eq!(odd.resolve(display, 60), (1278, MAX_SIDE, 144));
         assert_eq!(
             Output::default().resolve((1, 1), 0),
-            (MIN_SIDE, MIN_SIDE, 1)
+            (MIN_SIDE, MIN_SIDE, FPS.0)
         );
     }
 }

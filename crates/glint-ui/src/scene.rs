@@ -1084,6 +1084,8 @@ pub enum Ink {
     Line,
     /// The window background.
     Background,
+    /// The black behind a clip full screen.
+    Theatre,
     /// The close button under the pointer.
     Close,
     /// The glyph on it.

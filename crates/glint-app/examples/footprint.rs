@@ -119,17 +119,17 @@ fn main() {
         let layout = Layout::new(app, size, &tokens);
         let scene = view(app, &layout, now, &tokens, Theme::Dark, 1.0, fonts);
         let built = started.elapsed().as_secs_f64() * 1000.0;
-        let sky = scene.sky;
         let viewport = Viewport {
             x: 0.0,
             y: 0.0,
             scale: 1.0,
         };
         let input = FrameInput {
+            sky: scene.sky,
             scenes: &[(scene, viewport)],
             overlay: &[],
-            sky,
             scale: 1.0,
+            now,
             stand_ins: false,
         };
         let started = Instant::now();
@@ -179,7 +179,7 @@ fn main() {
     report("live", &stop, &gpu);
     if let Some(timer) = renderer.timer.as_mut() {
         timer.after_submit(&gpu.device);
-        let mut ms = std::mem::take(&mut timer.samples);
+        let mut ms: Vec<f64> = timer.take().map(|t| t.ms).collect();
         ms.sort_by(f64::total_cmp);
         if let Some(median) = ms.get(ms.len() / 2) {
             println!(

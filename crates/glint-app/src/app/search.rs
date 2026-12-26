@@ -100,20 +100,23 @@ impl App {
     }
 
     /// Ctrl+K: the Island becomes the search, with nothing typed. A menu or a
-    /// popover closes; the Island, if open, gives way to it.
+    /// popover closes, and what was typed is kept; the Island, if open, gives way to
+    /// it.
     pub(super) fn open_search(
         &mut self,
         now: Timestamp,
         tokens: &Tokens,
         layout: &Layout,
     ) -> Vec<Cmd> {
+        let mut out = self.keep_typed(now);
         let entries = self.searchable(layout, tokens);
         self.menu = None;
         self.popover = None;
         self.island.set_open(false, now, tokens, true);
         self.island.held = false;
         self.palette.open(entries, now, tokens);
-        vec![Cmd::Cue(cue::SELECT)]
+        out.push(Cmd::Cue(cue::SELECT));
+        out
     }
 
     /// The keys while the search is open: it takes them all. Up and Down (and Tab)
@@ -145,10 +148,7 @@ impl App {
         if !self.palette.open {
             return false;
         }
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
-        if !text.is_empty() {
-            self.palette.typed(&text, tokens);
-        }
+        self.palette.typed(text, tokens);
         true
     }
 
@@ -176,7 +176,11 @@ impl App {
     /// on it; a source selected, with its glint pass; a clip selected in the
     /// library, scrolled to, with its glint pass (anything hiding it put aside).
     fn search_go(&mut self, now: Timestamp, tokens: &Tokens, layout: &Layout) -> Vec<Cmd> {
-        let Some(goal) = self.palette.chosen().map(|e| e.goal.clone()) else {
+        let Some((goal, name)) = self
+            .palette
+            .chosen()
+            .map(|e| (e.goal.clone(), e.name.clone()))
+        else {
             return Vec::new();
         };
         let reduced = self.reduced;
@@ -188,7 +192,23 @@ impl App {
             Goal::Source(_) => Tab::Studio,
             Goal::Clip(_) => Tab::Clips,
         };
+        // A source was found in the layout Studio is on: it opens on that one.
+        let stays = self.stays.take_if(|_| matches!(goal, Goal::Source(_)));
         out.extend(self.switch(tab, true, now, tokens));
+        self.stays = self.stays.take().or(stays);
+        // What went while the search was open is not gone to, nor what took its place.
+        let there = match &goal {
+            Goal::Source(i) => (self.studio.profile.sources().get(*i))
+                .is_some_and(|s| crate::studio_view::source_face(self, s).1 == name),
+            Goal::Clip(id) => self.clips.index.get(id).is_some(),
+            Goal::Tab(_) | Goal::Page(_) | Goal::Setting { .. } => true,
+        };
+        if !there {
+            if out.is_empty() {
+                out.push(Cmd::Cue(cue::FAILED));
+            }
+            return out;
+        }
         match goal {
             Goal::Tab(_) => {}
             Goal::Page(page) => {

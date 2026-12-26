@@ -36,6 +36,10 @@
 //!   only.
 //! - v27: how long the buffer is kept once capture stops, three
 //!   minutes. A new key only.
+//! - v28: the service's priority, Normal as before. A new key only.
+//! - v29: the PC's sound with the desktop, off. A new key only.
+//! - v30: whether the clip's picture has rounded corners, on. A new key only.
+//! - v31: whether the camera is also a file of its own, on. A new key only.
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -85,7 +89,7 @@ pub struct Config {
 
 impl Schema for Config {
     const NAME: &'static str = "config";
-    const VERSION: u32 = 27;
+    const VERSION: u32 = 31;
     const FORMAT: Format = Format::Toml;
     const MIGRATIONS: &'static [Migration] = &[
         adds_only,  // v2: sections, every new key with a default
@@ -114,6 +118,10 @@ impl Schema for Config {
         v24_to_v25, // v25
         adds_only,  // v26: the overlay's orbit and Convergence, on
         adds_only,  // v27: how long the buffer is kept once capture stops
+        adds_only,  // v28: the service's priority, Normal as before
+        adds_only,  // v29: the PC's sound with the desktop, off
+        adds_only,  // v30: the clip's picture, rounded as before
+        adds_only,  // v31: the camera's own file, written as before
     ];
 
     fn example() -> Self {
@@ -123,12 +131,15 @@ impl Schema for Config {
             tracks: vec![1, 4],
             ..AppTrack::default()
         });
+        config.audio.desktop = true;
         config.audio.mic.mono = true;
         config.audio.mic.offset_ms = 40;
         config.audio.game.balance = -0.25;
         config.overlay.hidden.push("dropped".into());
         config.overlay.interact = "Ctrl+Shift".into();
         config.window.hidden = vec![Panel::Sources];
+        config.window.rounded = false;
+        config.webcam.separate = false;
         config.encode.height = 1080;
         config.encode.encoder = EncoderChoice::X264;
         config.encode.preset = Preset::Quality;
@@ -221,12 +232,40 @@ pub struct System {
     /// Ask GitHub Releases, at most once a day, whether a newer Glint exists. The
     /// request carries no identifiers; builds without a releases address never ask.
     pub update_check: bool,
+    /// How the service's work is scheduled against the game's, on the processor and
+    /// the graphics card alike.
+    pub priority: Priority,
 }
 
 impl Default for System {
     fn default() -> Self {
-        Self { update_check: true }
+        Self {
+            update_check: true,
+            priority: Priority::default(),
+        }
     }
+}
+
+/// The service's priority on the processor and the graphics card: capture,
+/// compositing, encoding and saving, and the encoder's own program where it runs
+/// as one. Windows' own names; Realtime is not offered, since it can starve the
+/// system itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Priority {
+    /// As any app: the game and Glint share alike.
+    #[default]
+    Normal,
+    /// Ahead of the game, so frames are captured and encoded on time when the game
+    /// takes the whole machine.
+    AboveNormal,
+    /// Further ahead still.
+    High,
+}
+
+impl Priority {
+    /// Every priority, in the order offered.
+    pub const ALL: [Priority; 3] = [Priority::Normal, Priority::AboveNormal, Priority::High];
 }
 
 /// How the app window lays out its panels.
@@ -290,6 +329,8 @@ pub struct Window {
     pub hidden: Vec<Panel>,
     /// How the Island opens.
     pub island: IslandOpens,
+    /// Whether the open clip's picture has rounded corners.
+    pub rounded: bool,
 }
 
 impl Default for Window {
@@ -300,6 +341,7 @@ impl Default for Window {
             arrangement: Arrangement::default(),
             hidden: vec![Panel::Sources],
             island: IslandOpens::default(),
+            rounded: true,
         }
     }
 }
@@ -363,8 +405,9 @@ pub struct Storage {
     pub clean: bool,
     /// While on, clips older than this many days go; 0: no age limit.
     pub clean_after_days: u32,
-    /// While on, the oldest clips go while all of them take more than this many
-    /// GB (2^30 bytes); 0: no size limit.
+    /// While on, the oldest clips go while all of them, starred ones too, take more
+    /// than this many GB (2^30 bytes); 0: no size limit. A clip whose time cannot be
+    /// told, like a video put in the folder by hand, is never taken and never counted.
     pub clean_over_gb: u32,
 }
 
@@ -579,7 +622,7 @@ fn unset_or_in(v: u32, (lo, hi): (u32, u32)) -> u32 {
 }
 
 /// `v` in `lo..=hi`, or `fallback` when it is not a number.
-fn finite_in(v: f32, (lo, hi): (f32, f32), fallback: f32) -> f32 {
+pub(crate) fn finite_in(v: f32, (lo, hi): (f32, f32), fallback: f32) -> f32 {
     if v.is_finite() {
         v.clamp(lo, hi)
     } else {
@@ -991,7 +1034,9 @@ impl Default for Encode {
     fn default() -> Self {
         Self {
             encoder: EncoderChoice::Auto,
-            codec: Codec::Hevc,
+            // H.264 plays on every Windows PC and in nearly every app a clip is sent
+            // to. Windows plays HEVC only with the Store's HEVC extension.
+            codec: Codec::H264,
             rate_control: RateControl::Cbr,
             bitrate_kbps: 0,
             max_bitrate_kbps: 0,
@@ -1178,6 +1223,8 @@ pub struct Audio {
     pub mic: Mic,
     /// Other apps, each its own track, by executable name.
     pub apps: Vec<AppTrack>,
+    /// With no game running, everything the PC plays, in the game's place.
+    pub desktop: bool,
 }
 
 impl Default for Audio {
@@ -1187,6 +1234,7 @@ impl Default for Audio {
             game: Track::default(),
             mic: Mic::default(),
             apps: Vec::new(),
+            desktop: false,
         }
     }
 }
@@ -1278,7 +1326,8 @@ pub struct Mic {
     pub offset_ms: u32,
     /// The clip's tracks it is in, 1 to 6.
     pub tracks: Vec<u8>,
-    /// Input device id; empty uses the Windows default input.
+    /// Input device, by the name Windows gives it (an id also works); empty uses
+    /// the Windows default input.
     pub device: String,
 }
 
@@ -1332,13 +1381,15 @@ impl Default for AppTrack {
     }
 }
 
-/// The raw webcam file. Off until turned on: the camera light should mean
+/// The camera, in the clip and as a file of its own. Off until turned on: the camera light should mean
 /// the user asked for it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Webcam {
-    /// Record the camera beside each clip.
+    /// The camera is on while a game is captured.
     pub enabled: bool,
+    /// Each clip also has the camera's whole picture as a video beside it.
+    pub separate: bool,
     /// Camera id; empty uses the first camera.
     pub device: String,
     /// Width, pixels.
@@ -1353,6 +1404,7 @@ impl Default for Webcam {
     fn default() -> Self {
         Self {
             enabled: false,
+            separate: true,
             device: String::new(),
             width: 1280,
             height: 720,
@@ -1392,7 +1444,7 @@ pub struct Games {
 #[cfg(test)]
 mod tests {
     use super::Panel;
-    use super::{Config, ReducedMotion, Storage, TrackRole, Volume, pick_camera};
+    use super::{Config, Encode, ReducedMotion, Storage, TrackRole, Volume, pick_camera};
     use crate::media::Codec;
     use crate::schema::{Schema, load, to_text};
 
@@ -1668,12 +1720,26 @@ exe = \"B.exe\"
     }
 
     #[test]
-    fn automatic_bitrate_matches_the_spike_at_1440p60() {
-        let encode = Config::default().encode;
-        assert_eq!(encode.codec, Codec::Hevc);
+    fn automatic_bitrate_matches_the_measured_hevc_at_1440p60() {
+        let encode = Encode {
+            codec: Codec::Hevc,
+            ..Encode::default()
+        };
         let bps = encode.bitrate(2560, 1440, 60);
         assert!((19_000_000..=21_000_000).contains(&bps), "{bps}");
         assert_eq!(encode.gop_frames(60), 60);
+    }
+
+    #[test]
+    fn clips_are_h264_unless_another_codec_is_chosen() {
+        let encode = Config::default().encode;
+        assert_eq!(encode.codec, Codec::H264);
+        // Half as many bits again as HEVC, for the same picture.
+        let bps = encode.bitrate(2560, 1440, 60);
+        assert!((29_000_000..=31_000_000).contains(&bps), "{bps}");
+        // A file written with HEVC keeps it.
+        let loaded = load::<Config>("version = 27\n[encode]\ncodec = \"hevc\"\n").unwrap();
+        assert_eq!(loaded.value.encode.codec, Codec::Hevc);
     }
 
     #[test]

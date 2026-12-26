@@ -481,6 +481,7 @@ impl Lab {
                 ..glint_ui::sky::Sky::default()
             },
             scale,
+            now,
         };
         let view = texture
             .texture
@@ -500,12 +501,10 @@ impl Lab {
         if let Some(bench) = self.bench.as_mut() {
             bench.cpu(cpu);
             if let Some(timer) = gfx.renderer.timer.as_mut() {
-                for sample in timer.samples.drain(..) {
-                    bench.gpu(sample);
+                for timing in timer.take() {
+                    bench.gpu(timing.ms);
                 }
             }
-        } else if let Some(timer) = gfx.renderer.timer.as_mut() {
-            timer.samples.clear();
         }
         if self.bench.is_none() {
             window.set_title(&self.title());

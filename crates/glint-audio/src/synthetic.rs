@@ -15,6 +15,10 @@ use crate::{AudioError, AudioSource, Block};
 /// The click's level: loud enough to find, below full scale.
 pub const CLICK: f32 = 0.5;
 
+/// Behind by more than this, the PC was asleep and nothing was captured: the device
+/// goes on from now. A test's fast clock never leaves a thread this far behind.
+const ASLEEP: Duration = Duration::from_secs(3600);
+
 /// The synthetic device.
 pub struct SyntheticAudio {
     clock: Arc<dyn Clock>,
@@ -65,6 +69,10 @@ impl AudioSource for SyntheticAudio {
         let now = self.clock.now();
         let mut out = Vec::new();
         let period = self.period.as_nanos().max(1);
+        if now.saturating_since(self.time_of(self.next)) > ASLEEP {
+            let awake = now.saturating_since(self.start).as_secs_f64() * self.device_rate;
+            self.next = awake as u64 / self.block as u64 * self.block as u64;
+        }
         loop {
             let end = self.next + self.block as u64;
             // A block is ready once its last frame has been captured.
@@ -127,5 +135,27 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert_eq!(clicks, [0, RATE as usize]);
+    }
+
+    #[test]
+    fn delivers_nothing_from_a_night_asleep() {
+        let clock = FakeClock::new();
+        let start = Timestamp::from_nanos(5_000_000_000);
+        clock.set(start);
+        let mut source = SyntheticAudio::new(
+            "test",
+            Arc::new(clock.clone()),
+            start,
+            Duration::from_secs(1),
+            0.0,
+        );
+        let night = Duration::from_secs(8 * 3600);
+        clock.advance(night);
+        assert!(source.read(Duration::ZERO).unwrap().is_empty());
+        clock.advance(Duration::from_millis(15));
+        let blocks = source.read(Duration::ZERO).unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].time, start + night);
+        assert_eq!(blocks[0].samples[0], CLICK, "still on whole seconds");
     }
 }

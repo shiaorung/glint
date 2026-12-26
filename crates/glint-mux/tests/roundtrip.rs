@@ -78,6 +78,10 @@ fn packets(codec: Codec, frames: u64) -> Vec<Packet> {
 }
 
 fn snapshot(codec: Codec, frames: u64, seconds: u64) -> glint_core::ring::Snapshot {
+    snapshot_of(codec, packets(codec, frames), seconds)
+}
+
+fn snapshot_of(codec: Codec, packets: Vec<Packet>, seconds: u64) -> glint_core::ring::Snapshot {
     let mut ring = RingBuffer::new(Limits {
         max_age: Duration::from_secs(60),
         max_bytes: usize::MAX,
@@ -89,7 +93,7 @@ fn snapshot(codec: Codec, frames: u64, seconds: u64) -> glint_core::ring::Snapsh
         fps: 10,
         color: glint_core::media::Color::default(),
     });
-    for p in packets(codec, frames) {
+    for p in packets {
         assert!(ring.push(p));
     }
     ring.snapshot(Duration::from_secs(seconds))
@@ -226,6 +230,67 @@ fn a_file_cut_after_any_fragment_still_parses() {
     assert!(cut.samples[0].sync);
 }
 
+/// `name`'s box around `body`.
+fn boxed(name: [u8; 4], body: &[u8]) -> Vec<u8> {
+    let size = u32::try_from(8 + body.len()).expect("small");
+    [&size.to_be_bytes()[..], &name, body].concat()
+}
+
+/// A box whose 64-bit size runs past the end of the file ends the walk. One sized
+/// to wrap round to an earlier box once sent the walk round for ever, and a
+/// describing box that size asked for more memory than there is.
+#[test]
+fn a_box_sized_past_the_end_ends_the_walk() {
+    let (_, clip) = write_clip(&snapshot(Codec::H264, 20, 10), &[], Vec::new()).unwrap();
+    let whole = mp4::read(&clip).unwrap().samples.len();
+    for name in [*b"free", *b"moof"] {
+        // A 16-byte box, then one whose size takes the walk back to it.
+        let back = 0u64.wrapping_sub(16).to_be_bytes();
+        let large = [&1u32.to_be_bytes()[..], &name, &back].concat();
+        let bytes = [clip.clone(), boxed(*b"free", &[0; 8]), large].concat();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let read = mp4::index(std::io::Cursor::new(bytes)).map(|f| f.samples.len());
+            let _ = tx.send(read);
+        });
+        let read = rx.recv_timeout(Duration::from_secs(5));
+        assert!(
+            matches!(read, Ok(Ok(n)) if n == whole),
+            "{name:?}: {read:?}"
+        );
+    }
+}
+
+/// A run of samples ends where the file does. A count with nothing behind it (no
+/// size per sample) once made billions of samples out of twelve bytes.
+#[test]
+fn a_run_of_samples_ends_where_the_file_does() {
+    let (_, clip) = write_clip(&snapshot(Codec::H264, 20, 10), &[], Vec::new()).unwrap();
+    let track = mp4::read(&clip).unwrap().track.id;
+    for size in [0u32, 1] {
+        // A fragment of the video track: a default sample size, and a run of
+        // 100 000 samples with no fields of their own.
+        let tfhd = [
+            &[0, 0, 0, 0x10][..],
+            &track.to_be_bytes(),
+            &size.to_be_bytes(),
+        ]
+        .concat();
+        let trun = [&[0u8; 4][..], &100_000u32.to_be_bytes()].concat();
+        let traf = [boxed(*b"tfhd", &tfhd), boxed(*b"trun", &trun)].concat();
+        let bytes = [clip.clone(), boxed(*b"moof", &boxed(*b"traf", &traf))].concat();
+        let end = bytes.len() as u64;
+        for file in [mp4::read(&bytes), mp4::index(std::io::Cursor::new(&bytes))] {
+            let samples = file.unwrap().samples;
+            let outside = samples
+                .iter()
+                .filter(|s| s.size == 0 || s.offset + u64::from(s.size) > end)
+                .count();
+            assert_eq!(outside, 0, "size {size}: {} samples", samples.len());
+        }
+    }
+}
+
 const CLICK: i16 = 20_000;
 
 /// A PCM ring whose stream starts at `origin` seconds and runs to 7 s, with a click
@@ -335,4 +400,245 @@ fn audio_tracks_line_up_with_video_to_the_sample() {
     // Audio is interleaved with video: every fragment carries both tracks.
     assert_eq!(file.fragments, 4);
     assert!(g.samples.windows(2).all(|w| w[0].offset < w[1].offset));
+}
+
+/// Where `clip`'s boxes say something: every byte but the samples' own, with
+/// each `mdat`'s header. A changed byte there reaches the reader's walk.
+fn structure(clip: &[u8]) -> Vec<usize> {
+    let mut at = 0;
+    let mut out = Vec::new();
+    while at + 8 <= clip.len() {
+        let size = u32::from_be_bytes([clip[at], clip[at + 1], clip[at + 2], clip[at + 3]]);
+        let end = match size {
+            0 => clip.len(),
+            n => (at + n as usize).min(clip.len()),
+        };
+        let body = if &clip[at + 4..at + 8] == b"mdat" {
+            (at + 16).min(end)
+        } else {
+            end
+        };
+        out.extend(at..body);
+        at = end.max(at + 8);
+    }
+    out
+}
+
+/// Clips with sound, changed at random where their boxes speak and cut short:
+/// read whole or by index, each reads or fails, never panics or runs on, and
+/// every sample it lists borrows bytes the file has.
+fn changed_clips_read_or_fail(cases: u32) {
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config, RngSeed, TestRunner};
+    for codec in [Codec::H264, Codec::Hevc] {
+        let snap = snapshot(codec, 55, 3);
+        let end = Timestamp::from_nanos(6_500_000_000);
+        let game = pcm_ring(0.5)
+            .cut(snap.packets[0].time, end)
+            .expect("sound for the clip");
+        let audio = [ClipAudio {
+            cut: &game,
+            name: "Game",
+            enabled: true,
+        }];
+        let (_, clip) = write_clip(&snap, &audio, Vec::new()).expect("a clip");
+        let spots = structure(&clip);
+        let mut runner = TestRunner::new(Config {
+            cases,
+            rng_seed: RngSeed::Fixed(0x6D70_3466),
+            failure_persistence: None,
+            ..Config::default()
+        });
+        let changes = proptest::collection::vec((0..spots.len(), any::<u8>()), 1..6);
+        let cut = proptest::option::of(0..clip.len());
+        runner
+            .run(&(changes, cut), |(changes, cut)| {
+                let mut bytes = clip.clone();
+                for (spot, byte) in changes {
+                    bytes[spots[spot]] = byte;
+                }
+                if let Some(cut) = cut {
+                    bytes.truncate(cut);
+                }
+                for file in [mp4::read(&bytes), mp4::index(std::io::Cursor::new(&bytes))]
+                    .into_iter()
+                    .flatten()
+                {
+                    let _ = file.duration_seconds();
+                    for sample in &file.samples {
+                        let data = file.sample_data(&bytes, sample);
+                        prop_assert!(data.len() <= bytes.len());
+                    }
+                    for track in &file.audio {
+                        let _ = track.duration_seconds();
+                    }
+                }
+                Ok(())
+            })
+            .expect("every changed clip reads or fails");
+    }
+}
+
+#[test]
+fn a_changed_clip_reads_or_fails() {
+    changed_clips_read_or_fail(256);
+}
+
+#[test]
+#[ignore = "a stress run: --ignored, in release for speed"]
+fn many_changed_clips_read_or_fail() {
+    changed_clips_read_or_fail(200_000);
+}
+
+/// Streams made at random (any keyframe spacing, frames of any size at uneven
+/// times, in either codec) and a clip of their newest seconds: the file keeps
+/// every packet the clip took, in order, at its own time, with its own keyframe
+/// flag and its own bytes last in its sample.
+fn random_streams_write_whole(cases: u32) {
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config, RngSeed, TestRunner};
+    let mut runner = TestRunner::new(Config {
+        cases,
+        rng_seed: RngSeed::Fixed(0x7374_7265),
+        failure_persistence: None,
+        ..Config::default()
+    });
+    let frame = (1u64..200, proptest::collection::vec(1u8..=255, 1..3000));
+    let stream = (
+        any::<bool>(),
+        1usize..40,
+        proptest::collection::vec(frame, 1..200),
+        1u64..30,
+    );
+    runner
+        .run(&stream, |(hevc, gop, frames, seconds)| {
+            let codec = if hevc { Codec::Hevc } else { Codec::H264 };
+            let sps = hevc_sps();
+            let mut ring = RingBuffer::new(Limits {
+                max_age: Duration::from_secs(60),
+                max_bytes: usize::MAX,
+            });
+            ring.begin(StreamInfo {
+                codec,
+                width: 1280,
+                height: 720,
+                fps: 60,
+                color: glint_core::media::Color::default(),
+            });
+            let mut at = 1_000_000_000u64;
+            for (i, (gap_ms, payload)) in frames.iter().enumerate() {
+                at += gap_ms * 1_000_000;
+                let key = i % gop == 0;
+                // Each frame ends in a unit of its own bytes (type 17 in H.264,
+                // 0x11 >> 1 = 8 in HEVC: neither a slice nor a parameter set).
+                let mut own = vec![0x11];
+                own.extend_from_slice(payload);
+                let data = if hevc {
+                    let slice: &[u8] = &[if key { 0x26 } else { 0x02 }, 0x01, 0x80];
+                    let mut units = Vec::new();
+                    if key {
+                        units.extend([
+                            &[0x40u8, 0x01, 0x0c][..],
+                            sps.as_slice(),
+                            &[0x44, 0x01, 0xc1],
+                        ]);
+                    }
+                    units.extend([slice, own.as_slice()]);
+                    join_annex_b(units)
+                } else {
+                    let slice: &[u8] = &[if key { 0x65 } else { 0x41 }, 0x88, 0x80];
+                    let mut units = vec![&[0x09u8, 0xf0][..]];
+                    if key {
+                        units.extend([H264_SPS, H264_PPS]);
+                    }
+                    units.extend([slice, own.as_slice()]);
+                    join_annex_b(units)
+                };
+                ring.push(Packet {
+                    time: Timestamp::from_nanos(at),
+                    keyframe: key,
+                    data: Arc::from(data),
+                });
+            }
+            let Some(snap) = ring.snapshot(Duration::from_secs(seconds)) else {
+                return Ok(());
+            };
+            let (summary, bytes) = write_clip(&snap, &[], Vec::new())
+                .map_err(|e| TestCaseError::fail(e.to_string()))?;
+            prop_assert_eq!(summary.bytes as usize, bytes.len());
+            let file = mp4::read(&bytes).map_err(|e| TestCaseError::fail(e.to_string()))?;
+            prop_assert_eq!(file.samples.len(), snap.packets.len());
+            let first = snap.packets[0].time;
+            for (sample, packet) in file.samples.iter().zip(&snap.packets) {
+                prop_assert_eq!(sample.sync, packet.keyframe);
+                let ticks = packet.time.saturating_since(first).as_nanos() as u64
+                    * u64::from(TIMESCALE)
+                    / 1_000_000_000;
+                prop_assert!(
+                    sample.time.abs_diff(ticks) <= 1,
+                    "{} vs {}",
+                    sample.time,
+                    ticks
+                );
+                let own = split_annex_b(&packet.data).last().copied().unwrap_or(&[]);
+                prop_assert!(file.sample_data(&bytes, sample).ends_with(own));
+            }
+            Ok(())
+        })
+        .expect("every random stream writes whole");
+}
+
+#[test]
+fn a_random_stream_writes_whole() {
+    random_streams_write_whole(64);
+}
+
+#[test]
+#[ignore = "a stress run: --ignored, in release for speed"]
+fn many_random_streams_write_whole() {
+    random_streams_write_whole(5_000);
+}
+
+/// Windows' reader takes a file in pieces of 256 KiB, and ends one early whose last
+/// fragments' header lies across two of them: none does, wherever the fragments fall,
+/// and what is left free between them changes nothing that is read.
+#[test]
+fn no_fragment_header_lies_across_two_of_the_pieces_windows_reads() {
+    const PIECE: usize = 256 * 1024;
+    let mut left_free = 0;
+    for size in (3_000..60_000).step_by(1_777) {
+        let mut packets = packets(Codec::H264, 60);
+        for (i, packet) in packets.iter_mut().enumerate() {
+            // Supplemental data of no meaning, so the fragments are of any size.
+            let mut data = packet.data.to_vec();
+            data.extend([0, 0, 0, 1, 0x06]);
+            data.resize(data.len() + size + i * 31, 0xAB);
+            packet.data = Arc::from(data);
+        }
+        let snap = snapshot_of(Codec::H264, packets.clone(), 60);
+        let (_, bytes) = write_clip(&snap, &[], Vec::new()).expect("written");
+        let mut at = 0;
+        while at < bytes.len() {
+            let long = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+            match &bytes[at + 4..at + 8] {
+                // With the start of the data's own box, which follows it.
+                b"moof" => assert_eq!(at / PIECE, (at + long + 7) / PIECE, "at {at} of {size}"),
+                b"free" => left_free += 1,
+                _ => {}
+            }
+            at += long;
+        }
+        let file = mp4::read(&bytes).expect("reads");
+        assert_eq!(file.samples.len(), packets.len());
+        for (sample, packet) in file.samples.iter().zip(&packets) {
+            let data = file.sample_data(&bytes, sample);
+            assert!(data.ends_with(&packet.data[packet.data.len() - size..]));
+        }
+        // The index of keyframes points at the fragments.
+        assert_eq!(file.random_access.len(), 6);
+        for (_, offset) in &file.random_access {
+            assert_eq!(&bytes[*offset as usize + 4..][..4], b"moof");
+        }
+    }
+    assert!(left_free > 0, "none needed it: the test tries nothing");
 }

@@ -114,6 +114,7 @@ impl App {
         self.refiltered(now, layout, tokens, |clips| {
             clips.query.text.clear();
             clips.draft.clear();
+            clips.draft_fresh = false;
         });
         vec![Cmd::Cue(cue::SELECT)]
     }
@@ -223,7 +224,7 @@ impl App {
     /// Whether the library is what the Clips tab shows: no clip open, first run
     /// over.
     pub fn library_shown(&self) -> bool {
-        self.tab == Tab::Clips && self.first_run.is_none() && self.clips.opened.is_none()
+        self.tab == Tab::Clips && self.first_run.is_none() && self.clips.showing().is_none()
     }
 
     /// Whether the library is searched: typed in, or a query kept.

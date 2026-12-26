@@ -5,9 +5,13 @@
 use std::time::Duration;
 
 use glint_core::clock::Timestamp;
+use glint_core::edits::Grid;
 
 /// The speeds playback offers, slowest first. Sound plays at each, its pitch kept.
-pub const SPEEDS: [f32; 4] = [0.25, 0.5, 1.0, 2.0];
+pub const SPEEDS: [f32; 7] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+/// Where recorded speed is in [`SPEEDS`].
+const RECORDED: usize = 3;
 
 /// Play, pause, seek and speed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +24,8 @@ pub struct Transport {
     pub speed: f32,
     anchor: Duration,
     since: Timestamp,
+    /// When its clock was stopped, while it is.
+    pub(crate) held: Option<Timestamp>,
 }
 
 impl Default for Transport {
@@ -37,7 +43,27 @@ impl Transport {
             speed: 1.0,
             anchor: Duration::ZERO,
             since: Timestamp::ZERO,
+            held: None,
         }
+    }
+
+    /// Its own time at `now`: it stands while the transport is held.
+    fn clock(&self, now: Timestamp) -> Timestamp {
+        self.held.map_or(now, |held| held.min(now))
+    }
+
+    /// Stops its clock at `now`: nothing can show or sound the clip. Playing or
+    /// paused stays what it is, and what is asked meanwhile (a seek, a pause)
+    /// stands.
+    pub fn hold(&mut self, now: Timestamp) {
+        self.held.get_or_insert(now);
+    }
+
+    /// Its clock runs on from `now`, from the same place.
+    pub fn let_go(&mut self, now: Timestamp) {
+        let at = self.position(now);
+        self.held = None;
+        self.anchor_at(at, now);
     }
 
     /// The position at `now`, within the clip.
@@ -45,7 +71,8 @@ impl Transport {
         if !self.playing {
             return self.anchor.min(self.duration);
         }
-        let ran = now
+        let ran = self
+            .clock(now)
             .saturating_since(self.since)
             .mul_f64(f64::from(self.speed));
         (self.anchor + ran).min(self.duration)
@@ -58,7 +85,7 @@ impl Transport {
 
     fn anchor_at(&mut self, position: Duration, now: Timestamp) {
         self.anchor = position.min(self.duration);
-        self.since = now;
+        self.since = self.clock(now);
     }
 
     /// Plays from where it is; from the start when it had ended.
@@ -93,15 +120,15 @@ impl Transport {
         self.anchor_at(to, now);
     }
 
-    /// Pauses and moves by `frames` whole frames at `fps`, landing on a frame.
+    /// Pauses and moves by `frames` whole frames at `fps`, landing on a frame's own
+    /// time.
     pub fn step(&mut self, frames: i64, fps: u32, now: Timestamp) {
         self.pause(now);
-        let fps = u64::from(fps.max(1));
-        let frame_ns = 1_000_000_000 / fps;
-        let current = u64::try_from(self.anchor.as_nanos()).unwrap_or(u64::MAX) / frame_ns.max(1);
-        let target = (current as i64 + frames).max(0) as u64;
-        let last = u64::try_from(self.duration.as_nanos()).unwrap_or(u64::MAX) / frame_ns.max(1);
-        self.anchor = Duration::from_nanos(target.min(last.saturating_sub(1)) * frame_ns);
+        let grid = Grid::new(fps);
+        let frame = |t: Duration| grid.frame_at(u64::try_from(t.as_micros()).unwrap_or(u64::MAX));
+        let last = frame(self.duration).saturating_sub(1);
+        let target = frame(self.anchor).saturating_add_signed(frames).min(last);
+        self.anchor = Duration::from_micros(grid.time_of(target));
     }
 
     /// Plays at `speed` from now on (snapped to one of [`SPEEDS`]).
@@ -117,19 +144,16 @@ impl Transport {
 
     /// The next speed up (`faster`) or down, stopping at the ends.
     pub fn shift_speed(&mut self, faster: bool, now: Timestamp) {
-        let at = SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(2);
+        let at = SPEEDS
+            .iter()
+            .position(|s| *s == self.speed)
+            .unwrap_or(RECORDED);
         let next = if faster {
             (at + 1).min(SPEEDS.len() - 1)
         } else {
             at.saturating_sub(1)
         };
         self.set_speed(SPEEDS[next], now);
-    }
-
-    /// The speeds in turn, back to the slowest after the fastest (a click).
-    pub fn cycle_speed(&mut self, now: Timestamp) {
-        let at = SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(2);
-        self.set_speed(SPEEDS[(at + 1) % SPEEDS.len()], now);
     }
 
     /// At the end while playing: stops there. Call once a frame.
@@ -175,6 +199,24 @@ mod tests {
     }
 
     #[test]
+    fn held_it_stands_still_and_does_what_it_is_told() {
+        let mut t = Transport::new(Duration::from_secs(10));
+        t.play(at(0));
+        t.set_speed(2.0, at(1_000));
+        t.hold(at(2_000));
+        t.hold(at(5_000));
+        t.tick(at(60_000));
+        assert!(t.playing);
+        assert_eq!(ms(t.position(at(60_000))), 3_000);
+        t.toggle(at(61_000));
+        t.toggle(at(62_000));
+        t.seek(Duration::from_secs(4), at(63_000));
+        assert_eq!(ms(t.position(at(64_000))), 4_000);
+        t.let_go(at(65_000));
+        assert_eq!(ms(t.position(at(66_000))), 6_000, "on from there");
+    }
+
+    #[test]
     fn seek_keeps_playing_and_stays_inside_the_clip() {
         let mut t = Transport::new(Duration::from_secs(10));
         t.play(at(0));
@@ -191,15 +233,31 @@ mod tests {
         t.step(1, 60, at(1_010));
         assert!(!t.playing);
         // 1.010 s is inside frame 60; one on is frame 61.
-        assert_eq!(t.position(at(5_000)).as_nanos(), 61 * (1_000_000_000 / 60));
+        let frame = |n| Duration::from_micros(Grid::new(60).time_of(n));
+        assert_eq!(t.position(at(5_000)), frame(61));
         t.step(-1_000, 60, at(5_000));
         assert_eq!(t.position(at(5_000)), Duration::ZERO);
         t.step(1_000, 60, at(5_000));
-        assert_eq!(
-            t.position(at(5_000)).as_nanos(),
-            119 * (1_000_000_000 / 60),
-            "the last frame"
-        );
+        assert_eq!(t.position(at(5_000)), frame(119), "the last frame");
+    }
+
+    /// A click on the timeline, a cut and a snap put the playhead on a frame's own
+    /// time, rounded to the microsecond. From there an arrow moves one frame, and lands
+    /// on that frame's own time: a microsecond short would be the piece before a cut.
+    #[test]
+    fn a_step_from_any_frame_is_one_frame() {
+        for fps in [24, 30, 50, 60, 120, 144] {
+            let grid = Grid::new(fps);
+            let frame = |n| Duration::from_micros(grid.time_of(n));
+            let mut t = Transport::new(frame(40_000));
+            for n in (1..600).chain(39_000..39_600) {
+                for (by, to) in [(1, n + 1), (-1, n - 1)] {
+                    t.seek(frame(n), at(0));
+                    t.step(by, fps, at(0));
+                    assert_eq!(t.position(at(0)), frame(to), "{by} from {n} at {fps} fps");
+                }
+            }
+        }
     }
 
     #[test]
@@ -207,6 +265,7 @@ mod tests {
         let mut t = Transport::new(Duration::from_secs(60));
         t.play(at(0));
         assert!(t.audible());
+        assert_eq!(SPEEDS[RECORDED], 1.0);
         t.set_speed(0.4, at(2_000));
         assert_eq!(t.speed, 0.5);
         assert!(t.audible(), "its pitch kept");
@@ -216,10 +275,14 @@ mod tests {
             "2 s at 1x, then 2 s at 0.5x"
         );
         t.shift_speed(true, at(4_000));
-        t.shift_speed(true, at(4_000));
-        t.shift_speed(true, at(4_000));
+        assert_eq!(t.speed, 0.75, "the next step up");
+        for _ in 0..SPEEDS.len() {
+            t.shift_speed(true, at(4_000));
+        }
         assert_eq!(t.speed, 2.0, "stops at the fastest");
-        t.cycle_speed(at(4_000));
-        assert_eq!(t.speed, 0.25, "a click comes round");
+        for _ in 0..SPEEDS.len() {
+            t.shift_speed(false, at(4_000));
+        }
+        assert_eq!(t.speed, 0.25, "and at the slowest");
     }
 }

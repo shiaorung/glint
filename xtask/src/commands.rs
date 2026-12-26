@@ -382,14 +382,23 @@ type Var<'a> = (&'a str, &'a std::ffi::OsStr);
 /// a public repo holding only the installers.
 const RELEASES: &str = "shiaorung/glint";
 
-/// The flags every packaged build is made with: this machine's user folder, which
-/// Rust keeps in the source paths of what it compiles (a panic's location), is
-/// written `~`, so a published build names no one.
+/// So that a packaged Glint starts on any Windows. Visual C++'s runtime is linked into
+/// it: a freshly installed Windows has none, and the setup itself would not open.
+/// Windows' media libraries are loaded as they are first used, which its N editions
+/// have none of; a program that uses none of them is no matter for a warning (4199).
+/// `glint-pack` refuses programs built without these.
+const STARTS_ANYWHERE: &str = "-Ctarget-feature=+crt-static -Clink-arg=delayimp.lib \
+    -Clink-arg=/DELAYLOAD:mf.dll -Clink-arg=/DELAYLOAD:mfplat.dll \
+    -Clink-arg=/DELAYLOAD:mfreadwrite.dll -Clink-arg=/IGNORE:4199";
+
+/// The flags every packaged build is made with: [`STARTS_ANYWHERE`], and this machine's
+/// user folder, which Rust keeps in the source paths of what it compiles (a panic's
+/// location), is written `~`, so a published build names no one.
 fn published_flags() -> std::ffi::OsString {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
-    let mut flags = std::ffi::OsString::new();
+    let mut flags = std::ffi::OsString::from(STARTS_ANYWHERE);
     if let Some(home) = home.filter(|h| !h.is_empty()) {
-        flags.push("--remap-path-prefix=");
+        flags.push(" --remap-path-prefix=");
         flags.push(home);
         flags.push("=~");
     }

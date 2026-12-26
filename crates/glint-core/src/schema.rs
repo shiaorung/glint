@@ -184,9 +184,11 @@ pub fn load<T: Schema>(text: &str) -> Result<Loaded<T>, SchemaError> {
         })?;
     }
 
+    let mut doc = Value::Object(doc);
+    bound_floats(&mut doc);
     let mut unknown_keys = Vec::new();
     let mut record = |path: serde_ignored::Path<'_>| unknown_keys.push(path.to_string());
-    let ignored = serde_ignored::Deserializer::new(Value::Object(doc), &mut record);
+    let ignored = serde_ignored::Deserializer::new(doc, &mut record);
     let value = serde_path_to_error::deserialize(ignored).map_err(|error| SchemaError::Value {
         schema: T::NAME,
         path: error.path().to_string(),
@@ -197,6 +199,25 @@ pub fn load<T: Schema>(text: &str) -> Result<Loaded<T>, SchemaError> {
         from_version,
         unknown_keys,
     })
+}
+
+/// Takes a number past the largest 32-bit float as that largest one. A 32-bit
+/// field would read it as infinite and write it back as `inf`, a file that
+/// never loads again.
+fn bound_floats(value: &mut Value) {
+    match value {
+        Value::Number(n) => {
+            let largest = f64::from(f32::MAX);
+            if let Some(v) = n.as_f64().filter(|v| n.is_f64() && v.abs() > largest)
+                && let Some(bounded) = serde_json::Number::from_f64(largest.copysign(v))
+            {
+                *n = bounded;
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(bound_floats),
+        Value::Object(map) => map.values_mut().for_each(bound_floats),
+        Value::Null | Value::Bool(_) | Value::String(_) => {}
+    }
 }
 
 #[derive(Serialize)]
@@ -253,6 +274,13 @@ fn take_version<T: Schema>(doc: &mut Map<String, Value>) -> Result<u32, SchemaEr
             .filter(|version| *version >= 1)
             .ok_or(SchemaError::BadVersion { schema: T::NAME }),
     }
+}
+
+/// The version `text` was written as, if it is a document of schema `T` at all: an
+/// empty one is not.
+pub(crate) fn version_of<T: Schema>(text: &str) -> Option<u32> {
+    let mut doc = parse_table::<T>(text).ok().filter(|doc| !doc.is_empty())?;
+    take_version::<T>(&mut doc).ok()
 }
 
 /// Every key path in a document with the kind of value at it, for example
@@ -430,6 +458,34 @@ mod tests {
         const VERSION: u32 = 3;
         const FORMAT: Format = Format::Toml;
         const MIGRATIONS: &'static [Migration] = &[v1_to_v2, v2_to_v3];
+    }
+
+    /// A file with a 32-bit float.
+    #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Narrow {
+        x: f32,
+    }
+
+    impl Schema for Narrow {
+        const NAME: &'static str = "narrow";
+        const VERSION: u32 = 1;
+        const FORMAT: Format = Format::Toml;
+        const MIGRATIONS: &'static [Migration] = &[];
+    }
+
+    #[test]
+    fn a_number_too_large_for_its_field_saves_a_file_that_loads_again() {
+        for (text, x) in [
+            ("x = 1e308", f32::MAX),
+            ("x = -1e300", -f32::MAX),
+            ("x = 0.5", 0.5),
+        ] {
+            let loaded = load::<Narrow>(text).expect("loads").value;
+            assert_eq!(loaded.x, x, "{text}");
+            let saved = to_text(&loaded).expect("saves");
+            assert_eq!(load::<Narrow>(&saved).expect("loads again").value, loaded);
+        }
     }
 
     #[test]

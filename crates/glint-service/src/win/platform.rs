@@ -12,10 +12,10 @@ use glint_capture::wgc::{Target, Wgc};
 use glint_compose::d3d11::D3d11Compositor;
 use glint_compose::{Composed, Stage};
 use glint_core::clock::Clock;
-use glint_core::config::{CaptureMode, Config, Overlay as OverlaySettings};
+use glint_core::config::{CaptureMode, Config, Overlay as OverlaySettings, Priority};
 use glint_core::events::{Hud, OverlayEvent};
 use glint_core::hotkey::Hotkey;
-use glint_core::ipc::{HotkeyAction, Show};
+use glint_core::ipc::{EncoderOffer, HotkeyAction, Show};
 use glint_core::profiles::Profile;
 use glint_core::ring::RingBuffer;
 use glint_core::tokens::Tokens;
@@ -26,7 +26,6 @@ use glint_encode::gpu;
 use glint_overlay::board::Action;
 use glint_overlay::window::{Command, OverlayHandle, system_reduced_motion};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::Win32::UI::Shell::{
@@ -39,6 +38,7 @@ use windows::core::{HSTRING, w};
 
 use glint_audio::capture::Capture;
 use glint_capture::CaptureSource;
+use glint_capture::apart::Apart;
 use glint_capture::camera::Camera;
 use glint_core::audio_ring::AudioRing;
 use glint_core::config::{Encode, EncoderChoice, Webcam};
@@ -50,13 +50,13 @@ use std::time::Duration;
 use crate::audio::{self, AudioHandle, Track};
 use crate::pipeline::{Pace, Pipeline, PipelineError, PipelineHandle, spawn};
 use crate::service::{
-    AudioTarget, Event, Exporter, Platform, RunningApp, TrackSpec, TrayState, Usage, Window,
-    forward,
+    AudioTarget, Event, Exporter, FreeSpace, MainDisplay, Platform, RunningApp, TrackSpec,
+    TrayState, Usage, Window, forward,
 };
-use crate::webcam::{self, Camera as Recording, WebcamHandle};
+use crate::webcam::{self, Camera as Recording, Leaving, WebcamHandle};
 use crate::win::detect;
 use crate::win::gpu::EncoderLoad;
-use crate::win::shell::{Shared, WM_HOTKEYS, WM_OVERLAY_RETARGET, WM_QUIT_SHELL, WM_SET_TRAY};
+use crate::win::shell::{Shared, WM_HOTKEYS, WM_OVERLAY_RETARGET, WM_SET_TRAY};
 
 /// The platform, held by the control thread.
 pub struct WindowsPlatform {
@@ -75,6 +75,8 @@ pub struct WindowsPlatform {
     app_windows: Mutex<AppWindows>,
     /// The video capture devices as last listed, and when.
     devices: Arc<Mutex<Devices>>,
+    /// The audio inputs as last listed, and when.
+    inputs: Arc<Mutex<Devices>>,
     /// The apps with sound open as last listed, and when.
     sounding: Arc<Mutex<Sounding>>,
 }
@@ -95,17 +97,59 @@ struct Sounding {
 /// How long a list of the apps with sound open stands.
 const SOUNDING_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// The video capture devices, listed at most every [`DEVICES_EVERY`] on a thread of
-/// their own: Media Foundation can take a while to answer, and needs COM on the
-/// thread that asks.
+/// Devices by name (the video capture devices, or the audio inputs), listed at
+/// most every [`DEVICES_EVERY`] on a thread of their own: Windows can take a while
+/// to answer, and needs COM on the thread that asks.
 #[derive(Default)]
 struct Devices {
     listed: Option<(glint_core::clock::Timestamp, Vec<String>)>,
     listing: bool,
 }
 
-/// How long a list of the video capture devices stands.
+/// How long a list of the video capture devices, or of the audio inputs, stands.
 const DEVICES_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Lists `slot`'s devices again with `list`, on a thread named `name`, when its
+/// list is older than [`DEVICES_EVERY`] and none is being made.
+fn relist(
+    slot: &Arc<Mutex<Devices>>,
+    clock: &Arc<dyn Clock>,
+    name: &str,
+    list: fn() -> Vec<String>,
+) {
+    let Ok(mut devices) = slot.lock() else {
+        return;
+    };
+    let now = clock.now();
+    let stale = devices
+        .listed
+        .as_ref()
+        .is_none_or(|(at, _)| now.saturating_since(*at) >= DEVICES_EVERY);
+    if stale && !devices.listing {
+        devices.listing = true;
+        let (slot, clock) = (Arc::clone(slot), Arc::clone(clock));
+        let lister = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let names = list();
+                if let Ok(mut devices) = slot.lock() {
+                    devices.listed = Some((clock.now(), names));
+                    devices.listing = false;
+                }
+            });
+        if lister.is_err() {
+            devices.listing = false;
+        }
+    }
+}
+
+/// The names `slot` last listed; none before its first list.
+fn listed(slot: &Mutex<Devices>) -> Vec<String> {
+    slot.lock()
+        .ok()
+        .and_then(|d| d.listed.as_ref().map(|(_, names)| names.clone()))
+        .unwrap_or_default()
+}
 
 /// The apps with a window, listed at most every [`WINDOWS_EVERY`]: the status asks
 /// four times a second, and the list changes when an app opens or closes.
@@ -128,7 +172,7 @@ impl WindowsPlatform {
         // the thread that asks, and the status never waits on them.
         let _ = std::thread::Builder::new()
             .name("glint-encoders".into())
-            .spawn(|| gpu::offers().len());
+            .spawn(|| gpu::built_in().len());
         Self {
             hwnd: hwnd.0 as isize,
             shared,
@@ -138,6 +182,7 @@ impl WindowsPlatform {
             encoder_load: None,
             app_windows: Mutex::default(),
             devices: Arc::default(),
+            inputs: Arc::default(),
             sounding: Arc::default(),
         }
     }
@@ -192,33 +237,22 @@ impl WindowsPlatform {
         }
     }
 
-    /// The video capture devices listed again on a thread of their own when the
-    /// list is older than [`DEVICES_EVERY`]: it arrives for a later status.
+    /// The video capture devices and the audio inputs, each listed again on a
+    /// thread of its own when its list is older than [`DEVICES_EVERY`]: it arrives
+    /// for a later status.
     fn list_devices(&self) {
-        let Ok(mut devices) = self.devices.lock() else {
-            return;
-        };
-        let now = self.clock.now();
-        let stale = devices
-            .listed
-            .as_ref()
-            .is_none_or(|(at, _)| now.saturating_since(*at) >= DEVICES_EVERY);
-        if stale && !devices.listing {
-            devices.listing = true;
-            let (slot, clock) = (Arc::clone(&self.devices), Arc::clone(&self.clock));
-            let lister = std::thread::Builder::new()
-                .name("glint-devices".into())
-                .spawn(move || {
-                    let names = glint_capture::camera::cameras();
-                    if let Ok(mut devices) = slot.lock() {
-                        devices.listed = Some((clock.now(), names));
-                        devices.listing = false;
-                    }
-                });
-            if lister.is_err() {
-                devices.listing = false;
-            }
-        }
+        relist(
+            &self.devices,
+            &self.clock,
+            "glint-devices",
+            glint_capture::camera::cameras,
+        );
+        relist(
+            &self.inputs,
+            &self.clock,
+            "glint-inputs",
+            glint_audio::capture::inputs,
+        );
     }
 }
 
@@ -264,6 +298,7 @@ impl Platform for WindowsPlatform {
         target: &Window,
         config: &Config,
         profile: &Profile,
+        held: Option<u32>,
         stage: Arc<Stage>,
         ring: Arc<Mutex<RingBuffer>>,
         events: Sender<Event>,
@@ -274,19 +309,28 @@ impl Platform for WindowsPlatform {
         } else {
             target.monitor
         };
-        self.monitor = monitor;
-        if let Some(overlay) = &self.overlay {
-            overlay.send(Command::Monitor(monitor));
-        }
+        self.overlay_display(monitor);
         let capture_target = match config.capture.mode {
             CaptureMode::Window if !target.is_desktop() => Target::Window(target.handle),
             CaptureMode::Window | CaptureMode::Monitor => Target::Monitor(monitor),
         };
         let cursor = config.capture.cursor;
         let game = target.game();
+        let game_shown = target.shows_game(config.capture.desktop);
         let encode = config.encode.clone();
         let output = profile.output;
-        let displays: Vec<_> = detect::displays().into_iter().map(|(_, d)| d).collect();
+        let displays = detect::displays();
+        // The display captured, by the names a scene's display source may give it.
+        let captured = displays
+            .iter()
+            .filter(|(at, _)| capture_target == Target::Monitor(*at))
+            .flat_map(|(_, d)| {
+                let main = d.primary.then(String::new);
+                [Some(d.name.clone()), main].into_iter().flatten()
+            })
+            .filter_map(|name| glint_core::scene::Source::display(name).capture_key())
+            .collect();
+        let displays: Vec<_> = displays.into_iter().map(|(_, d)| d).collect();
         let canvas = glint_core::profiles::canvas(&displays);
         let refresh = detect::refresh_rate(monitor);
         let clock = Arc::clone(&self.clock);
@@ -298,28 +342,39 @@ impl Platform for WindowsPlatform {
                 // SAFETY: initializes WinRT for this thread; already-initialized is fine.
                 let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
                 let device = glint_capture::d3d::create_device()?;
-                let capture = Wgc::start(&device, capture_target, cursor, Arc::clone(&clock))?;
+                let output = output.with_defaults(encode.height, encode.fps);
+                let asked = output.rate(encode.fps);
+                let fps = glint_core::profiles::recording_rate(asked, refresh, held);
+                let capture = Wgc::start(&device, capture_target, cursor, fps, Arc::clone(&clock))?;
                 let (w, h) = capture.size();
                 if w < 16 || h < 16 {
                     return Err(PipelineError::Start(format!("source is {w}x{h}")));
                 }
-                // The profile's size and rate against the main display, or
-                // the frame the buffer holds, so a restart or the next game continues
-                // the buffer whatever the window's size; the rate
-                // never above the display's.
-                let output = output.with_defaults(encode.height, encode.fps);
+                // The profile's size against the main display, or the frame the buffer
+                // holds, so a restart or the next game continues the buffer whatever
+                // the window's size.
                 let held = ring.lock().ok().and_then(|r| r.held_size());
                 let canvas = glint_core::profiles::recording_canvas(canvas, held, (w, h));
-                let (ow, oh, fps) = output.resolve(canvas, encode.fps);
-                let fps = refresh.map_or(fps, |hz| fps.min(hz));
+                let (ow, oh, _) = output.resolve(canvas, encode.fps);
                 let settings = Settings::from_config(&encode, ow, oh, fps);
                 let encoder = gpu::open(&device, encode.encoder, settings)?;
+                // Windows' own encoder works on this thread, for milliseconds a frame,
+                // and x264 has each picture copied for it: that is not to be taken from
+                // a game.
+                if encoder.on_the_card() {
+                    super::priority::go_ahead();
+                }
+                // The size it takes, which may be smaller: a frame of another never
+                // fits it.
+                let taken = encoder.settings();
                 let compositor = D3d11Compositor::new(&device)
                     .map_err(|e| PipelineError::Start(e.to_string()))?
                     .with_filter(encode.filter);
                 let arrival = Arc::clone(&clock);
-                let source = Composed::new(capture, compositor, stage, (ow, oh))
-                    .with_captures(open_captures(&device, cursor, &clock), clock);
+                let source = Composed::new(capture, compositor, stage, (taken.width, taken.height))
+                    .with_game_shown(game_shown)
+                    .holding(captured)
+                    .with_captures(open_captures(&device, cursor, fps, &clock), clock);
                 Ok(Pipeline::new(source, encoder, ring, game, arrival))
             },
             forward(events, Event::Pipeline),
@@ -360,11 +415,14 @@ impl Platform for WindowsPlatform {
             move || {
                 let source = match target {
                     AudioTarget::ProcessTree(pid) => Capture::process_tree(pid, source_clock),
+                    // Not the service's own cues: they are not the desktop's.
+                    AudioTarget::Everything => Capture::all_but(std::process::id(), source_clock),
                     AudioTarget::Input(device) => Capture::input(&device, source_clock),
                     AudioTarget::Mix(_) => return Err("a mix has no device".into()),
                 }
                 .map_err(|e| e.to_string())?;
                 let encoder = MfAac::new(bitrate).map_err(|e| e.to_string())?;
+                super::priority::go_ahead();
                 Ok(Track { source, encoder })
             },
             news,
@@ -377,22 +435,21 @@ impl Platform for WindowsPlatform {
         webcam: &Webcam,
         ring: Arc<Mutex<RingBuffer>>,
         stage: Arc<Stage>,
+        after: Option<Leaving>,
         events: Sender<Event>,
     ) -> WebcamHandle {
         let clock = Arc::clone(&self.clock);
         let wanted = webcam.clone();
-        let shared = Arc::clone(&stage);
         webcam::spawn(
             id,
             ring,
             stage,
-            move || {
-                // Said before it opens, so a device source holding this camera lets
-                // go of it and shows the webcam's frames instead.
+            after,
+            move |opening| {
                 let names = glint_capture::camera::cameras();
                 let camera = glint_core::config::pick_camera(&wanted.device, &names)
                     .map(|i| names[i].clone());
-                shared.set_webcam_camera(camera);
+                opening(camera)?;
                 let source = Camera::open(
                     &wanted.device,
                     wanted.width,
@@ -403,18 +460,21 @@ impl Platform for WindowsPlatform {
                 .map_err(|e| e.to_string())?;
                 let (w, h, fps) = source.mode();
                 let name = source.describe();
-                // The raw camera file is H.264: it plays anywhere.
-                let encode = Encode {
-                    codec: Codec::H264,
-                    ..Encode::default()
+                let open = || {
+                    // The raw camera file is H.264: it plays anywhere.
+                    let encode = Encode {
+                        codec: Codec::H264,
+                        ..Encode::default()
+                    };
+                    let settings = Settings::from_config(&encode, w & !1, h & !1, fps);
+                    let device = glint_capture::d3d::create_device().map_err(|e| e.to_string())?;
+                    // Glint's pick, not the game's choice: the camera's file is H.264
+                    // on whichever encoder opens.
+                    gpu::open(&device, EncoderChoice::Auto, settings)
+                        .and_then(|inner| Upload::new(&device, inner))
+                        .map_err(|e| e.to_string())
                 };
-                let settings = Settings::from_config(&encode, w & !1, h & !1, fps);
-                let device = glint_capture::d3d::create_device().map_err(|e| e.to_string())?;
-                // Glint's pick, not the game's choice: the camera's file is H.264
-                // on whichever encoder opens.
-                let encoder = gpu::open(&device, EncoderChoice::Auto, settings)
-                    .and_then(|inner| Upload::new(&device, inner))
-                    .map_err(|e| e.to_string())?;
+                let encoder = wanted.separate.then(open).transpose()?;
                 Ok(Recording {
                     source,
                     encoder,
@@ -428,7 +488,11 @@ impl Platform for WindowsPlatform {
     }
 
     fn running_apps(&self, exes: &[String]) -> Vec<RunningApp> {
-        detect::running_apps(exes)
+        // The names the windows list keeps: read from each program once.
+        let Ok(mut apps) = self.app_windows.lock() else {
+            return Vec::new();
+        };
+        detect::running_apps(exes, &mut apps.names)
     }
     fn register_hotkeys(&mut self, wanted: &[(HotkeyAction, Hotkey)]) -> Vec<bool> {
         if let Ok(mut w) = self.shared.wanted.lock() {
@@ -450,6 +514,10 @@ impl Platform for WindowsPlatform {
         }
         // SAFETY: posts to our own window; the shell reads the state when it runs.
         let _ = unsafe { PostMessageW(Some(self.hwnd()), WM_SET_TRAY, WPARAM(0), LPARAM(0)) };
+    }
+
+    fn priority(&mut self, priority: Priority) {
+        super::priority::set(priority);
     }
 
     fn open_folder(&mut self, path: &Path) {
@@ -557,6 +625,13 @@ impl Platform for WindowsPlatform {
         }
     }
 
+    fn overlay_display(&mut self, monitor: isize) {
+        self.monitor = monitor;
+        if let Some(overlay) = &self.overlay {
+            overlay.send(Command::Monitor(monitor));
+        }
+    }
+
     fn encoder_load(&mut self) -> Option<f32> {
         let counters = self.encoder_load.get_or_insert_with(|| {
             let opened = EncoderLoad::open();
@@ -572,14 +647,9 @@ impl Platform for WindowsPlatform {
         Arc::new(crate::win::recycle::recycle)
     }
 
-    fn disk_free(&self, path: &Path) -> Option<u64> {
+    fn disk_free(&self) -> FreeSpace {
         // The clip folder may not exist yet: ask about the nearest folder that does.
-        let existing = path.ancestors().find(|p| p.is_dir())?;
-        let wide = HSTRING::from(existing.as_os_str());
-        let mut free = 0u64;
-        // SAFETY: a valid path string and one out-parameter.
-        unsafe { GetDiskFreeSpaceExW(&wide, Some(&mut free), None, None) }.ok()?;
-        Some(free)
+        Box::new(|path| super::disk::free_bytes(path.ancestors().find(|p| p.is_dir())?))
     }
 
     fn is_alive(&self, target: &Window) -> bool {
@@ -600,7 +670,19 @@ impl Platform for WindowsPlatform {
         displays.into_iter().map(|(_, d)| d).collect()
     }
 
-    fn encoders(&self) -> Vec<glint_core::ipc::EncoderOffer> {
+    fn main_display(&self) -> Option<MainDisplay> {
+        detect::main_display()
+    }
+
+    fn encoders(&self) -> Vec<EncoderOffer> {
+        // The search for an x264 runs programs of the user's: only once a window is
+        // open to list it, or where it records.
+        static SEARCH: std::sync::Once = std::sync::Once::new();
+        SEARCH.call_once(|| {
+            let _ = std::thread::Builder::new()
+                .name("glint-x264".into())
+                .spawn(|| gpu::offers().len());
+        });
         gpu::listed().to_vec()
     }
 
@@ -611,11 +693,11 @@ impl Platform for WindowsPlatform {
     }
 
     fn devices(&self) -> Vec<String> {
-        self.devices
-            .lock()
-            .ok()
-            .and_then(|d| d.listed.as_ref().map(|(_, names)| names.clone()))
-            .unwrap_or_default()
+        listed(&self.devices)
+    }
+
+    fn inputs(&self) -> Vec<String> {
+        listed(&self.inputs)
     }
 
     fn sounding(&self) -> Vec<glint_core::ipc::AppWindow> {
@@ -700,17 +782,15 @@ impl Platform for WindowsPlatform {
     }
 
     fn quit(&mut self) {
-        self.shared.mark_stopped();
-        // SAFETY: posts to our own window, which closes the shell and its loop.
-        let _ = unsafe { PostMessageW(Some(self.hwnd()), WM_QUIT_SHELL, WPARAM(0), LPARAM(0)) };
+        super::shell::close(self.hwnd, &self.shared);
     }
 }
 
 /// The pipeline's device, handed to the display opener.
 struct SharedDevice(windows::Win32::Graphics::Direct3D11::ID3D11Device);
 
-// SAFETY: the opener is made and called on the pipeline thread only; the device is
-// created multithread-protected (`d3d::create_device`), as `Wgc` relies on too.
+// SAFETY: D3D11 devices are free-threaded, and this one is created
+// multithread-protected (`d3d::create_device`), as `Wgc` relies on too.
 unsafe impl Send for SharedDevice {}
 
 /// Opens each display, window, video and device a scene shows on the game's
@@ -720,6 +800,7 @@ unsafe impl Send for SharedDevice {}
 fn open_captures(
     device: &windows::Win32::Graphics::Direct3D11::ID3D11Device,
     cursor: bool,
+    fps: u32,
     clock: &Arc<dyn Clock>,
 ) -> glint_compose::OpenCapture<windows::Win32::Graphics::Direct3D11::ID3D11Texture2D> {
     use glint_capture::CaptureError;
@@ -728,7 +809,13 @@ fn open_captures(
     let clock = Arc::clone(clock);
     Box::new(move |kind, name| {
         if kind == Kind::Video {
-            let video = super::video_file::VideoFile::open(&device.0, name, Arc::clone(&clock))?;
+            let (path, clock) = (name.to_owned(), Arc::clone(&clock));
+            let device = SharedDevice(device.0.clone());
+            // Its first picture, or a share that is off, can take long to come.
+            let video = Apart::open(&format!("video {name}"), move || {
+                let device = device;
+                super::video_file::VideoFile::open(&device.0, &path, clock)
+            })?;
             return Ok(Box::new(video) as Box<dyn CaptureSource<Image = _>>);
         }
         if kind == Kind::Device {
@@ -751,7 +838,7 @@ fn open_captures(
                 .map(Target::Monitor)
                 .ok_or_else(|| CaptureError::Failed(format!("no display named {name:?}")))?,
         };
-        let capture = Wgc::start(&device.0, target, cursor, Arc::clone(&clock))?;
+        let capture = Wgc::start(&device.0, target, cursor, fps, Arc::clone(&clock))?;
         Ok(Box::new(capture) as Box<dyn CaptureSource<Image = _>>)
     })
 }

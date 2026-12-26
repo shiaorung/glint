@@ -9,6 +9,7 @@ pub mod icon;
 pub mod instance;
 pub mod pipe;
 pub mod platform;
+pub mod priority;
 pub mod recycle;
 pub mod shell;
 pub mod time;

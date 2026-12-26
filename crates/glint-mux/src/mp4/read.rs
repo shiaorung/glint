@@ -120,7 +120,8 @@ impl File {
     /// A sample's bytes, borrowed from the file data.
     pub fn sample_data<'a>(&self, data: &'a [u8], sample: &SampleInfo) -> &'a [u8] {
         let start = sample.offset as usize;
-        data.get(start..start + sample.size as usize).unwrap_or(&[])
+        data.get(start..start.saturating_add(sample.size as usize))
+            .unwrap_or(&[])
     }
 
     /// Sum of every video sample's duration, seconds.
@@ -263,7 +264,7 @@ enum Parsed {
 /// Parses a whole file held in memory.
 pub fn read(data: &[u8]) -> Result<File, Mp4Error> {
     let top = boxes(data, 0)?;
-    parse(&top)
+    parse(&top, data.len() as u64)
 }
 
 /// The boxes [`index`] reads; every other top-level box (the media data) is
@@ -303,7 +304,9 @@ pub fn index<R: std::io::Read + std::io::Seek>(mut reader: R) -> Result<File, Mp
             }
             n => (8, u64::from(n)),
         };
-        if size < header || pos + size > end {
+        // The walk keeps `pos + 8 <= end`: the room left cannot underflow, and a
+        // size past it cannot wrap round to an earlier box.
+        if size < header || size > end - pos {
             break;
         }
         if DESCRIPTIVE.contains(&&name) {
@@ -326,10 +329,11 @@ pub fn index<R: std::io::Read + std::io::Seek>(mut reader: R) -> Result<File, Mp
             body,
         })
         .collect();
-    parse(&top)
+    parse(&top, end)
 }
 
-fn parse(top: &[Mp4Box<'_>]) -> Result<File, Mp4Error> {
+/// `end`: the file's length, which every sample's bytes lie within.
+fn parse(top: &[Mp4Box<'_>], end: u64) -> Result<File, Mp4Error> {
     let ftyp = top
         .iter()
         .find(|b| &b.name == b"ftyp")
@@ -371,7 +375,7 @@ fn parse(top: &[Mp4Box<'_>]) -> Result<File, Mp4Error> {
         match &b.name {
             b"moof" => {
                 fragments += 1;
-                read_moof(b, &mut samples)?;
+                read_moof(b, &mut samples, end)?;
             }
             b"mfra" => random_access = read_mfra(b, track.id)?,
             _ => {}
@@ -574,6 +578,7 @@ fn read_audio_entry(
 fn read_moof(
     moof: &Mp4Box<'_>,
     samples: &mut HashMap<u32, Vec<SampleInfo>>,
+    end: u64,
 ) -> Result<(), Mp4Error> {
     let moof_start = moof.start;
     for traf in boxes(moof.body, body_offset(moof))?
@@ -646,6 +651,15 @@ fn read_moof(
                 if tflags & 0x800 != 0 {
                     f.u32()?; // composition offset
                 }
+                // A sample's bytes lie in the file: the run ends at one that does
+                // not (a file still being written) or at an empty one, which Glint
+                // never writes, so a count cannot run on past the data.
+                let Some(next) = offset
+                    .checked_add(u64::from(size))
+                    .filter(|&next| size > 0 && next <= end)
+                else {
+                    break;
+                };
                 out.push(SampleInfo {
                     time,
                     duration,
@@ -653,8 +667,8 @@ fn read_moof(
                     size,
                     sync: sample_flags & 0x0001_0000 == 0,
                 });
-                time += u64::from(duration);
-                offset += u64::from(size);
+                time = time.saturating_add(u64::from(duration));
+                offset = next;
             }
         }
     }

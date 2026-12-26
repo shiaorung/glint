@@ -4,7 +4,7 @@
 //!
 //! A build names its releases with `GLINT_RELEASES=owner/repo` at compile time; a
 //! build without one never asks. With one, the check is on by default (the config's
-//! `system.update_check`) and asks at most once a day.
+//! `system.update_check`) and is answered at most once a day.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ pub const EVERY_S: u64 = 24 * 60 * 60;
 pub struct State {
     /// [`STATE_VERSION`].
     pub version: u32,
-    /// When the last request was made, Unix seconds (answered or not).
+    /// When GitHub last answered a request, Unix seconds.
     pub checked: u64,
     /// The newest release's tag it gave, like `v0.9.0` (empty: none known).
     pub latest: String,
@@ -25,6 +25,17 @@ pub struct State {
 
 /// The state file's layout.
 pub const STATE_VERSION: u32 = 1;
+
+/// What came of a request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// GitHub was not reached.
+    Unreached,
+    /// It names no release a person could get.
+    Nothing,
+    /// The newest release's tag.
+    Release(String),
+}
 
 /// What to do at start, or when the check is switched on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -82,8 +93,13 @@ pub fn plan(
     Plan { known, ask }
 }
 
-/// The tag of the release in GitHub's answer (`tag_name`), if it reads as one.
+/// The tag of the release in GitHub's answer (`tag_name`), if it reads as one and has a
+/// file to download: it is published before its files are up.
 pub fn latest(body: &[u8]) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Asset {
+        state: String,
+    }
     #[derive(Deserialize)]
     struct Release {
         tag_name: String,
@@ -91,24 +107,32 @@ pub fn latest(body: &[u8]) -> Option<String> {
         draft: bool,
         #[serde(default)]
         prerelease: bool,
+        #[serde(default)]
+        assets: Vec<Asset>,
     }
     let release: Release = serde_json::from_slice(body).ok()?;
-    (!release.draft && !release.prerelease && version(&release.tag_name).is_some())
+    let there = release.assets.iter().any(|a| a.state == "uploaded");
+    (there && !release.draft && !release.prerelease && version(&release.tag_name).is_some())
         .then_some(release.tag_name)
 }
 
-/// What to remember after asking at `now`: the answer's tag, or the last known one
-/// when there was no usable answer.
-pub fn after(previous: Option<&State>, now: u64, answer: Option<String>) -> State {
+/// What to remember after asking at `now`: the answer's tag, or the last known one when
+/// it named none. Nothing new where GitHub was not reached, so the next start asks again.
+pub fn after(previous: Option<&State>, now: u64, answer: &Answer) -> Option<State> {
     let kept = previous
         .filter(|s| s.version == STATE_VERSION)
         .map(|s| s.latest.clone())
         .unwrap_or_default();
-    State {
+    let latest = match answer {
+        Answer::Unreached => return None,
+        Answer::Nothing => kept,
+        Answer::Release(tag) => tag.clone(),
+    };
+    Some(State {
         version: STATE_VERSION,
         checked: now,
-        latest: answer.unwrap_or(kept),
-    }
+        latest,
+    })
 }
 
 /// `major.minor.patch` of a tag like `v1.2.3` or `1.2.3`; a pre-release (`-rc.1`) or
@@ -218,10 +242,20 @@ mod tests {
     }
 
     #[test]
-    fn the_answer_gives_its_tag_and_a_failed_ask_keeps_the_last_one() {
-        let body = br#"{"tag_name":"v0.9.0","name":"Glint 0.9","draft":false,"prerelease":false,"assets":[]}"#;
-        assert_eq!(latest(body).as_deref(), Some("v0.9.0"));
-        assert_eq!(latest(br#"{"tag_name":"v1.0.0","prerelease":true}"#), None);
+    fn the_answer_gives_its_tag_and_one_without_keeps_the_last_one() {
+        let release = |of: &str, assets: &str| {
+            format!(r#"{{"tag_name":"v0.9.0","name":"Glint 0.9",{of}"assets":[{assets}]}}"#)
+        };
+        let up = r#"{"name":"glint-setup.exe","state":"uploaded","size":27500000}"#;
+        let body = release(r#""draft":false,"prerelease":false,"#, up);
+        assert_eq!(latest(body.as_bytes()).as_deref(), Some("v0.9.0"));
+        for no in [r#""draft":true,"#, r#""prerelease":true,"#] {
+            assert_eq!(latest(release(no, up).as_bytes()), None);
+        }
+        // Published before its file is up: there is nothing to get yet.
+        for none in ["", r#"{"name":"glint-setup.exe","state":"open"}"#] {
+            assert_eq!(latest(release("", none).as_bytes()), None);
+        }
         assert_eq!(latest(br#"{"message":"Not Found"}"#), None);
         assert_eq!(latest(b"<html>"), None);
         let before = State {
@@ -229,8 +263,29 @@ mod tests {
             checked: 5,
             latest: "v0.9.0".into(),
         };
-        assert_eq!(after(Some(&before), 9, None).latest, "v0.9.0");
-        assert_eq!(after(Some(&before), 9, None).checked, 9);
-        assert_eq!(after(None, 9, Some("v1.0.0".into())).latest, "v1.0.0");
+        let next = |before, answer| after(before, 9, &answer).expect("remembered");
+        assert_eq!(next(Some(&before), Answer::Nothing).latest, "v0.9.0");
+        assert_eq!(next(Some(&before), Answer::Nothing).checked, 9);
+        let found = Answer::Release("v1.0.0".into());
+        assert_eq!(next(None, found).latest, "v1.0.0");
+    }
+
+    /// A laptop opened before its network is up: that ask is not the day's.
+    #[test]
+    fn an_ask_that_reached_nobody_is_made_again_at_the_next_start() {
+        let now = 1_800_000_000;
+        let before = State {
+            version: STATE_VERSION,
+            checked: now - DAY,
+            latest: "v0.9.0".into(),
+        };
+        let asks = |state: Option<&State>, at| plan(Some("a/b"), true, state, at, "0.8.0").ask;
+        assert!(asks(Some(&before), now));
+        let next = after(Some(&before), now, &Answer::Unreached).unwrap_or(before);
+        assert!(asks(Some(&next), now + 60));
+        // Reached a minute later, that one is.
+        let next = after(Some(&next), now + 60, &Answer::Nothing).expect("remembered");
+        assert!(!asks(Some(&next), now + 120));
+        assert_eq!(next.latest, "v0.9.0", "what was known stays known");
     }
 }

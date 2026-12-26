@@ -14,12 +14,61 @@ pub const SETUP_EXE: &str = "glint-setup.exe";
 /// shaders with it in a third of the time Windows' own compiler takes, which held
 /// every launch's first frame back. Without it, wgpu uses Windows' own.
 pub const DXC_DLL: &str = "dxcompiler.dll";
+/// FFmpeg's libraries, which decode the video Windows cannot (HEVC without the
+/// Store's extension, say), each with the SHA-256 it must have: FFmpeg
+/// 8.1.4-fc65253 with dav1d 1.5.5, built by `ffmpeg/build.sh` with only the
+/// decoders and containers Glint reads, whose source [`FFMPEG_NOTICE`] names.
+/// Without them, Windows' decoders alone read video.
+pub const FFMPEG: [(&str, &str); 4] = [
+    (
+        "avutil-60.dll",
+        "188886461278fbc5e3336231dd8f46b5f63d9aaf128ba596ea15f2e92bca3b24",
+    ),
+    (
+        "avcodec-62.dll",
+        "c485718e02824e508dd62307c79eb44522a576bcccfede2fecdb75bf7f848768",
+    ),
+    (
+        "avformat-62.dll",
+        "ca97bbec0f30b178d7530a30317c3136ba2977feca33f0e2aba270fb967ab7bd",
+    ),
+    (
+        "swscale-9.dll",
+        "87e5bbcf0a47ff86a9d8babb0302c832345389beb204f031eff4a9719b4595da",
+    ),
+];
+/// FFmpeg's and dav1d's licenses, their sources, and how they were built.
+pub const FFMPEG_NOTICE: &str = "FFmpeg.txt";
 /// What the payload carries, in install order (the app last, as it starts the rest).
-pub const SHIPPED: [&str; 4] = [SERVICE_EXE, CLI_EXE, DXC_DLL, APP_EXE];
+pub const SHIPPED: [&str; 9] = [
+    FFMPEG[0].0,
+    FFMPEG[1].0,
+    FFMPEG[2].0,
+    FFMPEG[3].0,
+    FFMPEG_NOTICE,
+    SERVICE_EXE,
+    CLI_EXE,
+    DXC_DLL,
+    APP_EXE,
+];
 /// The icon the shortcut and Settings > Apps show, drawn by the setup.
 pub const ICON: &str = "glint.ico";
-/// Everything an install puts in its folder, which an uninstall takes away.
-pub const INSTALLED: [&str; 6] = [SERVICE_EXE, CLI_EXE, DXC_DLL, APP_EXE, SETUP_EXE, ICON];
+/// Everything an install puts in its folder, in the order an uninstall takes it away:
+/// what may still run first, so one that will not go stops it before the rest has.
+/// The setup goes by itself, last of all, as it is what tries again.
+pub const INSTALLED: [&str; 11] = [
+    SERVICE_EXE,
+    APP_EXE,
+    CLI_EXE,
+    FFMPEG[0].0,
+    FFMPEG[1].0,
+    FFMPEG[2].0,
+    FFMPEG[3].0,
+    FFMPEG_NOTICE,
+    DXC_DLL,
+    ICON,
+    SETUP_EXE,
+];
 
 /// The folder under the user's programs folder (`%LOCALAPPDATA%\Programs`).
 pub const FOLDER: &str = "Glint";
@@ -33,7 +82,8 @@ pub const SERVICE_WINDOW: &str = "GlintService";
 /// What the setup was asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Install or update, then open Glint unless `quiet`.
+    /// Install or update, then open Glint unless `quiet`: then a service that was running
+    /// runs again.
     Install {
         /// Do not open Glint afterwards.
         quiet: bool,
@@ -127,6 +177,17 @@ pub fn leftovers<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
+/// Whether the program at `image` is `program` as installed in `dir`, also one an update
+/// moved aside while it ran.
+pub fn runs_as(image: &Path, dir: &Path, program: &str) -> bool {
+    let lower = |path: &Path| path.display().to_string().to_lowercase();
+    let (image, program) = (lower(image), lower(&dir.join(program)));
+    image.strip_prefix(&program).is_some_and(|rest| {
+        let aside = rest.strip_prefix(".old");
+        rest.is_empty() || aside.is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
+    })
+}
+
 /// Whether the Run entry `command` starts this install's service, so uninstalling
 /// takes it away (another install's entry is left alone).
 pub fn runs_from(command: &str, dir: &Path) -> bool {
@@ -200,6 +261,35 @@ mod tests {
         );
         assert_eq!(aside("glint.exe", 0), "glint.exe.old");
         assert_eq!(aside("glint.exe", 2), "glint.exe.old2");
+    }
+
+    /// What may be ended, so nothing but Glint's own, wherever it stands and whatever it
+    /// is named.
+    #[test]
+    fn only_the_installed_program_counts_as_ours() {
+        let dir = Path::new(r"C:\Users\me\AppData\Local\Programs\Glint");
+        let ours = |image: &str| runs_as(Path::new(image), dir, APP_EXE);
+        assert!(ours(
+            r"C:\Users\me\AppData\Local\Programs\Glint\glint-app.exe"
+        ));
+        assert!(ours(
+            r"c:\users\me\appdata\local\programs\glint\GLINT-APP.EXE"
+        ));
+        for n in [0, 1, 12] {
+            assert!(ours(&dir.join(aside(APP_EXE, n)).display().to_string()));
+        }
+        for other in [
+            r"C:\dev\glint\target\release\glint-app.exe",
+            r"C:\Users\me\AppData\Local\Programs\Glint\sub\glint-app.exe",
+            r"C:\Users\me\AppData\Local\Programs\Glint\glint-service.exe",
+            r"C:\Users\me\AppData\Local\Programs\Glint\glint-app.exe.older",
+            r"C:\Users\me\AppData\Local\Programs\Glint\game.exe",
+            r"C:\Users\me\AppData\Local\Programs\Glint2\glint-app.exe",
+            "glint-app.exe",
+            "",
+        ] {
+            assert!(!ours(other), "{other}");
+        }
     }
 
     #[test]

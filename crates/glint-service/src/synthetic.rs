@@ -19,7 +19,7 @@ use glint_compose::cpu::CpuCompositor;
 use glint_compose::{Composed, Stage};
 use glint_core::audio_ring::AudioRing;
 use glint_core::clock::{Clock, FakeClock, Timestamp};
-use glint_core::config::{Config, Overlay as OverlaySettings, TrackRole, Webcam};
+use glint_core::config::{Config, Overlay as OverlaySettings, Priority, TrackRole, Webcam};
 use glint_core::events::{Hud, OverlayEvent};
 use glint_core::hotkey::Hotkey;
 use glint_core::ipc::{HotkeyAction, Show};
@@ -35,10 +35,10 @@ use crate::audio::{self, AudioHandle, Track};
 use crate::library::Recycler;
 use crate::pipeline::{Pace, Pipeline, PipelineError, PipelineHandle, spawn};
 use crate::service::{
-    AudioTarget, Event, Exporter, Platform, RunningApp, TrackKey, TrackSpec, TrayState, Window,
-    forward,
+    AudioTarget, Event, Exporter, FreeSpace, MainDisplay, Platform, RunningApp, TrackKey,
+    TrackSpec, TrayState, Window, forward,
 };
-use crate::webcam::{self, Camera, WebcamHandle};
+use crate::webcam::{self, Camera, Leaving, WebcamHandle};
 
 /// The one display the synthetic platform has.
 pub const SYNTHETIC_DISPLAY: &str = r"\\.\DISPLAY1";
@@ -56,6 +56,8 @@ pub struct Log {
     pub audio: Vec<TrackKey>,
     /// Camera recordings started.
     pub webcams: u32,
+    /// How often it was asked which apps run.
+    pub apps_asked: u32,
     /// Folders opened.
     pub opened: Vec<PathBuf>,
     /// The app opened, and where it was to show.
@@ -74,6 +76,12 @@ pub struct Log {
     pub recycled: Vec<PathBuf>,
     /// How often the sources were listed again.
     pub sources_listed: u32,
+    /// How often the encoders were asked for.
+    pub encoders_asked: u32,
+    /// How often the clip drive was asked for its free space.
+    pub drive_asked: u32,
+    /// Priorities set, in order.
+    pub priority: Vec<Priority>,
 }
 
 /// The clock and start time the newest capture runs on.
@@ -88,6 +96,9 @@ pub struct SyntheticPlatform {
     pub windows: Arc<Mutex<HashMap<u32, (u32, u32)>>>,
     /// The main display's size; `None` for none, when the game's own size stands in.
     pub display: Option<(u32, u32)>,
+    /// How often a display shows a picture, Hz, by its monitor handle, the main one's
+    /// 0; one not in it says nothing.
+    pub refresh: Arc<Mutex<HashMap<isize, u32>>>,
     /// Frame numbers, counted from each pipeline's start, at which the game's window
     /// loses a row of pixels or gets it back, as a window flapping between 1440 and
     /// 1439 rows does. Empty for a steady window.
@@ -103,6 +114,8 @@ pub struct SyntheticPlatform {
     pub alive: Arc<Mutex<HashSet<u32>>>,
     /// The next this-many pipelines fail to start.
     pub fail_starts: Arc<AtomicU32>,
+    /// The next this-many exports panic, as a decoder given a strange file can.
+    pub broken_exports: Arc<AtomicU32>,
     /// How far the synthetic audio devices' clocks are off, parts per million: the
     /// game's runs this much fast, the mic's this much slow.
     pub audio_ppm: f64,
@@ -112,6 +125,9 @@ pub struct SyntheticPlatform {
     pub log: Arc<Mutex<Log>>,
     /// Free space reported where clips go, bytes.
     pub disk_free: Arc<AtomicU64>,
+    /// How long the clip drive takes to say how much is free, as one asleep or a
+    /// share that went away can.
+    pub drive_takes: Arc<Mutex<Duration>>,
     /// The encoder's load reported, percent.
     pub encoder_load: Arc<Mutex<Option<f32>>>,
     /// Where recycled files go (a folder in the clip root the library never reads, so
@@ -135,16 +151,19 @@ impl SyntheticPlatform {
             size: (320, 180),
             windows: Arc::default(),
             display: None,
+            refresh: Arc::default(),
             flaps: Vec::new(),
             fast_frames: None,
             clock,
             clips_root,
             alive: Arc::default(),
             fail_starts: Arc::default(),
+            broken_exports: Arc::default(),
             audio_ppm: 0.0,
             apps: Arc::default(),
             log: Arc::default(),
             disk_free: Arc::new(AtomicU64::new(u64::MAX)),
+            drive_takes: Arc::default(),
             encoder_load: Arc::default(),
             recycle_bin,
             no_recycle_bin: Arc::default(),
@@ -213,6 +232,7 @@ impl Platform for SyntheticPlatform {
         target: &Window,
         config: &Config,
         profile: &Profile,
+        held: Option<u32>,
         stage: Arc<Stage>,
         ring: Arc<Mutex<RingBuffer>>,
         events: Sender<Event>,
@@ -236,9 +256,13 @@ impl Platform for SyntheticPlatform {
         };
         let flaps = self.flaps.clone();
         let game = target.game();
-        let held = ring.lock().ok().and_then(|r| r.held_size());
-        let canvas = glint_core::profiles::recording_canvas(self.display, held, (w, h));
-        let (ow, oh, fps) = output.resolve(canvas, config.encode.fps);
+        let game_shown = target.shows_game(config.capture.desktop);
+        let held_size = ring.lock().ok().and_then(|r| r.held_size());
+        let canvas = glint_core::profiles::recording_canvas(self.display, held_size, (w, h));
+        let (ow, oh, asked) = output.resolve(canvas, config.encode.fps);
+        let refresh = self.refresh.lock().ok();
+        let refresh = refresh.and_then(|hz| hz.get(&target.monitor).copied());
+        let fps = glint_core::profiles::recording_rate(asked, refresh, held);
         // The software encoder only writes H.264.
         let mut encode = config.encode.clone();
         encode.codec = Codec::H264;
@@ -284,7 +308,8 @@ impl Platform for SyntheticPlatform {
                     CpuCompositor { filter },
                     stage,
                     (ow, oh),
-                );
+                )
+                .with_game_shown(game_shown);
                 Ok(Pipeline::new(source, encoder, ring, game, arrival))
             },
             forward(events, Event::Pipeline),
@@ -321,9 +346,16 @@ impl Platform for SyntheticPlatform {
         }
         let name = format!("synthetic {:?}", spec.role).to_ascii_lowercase();
         let source_clock = Arc::clone(&clock);
+        // In real time a track starts now, as a real one does; a fast clock may have
+        // run ahead of this thread, and its tracks start with the pictures.
+        let from = if self.fast_frames.is_some() {
+            start
+        } else {
+            clock.now()
+        };
         audio::spawn(
             id,
-            start,
+            from,
             clock,
             &spec.strip,
             ring,
@@ -350,6 +382,7 @@ impl Platform for SyntheticPlatform {
         settings: &Webcam,
         ring: Arc<Mutex<RingBuffer>>,
         stage: Arc<Stage>,
+        after: Option<Leaving>,
         events: Sender<Event>,
     ) -> WebcamHandle {
         if let Ok(mut log) = self.log.lock() {
@@ -357,11 +390,13 @@ impl Platform for SyntheticPlatform {
         }
         let (clock, start) = self.time_base();
         let (w, h, fps) = (settings.width, settings.height, settings.fps);
+        let separate = settings.separate;
         webcam::spawn(
             id,
             ring,
             stage,
-            move || {
+            after,
+            move |_| {
                 let encoder = SoftwareH264::new(Settings {
                     codec: Codec::H264,
                     rate_control: RateControl::Cqp,
@@ -378,7 +413,7 @@ impl Platform for SyntheticPlatform {
                 .map_err(|e| e.to_string())?;
                 Ok(Camera {
                     source: SyntheticCamera::new(w, h, fps, start, Arc::clone(&clock)),
-                    encoder,
+                    encoder: separate.then_some(encoder),
                     device: "synthetic camera".into(),
                     keyframe: Duration::from_secs(1),
                     clock,
@@ -389,6 +424,9 @@ impl Platform for SyntheticPlatform {
     }
 
     fn running_apps(&self, exes: &[String]) -> Vec<RunningApp> {
+        if let Ok(mut log) = self.log.lock() {
+            log.apps_asked += 1;
+        }
         self.apps
             .lock()
             .map(|apps| {
@@ -410,6 +448,12 @@ impl Platform for SyntheticPlatform {
     fn set_tray(&mut self, state: TrayState) {
         if let Ok(mut log) = self.log.lock() {
             log.tray.push(state);
+        }
+    }
+
+    fn priority(&mut self, priority: Priority) {
+        if let Ok(mut log) = self.log.lock() {
+            log.priority.push(priority);
         }
     }
 
@@ -468,8 +512,15 @@ impl Platform for SyntheticPlatform {
         self.encoder_load.lock().ok().and_then(|l| *l)
     }
 
-    fn disk_free(&self, _path: &Path) -> Option<u64> {
-        Some(self.disk_free.load(Ordering::SeqCst))
+    fn disk_free(&self) -> FreeSpace {
+        let drive = self.clone();
+        Box::new(move |_path| {
+            if let Ok(mut log) = drive.log.lock() {
+                log.drive_asked += 1;
+            }
+            std::thread::sleep(drive.drive_takes.lock().map(|t| *t).unwrap_or_default());
+            Some(drive.disk_free.load(Ordering::SeqCst))
+        })
     }
 
     fn usage(&self) -> Option<crate::service::Usage> {
@@ -486,7 +537,14 @@ impl Platform for SyntheticPlatform {
         vec!["Synthetic Camera".into()]
     }
 
+    fn inputs(&self) -> Vec<String> {
+        vec!["Synthetic Mic".into()]
+    }
+
     fn encoders(&self) -> Vec<glint_core::ipc::EncoderOffer> {
+        if let Ok(mut log) = self.log.lock() {
+            log.encoders_asked += 1;
+        }
         // The pure-Rust encoder it records with makes H.264 on the processor.
         vec![glint_core::ipc::EncoderOffer {
             choice: glint_core::config::EncoderChoice::Software,
@@ -519,6 +577,15 @@ impl Platform for SyntheticPlatform {
         }]
     }
 
+    fn main_display(&self) -> Option<MainDisplay> {
+        let refresh = self.refresh.lock().ok();
+        self.display.map(|size| MainDisplay {
+            monitor: 0,
+            size,
+            refresh: refresh.and_then(|hz| hz.get(&0).copied()),
+        })
+    }
+
     fn is_alive(&self, target: &Window) -> bool {
         self.alive
             .lock()
@@ -527,8 +594,13 @@ impl Platform for SyntheticPlatform {
     }
 
     fn exporter(&self) -> Exporter {
+        let broken = Arc::clone(&self.broken_exports);
         // The software codec reads what the synthetic pipelines write.
-        Box::new(|order, progress| {
+        Box::new(move |order, progress| {
+            let whole = broken
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_err();
+            assert!(whole, "injected panic");
             crate::exporter::run(
                 order,
                 |path, file| {

@@ -6,6 +6,9 @@
 //! A menu appears and goes at once ("Menu or popover"): opening plays
 //! the select cue; Escape, a scroll, another place or a press outside closes it.
 
+use std::borrow::Cow;
+
+use glint_core::clock::Timestamp;
 use glint_core::tokens::Tokens;
 use glint_ui::icons::Icon;
 use glint_ui::scene::{Ink, Rect, Surface};
@@ -23,13 +26,13 @@ pub enum Does {
     Key(Key, Mods),
 }
 
-/// One line of a menu: a glyph and its one-word name.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One line of a menu: a glyph and its one-word name, or what it names (a game).
+#[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     /// Its glyph.
     pub icon: Icon,
-    /// Its name (a verb, `strings`).
-    pub label: &'static str,
+    /// Its name: a verb from `strings`, or the name of what it adds.
+    pub label: Cow<'static, str>,
     /// What choosing it does.
     pub does: Does,
     /// What it turns on is on now (a star given, a source hidden or locked): it
@@ -40,6 +43,11 @@ pub struct Entry {
 impl Entry {
     /// An entry that presses `target`.
     pub fn press(icon: Icon, label: &'static str, target: Target) -> Self {
+        Self::named(icon, Cow::Borrowed(label), target)
+    }
+
+    /// An entry that presses `target`, under a name made at the time (a game's).
+    pub fn named(icon: Icon, label: Cow<'static, str>, target: Target) -> Self {
         Self {
             icon,
             label,
@@ -52,7 +60,7 @@ impl Entry {
     pub fn key(icon: Icon, label: &'static str, key: Key, mods: Mods) -> Self {
         Self {
             icon,
-            label,
+            label: Cow::Borrowed(label),
             does: Does::Key(key, mods),
             on: false,
         }
@@ -77,6 +85,9 @@ pub struct Context {
     /// The clip a card's menu is for: its entries follow it wherever a save, a
     /// delete or an undo moves its card among the entries.
     pub clip: Option<String>,
+    /// The programs a game list's menu offers, in its entries' order: a choice
+    /// adds the one it showed, whatever the games seen have become since.
+    pub offered: Vec<String>,
 }
 
 impl Context {
@@ -141,19 +152,26 @@ pub fn layout(menu: &Context, size: (f64, f64), tokens: &Tokens) -> ContextLayou
 
 /// The menu over everything: each entry's glyph and name, the one lit filled, a
 /// set one checked.
-pub(crate) fn draw(p: &mut Painter<'_>, app: &App, menu: &Context, l: &ContextLayout) {
+pub(crate) fn draw(
+    p: &mut Painter<'_>,
+    app: &App,
+    menu: &Context,
+    l: &ContextLayout,
+    now: Timestamp,
+) {
     let tokens = p.tokens;
     let (t, s) = (&tokens.layout, &tokens.space);
     p.glass_item("context", l.rect, tokens.shape.radius_lg, Surface::Menu);
     for (i, (r, entry)) in l.items.iter().zip(&menu.entries).enumerate() {
-        let lit = menu.lit == Some(i) || app.hover == Target::Entry(i);
-        if lit {
+        let lit = menu.lit == Some(i);
+        let light = app.line_light(Target::Entry(i), now);
+        if light > 0.0 {
             p.fill(
                 "context lit",
                 *r,
                 tokens.shape.radius_sm,
                 Ink::Fill,
-                tokens.look.hover,
+                tokens.look.hover * light,
             );
         }
         let ink = if lit { Ink::Primary } else { Ink::Secondary };
@@ -166,7 +184,7 @@ pub(crate) fn draw(p: &mut Painter<'_>, app: &App, menu: &Context, l: &ContextLa
         );
         p.text_within(
             "context entry",
-            entry.label,
+            &entry.label,
             tokens.type_.body,
             Weight::Regular,
             r.x + t.row + s.xs,
@@ -199,6 +217,7 @@ mod tests {
                 .collect(),
             lit: None,
             clip: None,
+            offered: Vec::new(),
         }
     }
 

@@ -8,12 +8,12 @@
 use std::io::Cursor;
 
 use glint_core::edits::{Aspect, Blend, CropKey, EditList, Grid, Piece, TrackEdit, Transition};
-use glint_core::media::{Color, ColorRange, ColorSpace};
+use glint_core::media::{Codec, Color, ColorRange, ColorSpace, Packet};
 use glint_editor::plan::{Mix, Mode, Part, Ramp, Run, Step};
 use glint_editor::soft::{
     BITS, BLOCK, SoftBackend, Synthetic, blend, pattern, read_audio, read_pattern, synthetic_clip,
 };
-use glint_editor::{ExportError, Source, export, plan};
+use glint_editor::{ExportError, Source, export, export_to, plan};
 use glint_encode::software::SoftwareDecoder;
 use glint_mux::mp4::{self, Edit, File};
 use glint_mux::nal::split_sample;
@@ -530,11 +530,429 @@ fn an_export_can_be_stopped() {
     );
 }
 
+/// The software backend, counting the pictures it hands on, its encoder's packets
+/// wrapped as AV1's where asked (there is no AV1 encoder that runs anywhere).
+struct Counted<'a>(SoftBackend<Cursor<&'a [u8]>>, usize, Codec);
+
+/// The software encoder, or one whose packets are AV1 temporal units around its own.
+struct Wrapped(glint_encode::software::SoftwareH264, Codec);
+
+/// A hardware encoder's sequence header, 2560x1440, as an OBU with its size.
+const SEQUENCE_HEADER: [u8; 26] = [
+    0x0a, 0x18, 0x04, 0, 0, 0, 0x04, 0, 0, 0, 0xf3, 0, 0, 0x0e, 0x5d, 0x4f, 0xfd, 0x9f, 0xe8, 0x01,
+    0x3e, 0x88, 0x08, 0x08, 0x08, 0x20,
+];
+
+impl Wrapped {
+    fn wrap(&self, mut packet: Packet) -> Packet {
+        if self.1 == Codec::Av1 {
+            // A temporal delimiter, a keyframe's sequence header, then the frame.
+            let mut unit = vec![0x12, 0];
+            if packet.keyframe {
+                unit.extend(SEQUENCE_HEADER);
+            }
+            let frame = glint_mux::av1::Obu {
+                kind: 6,
+                header: &[6 << 3],
+                payload: &packet.data,
+            };
+            glint_mux::av1::write_obu(&mut unit, &frame);
+            packet.data = unit.into();
+        }
+        packet
+    }
+}
+
+impl glint_encode::Encoder for Wrapped {
+    type Image = glint_core::media::Bgra;
+
+    fn stream(&self) -> glint_core::media::StreamInfo {
+        self.0.stream()
+    }
+    fn backend(&self) -> String {
+        self.0.backend()
+    }
+    fn settings(&self) -> glint_encode::Settings {
+        self.0.settings()
+    }
+    fn encode(
+        &mut self,
+        image: &Self::Image,
+        time: glint_core::clock::Timestamp,
+        keyframe: bool,
+    ) -> Result<(), glint_encode::EncodeError> {
+        self.0.encode(image, time, keyframe)
+    }
+    fn receive(&mut self) -> Result<Option<Packet>, glint_encode::EncodeError> {
+        Ok(self.0.receive()?.map(|p| self.wrap(p)))
+    }
+    fn flush(&mut self) -> Result<Vec<Packet>, glint_encode::EncodeError> {
+        let rest = self.0.flush()?;
+        Ok(rest.into_iter().map(|p| self.wrap(p)).collect())
+    }
+}
+
+impl glint_editor::Backend for Counted<'_> {
+    type Image = glint_core::media::Bgra;
+    type Encoder = Wrapped;
+    type Mixer = glint_editor::soft::SoftMixer;
+
+    fn pictures(
+        &mut self,
+        from: usize,
+        to: usize,
+        crop: Option<(u32, u32, u32, u32)>,
+        size: (u32, u32),
+        each: &mut glint_editor::export::Each<'_, Self::Image>,
+    ) -> Result<(), ExportError> {
+        let count = &mut self.1;
+        self.0.pictures(from, to, crop, size, &mut |i, p| {
+            *count += 1;
+            each(i, p)
+        })
+    }
+    fn black(&mut self, size: (u32, u32)) -> Result<Self::Image, ExportError> {
+        self.0.black(size)
+    }
+    fn encoder(
+        &mut self,
+        mut settings: glint_encode::Settings,
+    ) -> Result<Self::Encoder, ExportError> {
+        assert_eq!(settings.codec, self.2, "the codec the export is in");
+        settings.codec = Codec::H264;
+        Ok(Wrapped(self.0.encoder(settings)?, self.2))
+    }
+    fn mixer(&mut self, size: (u32, u32)) -> Result<Self::Mixer, ExportError> {
+        self.0.mixer(size)
+    }
+    fn thumbnail(
+        &mut self,
+        from: usize,
+        at: usize,
+        crop: Option<(u32, u32, u32, u32)>,
+    ) -> Result<Option<glint_core::media::Bgra>, ExportError> {
+        self.0.thumbnail(from, at, crop)
+    }
+    fn audio_decoder(
+        &mut self,
+        track: &mp4::AudioTrack,
+    ) -> Result<Box<dyn glint_editor::export::AudioDecode>, ExportError> {
+        self.0.audio_decoder(track)
+    }
+    fn audio_encoder(&mut self) -> Result<Box<dyn glint_encode::audio::AudioEncoder>, ExportError> {
+        self.0.audio_encoder()
+    }
+}
+
+/// Exports `edits` until `go` refuses a share: the pictures decoded for it, and every
+/// share it was told.
+fn stopped(
+    (bytes, file): &(Vec<u8>, File),
+    edits: &EditList,
+    mut go: impl FnMut(f32) -> bool,
+) -> (usize, Vec<f32>) {
+    let plan = plan(file, &file.audio, edits).expect("plans");
+    let soft = SoftBackend::new(file.clone(), Cursor::new(&bytes[..]));
+    let mut backend = Counted(soft, 0, Codec::H264);
+    let mut heard = Vec::new();
+    let result = export(
+        &plan,
+        Source {
+            video: file,
+            video_data: Cursor::new(bytes),
+            audio: &file.audio,
+            audio_data: Cursor::new(bytes),
+        },
+        &mut backend,
+        Vec::new(),
+        &mut |share| {
+            heard.push(share);
+            go(share)
+        },
+    );
+    assert_eq!(result.err(), Some(ExportError::Cancelled));
+    assert!(heard.windows(2).all(|w| w[0] <= w[1]), "only grows");
+    (backend.1, heard)
+}
+
+/// A slowed or sped up piece is encoded whole. How far it is shows while it is, and it
+/// can be stopped then, as any export can.
+#[test]
+fn an_export_with_a_piece_at_another_speed_is_told_of_and_stops() {
+    let clip = clip((64, 48), 240);
+    // All of it at half speed: nothing to copy, so it is written as it is made.
+    let mut slow = edit_of(&clip.1, &[(0, 0, 240)]);
+    assert!(slow.set_speed(0, 50));
+    let made = plan(&clip.1, &clip.1.audio, &slow).unwrap();
+    assert_eq!(made.mode, Mode::Full);
+    let (decoded, _) = stopped(&clip, &slow, |share| share < 0.1);
+    assert!((10..40).contains(&decoded), "{decoded} pictures of 240");
+    // Six seconds at half speed, the rest as recorded.
+    let mut both = edit_of(&clip.1, &[(0, 0, 180), (0, 180, 240)]);
+    assert!(both.set_speed(0, 50));
+    let made = plan(&clip.1, &clip.1.audio, &both).unwrap();
+    assert_eq!(made.mode, Mode::Smart);
+    let (decoded, heard) = stopped(&clip, &both, |share| share < 0.1);
+    assert!((10..60).contains(&decoded), "{decoded} pictures of 180");
+    assert!(heard.len() > 10, "{heard:?}");
+    // Its sound comes first, and stops as well.
+    let (decoded, heard) = stopped(&clip, &both, |_| false);
+    assert_eq!((decoded, heard), (0, vec![0.0]));
+}
+
+/// An AV1 export is encoded whole, in one stream: copied and re-encoded AV1 cannot
+/// share a sample entry. So an AV1 clip can be cut anywhere, and any clip rendered
+/// in AV1. Its keyframes keep their sequence headers and its samples no delimiters.
+#[test]
+fn an_av1_clip_is_cut_anywhere_by_encoding_it_whole() {
+    use glint_mux::av1::{obu_type, split};
+    let (bytes, mut file) = clip((64, 48), 120);
+    file.track.codec = Codec::Av1;
+    // Cut on keyframes, nothing needs encoding.
+    let copied = plan(&file, &file.audio, &edit_of(&file, &[(0, 60, 120)])).unwrap();
+    assert_eq!(copied.mode, Mode::Passthrough);
+    // Cut between them, everything is.
+    let made = plan(&file, &file.audio, &edit_of(&file, &[(0, 7, 90)])).unwrap();
+    assert_eq!((made.mode, made.encoded), (Mode::Full, 83));
+    assert!(made.steps.iter().all(|s| matches!(s, Step::Encode { .. })));
+    let soft = SoftBackend::new(file.clone(), Cursor::new(&bytes[..]));
+    let mut backend = Counted(soft, 0, Codec::Av1);
+    let (done, out) = export(
+        &made,
+        Source {
+            video: &file,
+            video_data: Cursor::new(&bytes),
+            audio: &file.audio,
+            audio_data: Cursor::new(&bytes),
+        },
+        &mut backend,
+        Vec::new(),
+        &mut |_| true,
+    )
+    .expect("exports");
+    assert_eq!((done.frames, done.sample_entry), (83, *b"av01"));
+    let read = mp4::index(&mut Cursor::new(&out)).expect("reads back");
+    assert_eq!(read.track.codec, Codec::Av1);
+    assert_eq!(read.track.config[4..], SEQUENCE_HEADER);
+    assert_eq!(read.samples.len(), 83);
+    for s in &read.samples {
+        let at = s.offset as usize;
+        let units = split(&out[at..at + s.size as usize]).expect("a sample");
+        let kinds: Vec<u8> = units.iter().map(|u| u.kind).collect();
+        let wanted: &[u8] = if s.sync {
+            &[obu_type::SEQUENCE_HEADER, 6]
+        } else {
+            &[6]
+        };
+        assert_eq!(kinds, wanted);
+    }
+}
+
+/// Where a track was started anew while recording, a packet lasts shorter or longer
+/// than the sound in it, so that what follows is in time. Mixed anew the sound keeps to
+/// that: it is cut short, or as much silence follows it.
+#[test]
+fn sound_mixed_anew_keeps_the_times_of_its_packets() {
+    let (bytes, mut file) = clip_with((64, 48), 90, 1);
+    let mut time = 0;
+    for (i, s) in file.audio[0].samples.iter_mut().enumerate() {
+        s.time = time;
+        s.duration = match i {
+            0 => 300,
+            3 => 1500,
+            // A damaged file's: a day of silence is not made.
+            90 => u32::MAX,
+            _ => 1024,
+        };
+        time += u64::from(s.duration);
+    }
+    (file.audio[0].skip, file.audio[0].delay_ms) = (0, 0);
+    let mut edits = edit_of(&file, &[(0, 0, 60)]);
+    // Turned down, so not copied.
+    let half = TrackEdit {
+        on: true,
+        volume: 0.5,
+    };
+    assert!(edits.set_track(0, half));
+    let (_, out, _) = run(&bytes, &file, &edits);
+    let back = mp4::read(&out).unwrap();
+    let pcm = played(&out, &back, &back.audio[0]);
+    let source = played(&bytes, &file, &file.audio[0]);
+    // Each place in the export, and in the sound of the packets end to end.
+    for (at, from) in [
+        (100, 100),
+        (300, 1024),
+        (2_347, 3_071),
+        (3_000, 3_724),
+        (3_848, 4_096),
+        (50_000, 50_248),
+    ] {
+        let (got, want) = (pcm[at].0, source[from].0);
+        assert!(
+            (got - want / 2).abs() <= 1,
+            "at {at}: {got}, not half of {want}"
+        );
+    }
+    assert!(pcm[3_400..3_800].iter().all(|s| s.0 == 0), "silence");
+}
+
 #[test]
 fn nothing_kept_is_refused() {
     let (_, file) = clip((64, 48), 60);
     let edits = edit_of(&file, &[(0, 10, 10)]);
     assert!(plan(&file, &file.audio, &edits).is_err());
+}
+
+/// A clip recorded while the PC was busy: every tenth frame time was missed, so the
+/// frame before it shows for two.
+fn uneven(frames: u32) -> (Vec<u8>, File) {
+    let (bytes, mut file) = clip_with((64, 48), frames, 0);
+    let mut time = 0;
+    for (i, s) in file.samples.iter_mut().enumerate() {
+        s.time = time;
+        s.duration *= 1 + u32::from(i % 10 == 9);
+        time += u64::from(s.duration);
+    }
+    (bytes, file)
+}
+
+/// A piece at another speed shows the picture of each moment, by the clock and not by
+/// counting frames: its sound is timed by the clock, and frames missed while recording
+/// would leave its pictures ahead of it.
+#[test]
+fn a_piece_at_another_speed_keeps_its_time_over_missed_frames() {
+    let (bytes, file) = uneven(200);
+    let end = |s: &mp4::SampleInfo| s.time + u64::from(s.duration);
+    let us = |ticks: u64| ticks * 1_000_000 / u64::from(file.track.timescale);
+    for speed in [200, 50, 130] {
+        let mut edits = EditList::new("clip.mp4", 0, 0);
+        edits.pieces = vec![Piece {
+            from_us: us(file.samples[30].time),
+            to_us: us(end(&file.samples[file.samples.len() - 1])),
+            speed_pct: speed,
+            ..Default::default()
+        }];
+        let (done, out, plan) = run(&bytes, &file, &edits);
+        let shown = frames_of(&out, (0, 0), (64, 48));
+        assert_eq!(shown.len() as u64, done.frames);
+        for (k, i) in shown.into_iter().enumerate() {
+            let s = &file.samples[i.expect("a picture") as usize];
+            // The middle of frame `k`, in the clip.
+            let ticks = (2 * k as u64 + 1) * u64::from(plan.frame_ticks) * u64::from(speed);
+            let moment = file.samples[30].time + ticks / 200;
+            // The last frame may be half outside the piece: its last picture holds.
+            let moment = moment.min(end(&file.samples[199]) - 1);
+            assert!(
+                s.time <= moment && moment < end(s),
+                "frame {k} at {speed} %: {moment} is outside {} to {}",
+                s.time,
+                end(s)
+            );
+        }
+    }
+}
+
+/// A title starts and ends where it was put on the timeline, over missed frames too:
+/// the frames it covers are counted by their times.
+#[test]
+fn a_title_keeps_its_time_over_missed_frames() {
+    use glint_core::edits::Title;
+    let (_, file) = uneven(200);
+    let us = |ticks: u64| ticks * 1_000_000 / u64::from(file.track.timescale);
+    let end = file.samples.last().map(|s| s.time + u64::from(s.duration));
+    let mut edits = EditList::new("clip.mp4", 0, 0);
+    edits.pieces = vec![Piece {
+        to_us: us(end.unwrap()),
+        ..Default::default()
+    }];
+    // From where frame 150 shows to where frame 180 does.
+    edits.titles.push(Title {
+        words: "GG".into(),
+        from_us: us(file.samples[150].time),
+        to_us: us(file.samples[180].time),
+        ..Default::default()
+    });
+    let plan = plan(&file, &file.audio, &edits).unwrap();
+    let title = &plan.titles[0];
+    assert_eq!((title.from, title.shown.len()), (150, 30));
+    assert_eq!(title.at(165), 1.0);
+}
+
+/// A dissolve, a dip and a fade over missed frames last as long as those frames do: the
+/// picture after each still comes with its sound, and a title where it was put.
+#[test]
+fn transitions_keep_their_time_over_missed_frames() {
+    use glint_core::edits::Title;
+    let (bytes, mut file) = uneven(200);
+    // One that shows for a second: the PC was too busy for more. It is in a dissolve.
+    file.samples[86].duration *= 30;
+    let mut time = 0;
+    for s in &mut file.samples {
+        s.time = time;
+        time += u64::from(s.duration);
+    }
+    let us = |ticks: u64| ticks * 1_000_000 / u64::from(file.track.timescale);
+    let mut edits = EditList::new("clip.mp4", 0, 0);
+    edits.pieces = [(30, 90), (120, 160), (165, 199)]
+        .map(|(from, to): (usize, usize)| Piece {
+            from_us: us(file.samples[from].time),
+            to_us: us(file.samples[to].time),
+            ..Default::default()
+        })
+        .to_vec();
+    let lasting = |blend| Transition { blend, us: 400_000 };
+    edits.set_into(0, lasting(Blend::Dip));
+    edits.set_into(1, lasting(Blend::Dissolve));
+    edits.set_into(2, lasting(Blend::Dip));
+    edits.set_out(2, lasting(Blend::Dip));
+    // From where sample 180 shows, in the last piece, to where 190 does.
+    let place = |n: usize| {
+        let before: u64 = edits.pieces[..2].iter().map(Piece::len).sum();
+        before + us(file.samples[n].time - file.samples[165].time)
+    };
+    let title = Title {
+        words: "GG".into(),
+        from_us: place(180),
+        to_us: place(190),
+        ..Default::default()
+    };
+    edits.titles.push(title);
+    let (done, out, plan) = run(&bytes, &file, &edits);
+    // Every frame shows from where its sample does in the piece, by the clock.
+    let back = mp4::read(&out).unwrap();
+    let kept = (30..90).chain(120..160).chain(165..199);
+    assert_eq!(done.frames, kept.clone().count() as u64);
+    let mut time = 0;
+    for (s, i) in back.samples.iter().zip(kept) {
+        assert_eq!(
+            (s.time, s.duration),
+            (time, file.samples[i].duration),
+            "{i}"
+        );
+        time += u64::from(s.duration);
+    }
+    assert!(us(time).abs_diff(plan.duration_us) <= 2, "{}", us(time));
+    assert_eq!((plan.titles[0].from, plan.titles[0].shown.len()), (115, 10));
+
+    // At half the frame rate too.
+    let half = glint_editor::plan::Render {
+        codec: plan.settings.codec,
+        bitrate: 1_000_000,
+        size: (64, 48),
+        every: 2,
+    };
+    let half = glint_editor::plan::render(&file, &file.audio, &edits, &[], &half).unwrap();
+    let mut backend = SoftBackend::new(file.clone(), Cursor::new(&bytes));
+    let source = Source {
+        video: &file,
+        video_data: Cursor::new(&bytes),
+        audio: &file.audio,
+        audio_data: Cursor::new(&bytes),
+    };
+    let (_, out) = export(&half, source, &mut backend, Vec::new(), &mut |_| true).unwrap();
+    let back = mp4::read(&out).unwrap();
+    let last = back.samples.last().unwrap();
+    assert_eq!(last.time + u64::from(last.duration), time);
 }
 
 #[test]
@@ -553,13 +971,20 @@ fn a_late_picture_file_starts_with_black() {
 }
 
 /// The software backend, but its encoder writes a different level in the SPS, as
-/// a hardware encoder might: parameter sets then differ from the clip's.
-struct Tweaked<'a>(SoftBackend<Cursor<&'a [u8]>>);
+/// a hardware encoder might: parameter sets then differ from the clip's. Where told
+/// to, it also leaves out every tenth picture, as one holding a low bitrate might. Its
+/// first encoders, so many, may write the clip's own.
+struct Tweaked<'a>(SoftBackend<Cursor<&'a [u8]>>, bool, usize);
 
-struct TweakedEncoder(glint_encode::software::SoftwareH264);
+/// The encoder, the pictures it was given, where it leaves some out, and whether it writes
+/// the clip's own level.
+struct TweakedEncoder(glint_encode::software::SoftwareH264, Option<u64>, bool);
 
 impl TweakedEncoder {
-    fn tweak(mut p: glint_core::media::Packet) -> glint_core::media::Packet {
+    fn tweak(&self, mut p: glint_core::media::Packet) -> glint_core::media::Packet {
+        if self.2 {
+            return p;
+        }
         let units = glint_mux::nal::split_annex_b(&p.data);
         let changed: Vec<Vec<u8>> = units
             .iter()
@@ -595,13 +1020,20 @@ impl glint_encode::Encoder for TweakedEncoder {
         time: glint_core::clock::Timestamp,
         keyframe: bool,
     ) -> Result<(), glint_encode::EncodeError> {
+        if let Some(given) = &mut self.1 {
+            *given += 1;
+            if given.is_multiple_of(10) {
+                return Ok(());
+            }
+        }
         self.0.encode(image, time, keyframe)
     }
     fn receive(&mut self) -> Result<Option<glint_core::media::Packet>, glint_encode::EncodeError> {
-        Ok(self.0.receive()?.map(Self::tweak))
+        Ok(self.0.receive()?.map(|p| self.tweak(p)))
     }
     fn flush(&mut self) -> Result<Vec<glint_core::media::Packet>, glint_encode::EncodeError> {
-        Ok(self.0.flush()?.into_iter().map(Self::tweak).collect())
+        let rest = self.0.flush()?;
+        Ok(rest.into_iter().map(|p| self.tweak(p)).collect())
     }
 }
 
@@ -626,7 +1058,13 @@ impl glint_editor::Backend for Tweaked<'_> {
         self.0.black(size)
     }
     fn encoder(&mut self, settings: glint_encode::Settings) -> Result<TweakedEncoder, ExportError> {
-        Ok(TweakedEncoder(self.0.encoder(settings)?))
+        let plain = self.2 > 0;
+        self.2 = self.2.saturating_sub(1);
+        Ok(TweakedEncoder(
+            self.0.encoder(settings)?,
+            self.1.then_some(0),
+            plain,
+        ))
     }
     fn thumbnail(
         &mut self,
@@ -652,7 +1090,8 @@ fn different_parameter_sets_travel_in_band() {
     let (bytes, file) = clip((64, 48), 300);
     let edits = edit_of(&file, &[(0, 75, 200)]);
     let plan = plan(&file, &file.audio, &edits).unwrap();
-    let mut backend = Tweaked(SoftBackend::new(file.clone(), Cursor::new(&bytes[..])));
+    let soft = SoftBackend::new(file.clone(), Cursor::new(&bytes[..]));
+    let mut backend = Tweaked(soft, false, 0);
     let (done, out) = export(
         &plan,
         Source {
@@ -691,6 +1130,87 @@ fn different_parameter_sets_travel_in_band() {
     assert_eq!(sps_level(back.sample_data(&out, &back.samples[16])), None);
     let shown = frames_of(&out, (0, 0), (64, 48));
     assert_eq!(shown, (75..200).map(Some).collect::<Vec<_>>());
+}
+
+/// Another encoder takes over in the middle of an export (the graphics card would open
+/// no more), with parameter sets of its own: the file begun names others, so it is made
+/// once more with them in band, and is what it would have been.
+#[test]
+fn an_encoder_that_changes_in_the_middle_starts_the_export_anew() {
+    let (bytes, file) = clip((64, 48), 300);
+    let edits = edit_of(&file, &[(0, 75, 110), (0, 135, 200)]);
+    let plan = plan(&file, &file.audio, &edits).unwrap();
+    let exported = |plain: usize| {
+        let soft = SoftBackend::new(file.clone(), Cursor::new(&bytes[..]));
+        let mut begun = 0;
+        let open = || {
+            begun += 1;
+            let source = Source {
+                video: &file,
+                video_data: Cursor::new(&bytes),
+                audio: &file.audio,
+                audio_data: Cursor::new(&bytes),
+            };
+            Ok((source, Vec::new()))
+        };
+        let mut backend = Tweaked(soft, false, plain);
+        let (done, out) = export_to(&plan, open, &mut backend, &mut |_| true).unwrap();
+        (begun, done.sample_entry, out)
+    };
+    let (begun, name, in_band) = exported(0);
+    assert_eq!((begun, &name), (1, b"avc3"));
+    // The first asked for its sets, the second at the first cut, the third at the next.
+    for plain in [1, 2] {
+        let (begun, name, out) = exported(plain);
+        assert_eq!((begun, &name), (2, b"avc3"), "{plain}");
+        assert_eq!(out, in_band);
+    }
+    let (begun, name, out) = exported(3);
+    assert_eq!((begun, &name), (1, b"avc1"));
+    let shown = frames_of(&out, (0, 0), (64, 48));
+    assert_eq!(
+        shown,
+        (75..110).chain(135..200).map(Some).collect::<Vec<_>>()
+    );
+}
+
+/// Some encoders leave a picture out to hold a low bitrate. The one before it shows for
+/// longer then, so every other comes when it did, with its sound: in a stretch among
+/// copied ones, and in a render.
+#[test]
+fn pictures_an_encoder_leaves_out_move_no_other() {
+    let (bytes, file) = clip((64, 48), 240);
+    let smart = edit_of(&file, &[(0, 75, 200)]);
+    let mut full = edit_of(&file, &[(0, 0, 240)]);
+    assert!(full.set_speed(0, 50));
+    for (edits, mode) in [(smart, Mode::Smart), (full, Mode::Full)] {
+        let plan = plan(&file, &file.audio, &edits).unwrap();
+        assert_eq!(plan.mode, mode);
+        // Which picture shows from when, and when the last one ends.
+        let shown = |loses: bool| {
+            let soft = SoftBackend::new(file.clone(), Cursor::new(&bytes[..]));
+            let source = Source {
+                video: &file,
+                video_data: Cursor::new(&bytes),
+                audio: &file.audio,
+                audio_data: Cursor::new(&bytes),
+            };
+            let mut backend = Tweaked(soft, loses, 0);
+            let made = export(&plan, source, &mut backend, Vec::new(), &mut |_| true);
+            let (done, out) = made.expect("exports");
+            let back = mp4::read(&out).unwrap();
+            let last = back.samples.last().expect("a picture");
+            let end = last.time + u64::from(last.duration);
+            let times = back.samples.iter().map(|s| s.time);
+            let all: Vec<_> = times.zip(frames_of(&out, (0, 0), (64, 48))).collect();
+            assert_eq!(done.frames, all.len() as u64);
+            (all, end)
+        };
+        let ((all, end), (left, ended)) = (shown(false), shown(true));
+        assert!(left.len() < all.len(), "{} of {}", left.len(), all.len());
+        assert!(left.iter().all(|one| all.contains(one)), "{left:?}");
+        assert_eq!(ended, end, "{mode:?}");
+    }
 }
 
 #[test]
@@ -743,7 +1263,7 @@ fn a_piece_at_another_speed_shows_and_sounds_each_moment_in_its_time() {
     assert!(edits.set_keep_pitch(0, false));
     assert!(edits.set_speed(1, 50));
     let (done, out, plan) = run(&bytes, &file, &edits);
-    assert_eq!(plan.mode, Mode::Smart);
+    assert_eq!(plan.mode, Mode::Full, "nothing left to copy");
     assert_eq!(
         plan.steps,
         vec![
@@ -1080,4 +1600,208 @@ fn a_title_is_laid_over_its_frames_and_fades() {
     assert!(block(45) > 245.0, "{}", block(45));
     // After it, the clip's own: frame 60's bit 0 is dark.
     assert!(block(60) < 30.0, "{}", block(60));
+}
+
+/// A fixed sequence of numbers: each call gives one below `n`.
+fn numbers(mut seed: u64) -> impl FnMut(u64) -> u64 {
+    move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n.max(1)
+    }
+}
+
+/// An edit list made at random from `next` over a clip `source` µs long with
+/// `tracks` tracks: pieces anywhere in it, off the frame grid, at any speed,
+/// with any transitions, a crop or none, tidied as the editor tidies them.
+/// `damaged`, now and then a number is one a damaged file could hold instead,
+/// and the list comes untidied, as a request reaches the service.
+fn random_edits(
+    next: &mut dyn FnMut(u64) -> u64,
+    source: u64,
+    tracks: usize,
+    damaged: bool,
+) -> EditList {
+    use glint_core::edits::{Blend, SPEEDS};
+    let mut e = EditList::new("clip.mp4", 0, tracks);
+    let transition = |next: &mut dyn FnMut(u64) -> u64| Transition {
+        blend: [Blend::Cut, Blend::Dissolve, Blend::Dip][next(3) as usize],
+        us: next(source / 2),
+    };
+    e.pieces = (0..next(6))
+        .map(|_| {
+            let from = next(source + 1);
+            Piece {
+                gap_us: if next(3) == 0 { next(source) } else { 0 },
+                from_us: from,
+                // Mostly a piece that runs forward; now and then one that does not.
+                to_us: if next(8) == 0 {
+                    next(source + 1)
+                } else {
+                    from + next(source - from + 1)
+                },
+                speed_pct: SPEEDS[next(SPEEDS.len() as u64) as usize],
+                keep_pitch: next(2) == 1,
+                into: transition(next),
+                out: transition(next),
+            }
+        })
+        .collect();
+    if next(4) == 0 {
+        let share = |next: &mut dyn FnMut(u64) -> u64| next(1001) as f64 / 1000.0;
+        e.set_crop(Some(CropKey {
+            at_us: 0,
+            x: share(next),
+            y: share(next),
+            w: share(next),
+            h: share(next),
+        }));
+    }
+    if damaged {
+        damage(next, &mut e);
+        return e;
+    }
+    e.tidy_to(Some(source));
+    e
+}
+
+/// Numbers a damaged edit list could hold, put in place of some of `e`'s.
+fn damage(next: &mut dyn FnMut(u64) -> u64, e: &mut EditList) {
+    const TIMES: [u64; 5] = [0, 1, u64::MAX, u64::MAX / 2, i64::MAX as u64];
+    const SHARES: [f64; 7] = [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        -1.0,
+        2.0,
+        0.0,
+        1e300,
+    ];
+    let time = |next: &mut dyn FnMut(u64) -> u64, kept: u64| {
+        if next(4) == 0 {
+            TIMES[next(TIMES.len() as u64) as usize]
+        } else {
+            kept
+        }
+    };
+    for p in &mut e.pieces {
+        p.gap_us = time(next, p.gap_us);
+        p.from_us = time(next, p.from_us);
+        p.to_us = time(next, p.to_us);
+        p.into.us = time(next, p.into.us);
+        p.out.us = time(next, p.out.us);
+        if next(4) == 0 {
+            p.speed_pct = u16::try_from(next(65_536)).unwrap_or(u16::MAX);
+        }
+    }
+    for c in &mut e.crop {
+        for v in [&mut c.x, &mut c.y, &mut c.w, &mut c.h] {
+            if next(3) == 0 {
+                *v = SHARES[next(SHARES.len() as u64) as usize];
+            }
+        }
+        c.at_us = time(next, c.at_us);
+    }
+}
+
+/// Random edit lists each plan or are refused, and never panic.
+fn random_edits_plan_or_are_refused(cases: u32) {
+    let (_, file) = clip((64, 48), 300);
+    let mut next = numbers(0x9E37_79B9_7F4A_7C15);
+    let mut planned = 0u32;
+    for _ in 0..cases {
+        let e = random_edits(&mut next, at(300), file.audio.len(), false);
+        // The planner tidies to past the clip: a list the editor tidied stays.
+        let mut again = e.clone();
+        again.tidy_to(Some(at(300) * 2 + 1_000_000));
+        assert_eq!(again, e);
+        if plan(&file, &file.audio, &e).is_ok() {
+            planned += 1;
+        }
+    }
+    assert!(
+        planned > cases / 2,
+        "most of them plan: {planned} of {cases}"
+    );
+}
+
+/// Random edit lists that plan export, with every track, to a file of the
+/// frames planned that reads back.
+fn random_edits_export(cases: u32, damaged: bool) {
+    let (bytes, file) = clip((64, 48), 120);
+    let mut next = numbers(0xD1B5_4A32_D192_ED03);
+    for case in 0..cases {
+        let e = random_edits(&mut next, at(120), file.audio.len(), damaged);
+        let Ok(plan) = plan(&file, &file.audio, &e) else {
+            continue;
+        };
+        let mut backend = SoftBackend::new(file.clone(), Cursor::new(&bytes));
+        let (done, out) = export(
+            &plan,
+            Source {
+                video: &file,
+                video_data: Cursor::new(&bytes),
+                audio: &file.audio,
+                audio_data: Cursor::new(&bytes),
+            },
+            &mut backend,
+            Vec::new(),
+            &mut |_| true,
+        )
+        .unwrap_or_else(|error| panic!("case {case}: {error}\n{e:?}"));
+        assert_eq!(done.frames, plan.frames, "case {case}: {e:?}");
+        let back = mp4::read(&out).unwrap_or_else(|error| panic!("case {case}: {error}"));
+        assert_eq!(back.samples.len() as u64, plan.frames, "case {case}");
+    }
+}
+
+#[test]
+fn random_edits_export_to_what_they_plan() {
+    random_edits_export(12, false);
+}
+
+#[test]
+#[ignore = "a stress run: --ignored, in release for speed"]
+fn many_random_edits_export_to_what_they_plan() {
+    random_edits_export(400, false);
+}
+
+#[test]
+fn random_edits_plan_or_are_refused_quickly() {
+    random_edits_plan_or_are_refused(2_000);
+}
+
+#[test]
+#[ignore = "a stress run: --ignored, in release for speed"]
+fn many_random_edits_plan_or_are_refused() {
+    random_edits_plan_or_are_refused(100_000);
+}
+
+/// Edit lists a damaged file could hold (times past the clip or at the
+/// largest number, any speed, a crop of not-a-number or out of the picture)
+/// plan or are refused, as they arrive and tidied, never panic, and those that
+/// plan export whole.
+fn damaged_edits_plan_or_are_refused(cases: u32) {
+    let (_, file) = clip((64, 48), 300);
+    let mut next = numbers(0x2545_F491_4F6C_DD1D);
+    for _ in 0..cases {
+        let mut e = random_edits(&mut next, at(300), file.audio.len(), true);
+        let _ = plan(&file, &file.audio, &e);
+        e.tidy_to(Some(at(300)));
+        let _ = plan(&file, &file.audio, &e);
+    }
+}
+
+#[test]
+fn damaged_edits_plan_or_are_refused_quickly() {
+    damaged_edits_plan_or_are_refused(2_000);
+    random_edits_export(6, true);
+}
+
+#[test]
+#[ignore = "a stress run: --ignored, in release for speed"]
+fn many_damaged_edits_plan_or_are_refused() {
+    damaged_edits_plan_or_are_refused(100_000);
+    random_edits_export(200, true);
 }

@@ -17,10 +17,11 @@
 
 use std::time::Duration;
 
+use glint_core::clock::Timestamp;
 use glint_core::tokens::{EasingName, Tokens};
 
 use super::{CueMark, NamedMotion, TierName, at, cue_impact, uniform};
-use crate::motion::{Glint, GlintKind};
+use crate::motion::{Changes, Glint, GlintKind};
 use crate::scene::{Clip, Item, Light, Picture, Rect, Scene, Tone};
 
 /// How the save ends.
@@ -50,6 +51,9 @@ pub struct Plan {
     pub saved_s: f64,
     /// How the save ended and when, from the press; None while it is written.
     pub result: Option<(CatchResult, Duration)>,
+    /// When the save was answered, from the press, by an answer that is not to show:
+    /// the drawer closes.
+    pub unshown: Option<Duration>,
     /// How long the result stays before the exit.
     pub hold: Duration,
     /// The clip's thumbnail, once written.
@@ -92,6 +96,7 @@ impl Catch {
             requested_s: REQUESTED_SECONDS,
             saved_s,
             result: Some((self.result, Self::result_at(tokens))),
+            unshown: None,
             hold: tokens.beats(tokens.motion.catch.hold_beats),
             thumbnail: None,
             from_foot: false,
@@ -209,13 +214,53 @@ fn between(x: f64, from: f64, to: f64) -> f64 {
 impl Catch {
     /// When everything has left, for plan; None while the file is written.
     pub fn ends_at(&self, tokens: &Tokens, plan: &Plan) -> Option<Duration> {
-        let (_, written) = plan.result?;
         Some(
-            written.max(Self::caught_at(tokens))
-                + plan.hold
+            Self::closes_at(tokens, plan)?
                 + tokens.beats(tokens.motion.catch.exit_beats)
                 + tokens.beats(0.125),
         )
+    }
+
+    /// When the drawer begins to close, from the press; None while the file is written.
+    fn closes_at(tokens: &Tokens, plan: &Plan) -> Option<Duration> {
+        let caught = Self::caught_at(tokens);
+        plan.result
+            .map(|(_, written)| written.max(caught) + plan.hold)
+            .or(plan.unshown.map(|answered| answered.max(caught)))
+    }
+
+    /// When the card of a save pressed at `press` changes, for `plan`: it opens and its
+    /// glint goes round, its result comes, it closes. Between them it stands still.
+    pub fn changes(&self, tokens: &Tokens, press: Timestamp, plan: &Plan, out: &mut Changes) {
+        let c = &tokens.motion.catch;
+        let fade = tokens.beats(tokens.motion.reduced.fade_beats);
+        let caught = Self::caught_at(tokens);
+        let opens = tokens.beats(c.open_beats);
+        out.over(
+            press,
+            if self.reduced {
+                // The picture it carries on from takes as long to go as a drawer to open.
+                fade.max(plan.carry.as_ref().map_or(fade, |_| opens))
+            } else {
+                caught.max(opens).max(tokens.beats(c.ack_beats))
+            },
+        );
+        if let Some((result, written)) = plan.result {
+            let at = press + written.max(caught);
+            let comes = if result == CatchResult::Failed {
+                // Its mark is there at once; then the card dims.
+                out.over(at, Duration::ZERO);
+                tokens.beats(c.fail_beats)
+            } else {
+                let pass = Glint::duration(tokens, GlintKind::Full, self.reduced);
+                let picture = tokens.beats(c.blur_up_beats);
+                pass.max(if self.reduced { fade } else { picture })
+            };
+            out.over(at, comes);
+        }
+        if let Some(closes) = Self::closes_at(tokens, plan) {
+            out.over(press + closes, tokens.beats(c.exit_beats));
+        }
     }
 
     /// The card at `t` after the press, for `plan`, as a new card carries it on.
@@ -236,7 +281,7 @@ impl Catch {
             .result
             .map(|(r, written)| (r, written.max(Self::caught_at(tokens))));
         let since_shown = shown.and_then(|(_, at)| t.checked_sub(at));
-        let since_exit = shown.and_then(|(_, at)| t.checked_sub(at + plan.hold));
+        let since_exit = Self::closes_at(tokens, plan).and_then(|at| t.checked_sub(at));
         // Carried on from a card that showed: it opens on from where that stood.
         let from = plan.carry.as_ref().map_or(0.0, |c| c.open);
         let seen = standard
@@ -476,15 +521,7 @@ impl Catch {
         if failed {
             items.push(card("card ember", 0.0, 0.0, turned, Tone::Warm, None));
         }
-        Scene {
-            pointer: None,
-            backdrop: Vec::new(),
-            fades: Vec::new(),
-            sky: crate::sky::Sky::default(),
-            width: SHEET_STAGE.0,
-            height: SHEET_STAGE.1,
-            items,
-        }
+        Scene::new(SHEET_STAGE.0, SHEET_STAGE.1, items)
     }
 }
 

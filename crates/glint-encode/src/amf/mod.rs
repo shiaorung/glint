@@ -22,104 +22,22 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::core::Interface;
 
 use crate::amf_plan::{Input, Plan, Value, When, plan};
+use crate::gpu::Probe;
+use crate::mf_plan::Stall;
 use crate::{EncodeError, Encoder, Settings};
 use ffi::*;
 
-/// A short encode on the GPU, for `glint doctor`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Probe {
-    /// Backend and version.
-    pub backend: String,
-    /// Frames submitted.
-    pub frames: u32,
-    /// Packets out.
-    pub packets: u32,
-    /// Keyframes out.
-    pub keyframes: u32,
-    /// Bytes out.
-    pub bytes: usize,
-    /// Wall time for all frames, flush included.
-    pub elapsed: std::time::Duration,
-    /// The settings the encoder opened with: those asked for, or [`Settings::plain`]
-    /// where it refused part of them.
-    pub settings: Settings,
-    /// The first keyframe's bitstream, with its parameter sets.
-    pub keyframe: Vec<u8>,
-    /// What the encoder was fed.
-    pub input: Input,
-}
-
-/// Encodes `frames` copies of a gradient texture with `settings`, as fast as the
-/// encoder takes them. Proves the encoder opens, encodes and honors keyframes.
-pub fn probe(device: &ID3D11Device, settings: Settings, frames: u32) -> Result<Probe, EncodeError> {
-    use windows::Win32::Graphics::Direct3D11::{
-        D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
-        D3D11_USAGE_DEFAULT,
-    };
-    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
-
-    let (w, h) = (settings.width, settings.height);
-    let mut pixels = vec![0u8; (w * h * 4) as usize];
-    for (i, px) in pixels.chunks_mut(4).enumerate() {
-        let (x, y) = (i as u32 % w, i as u32 / w);
-        px.copy_from_slice(&[(x % 256) as u8, (y % 256) as u8, 128, 255]);
-    }
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: w,
-        Height: h,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC {
-            Count: 1,
-            Quality: 0,
-        },
-        Usage: D3D11_USAGE_DEFAULT,
-        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-        CPUAccessFlags: 0,
-        MiscFlags: 0,
-    };
-    let data = D3D11_SUBRESOURCE_DATA {
-        pSysMem: pixels.as_ptr().cast(),
-        SysMemPitch: w * 4,
-        SysMemSlicePitch: 0,
-    };
-    let mut texture = None;
-    // SAFETY: `data` points at w * h * 4 bytes alive for the call; out param valid.
-    unsafe { device.CreateTexture2D(&desc, Some(&data), Some(&mut texture)) }
-        .map_err(|e| EncodeError::Backend(e.to_string()))?;
-    let texture = texture.ok_or_else(|| EncodeError::Backend("no texture".into()))?;
+/// A short encode through AMF itself, as [`crate::gpu::probe`] does through
+/// whichever encoder Glint would pick, with what AMF was fed.
+pub fn probe(
+    device: &ID3D11Device,
+    settings: Settings,
+    frames: u32,
+) -> Result<(Probe, Input), EncodeError> {
+    let texture = crate::upload::gradient(device, settings.width, settings.height)?;
     let mut encoder = AmfEncoder::new(device, settings)?;
-    let start = std::time::Instant::now();
-    let mut packets = Vec::new();
-    let gop = settings.gop_frames.max(1);
-    let frame = 1_000_000_000 / u64::from(settings.fps.max(1));
-    for i in 0..frames {
-        encoder.encode(
-            &texture,
-            Timestamp::from_nanos(u64::from(i) * frame),
-            i % gop == 0,
-        )?;
-        while let Some(p) = encoder.receive()? {
-            packets.push(p);
-        }
-    }
-    packets.extend(encoder.flush()?);
-    Ok(Probe {
-        backend: encoder.backend(),
-        frames,
-        packets: packets.len() as u32,
-        keyframes: packets.iter().filter(|p| p.keyframe).count() as u32,
-        bytes: packets.iter().map(|p| p.data.len()).sum(),
-        elapsed: start.elapsed(),
-        settings: encoder.settings(),
-        input: encoder.input(),
-        keyframe: packets
-            .iter()
-            .find(|p| p.keyframe)
-            .map(|p| p.data.to_vec())
-            .unwrap_or_default(),
-    })
+    let probe = crate::gpu::measure(&mut encoder, &texture, settings, frames)?;
+    Ok((probe, encoder.input()))
 }
 
 /// The AMF runtime version, or why it is unavailable (no AMD driver).
@@ -138,6 +56,7 @@ pub struct AmfEncoder {
     pending: VecDeque<Packet>,
     /// Glint's NV12 conversion, or `None` where AMF is fed BGRA.
     nv12: Option<nv12::Nv12>,
+    stall: Stall,
 }
 
 // SAFETY: the AMF context and component are used from one thread at a time (the
@@ -220,6 +139,7 @@ impl AmfEncoder {
             output_type: Vec::new(),
             pending: VecDeque::new(),
             nv12: None,
+            stall: Stall::default(),
         };
         // SAFETY: the context is live; the device pointer is valid while `device` is
         // borrowed, and AMF takes its own reference.
@@ -289,7 +209,10 @@ impl AmfEncoder {
                 Value::Rate(num, den) => Variant::rate(num, den),
             };
             let r = set(self.component, p.name, value);
-            if before_init && p.when != When::Try {
+            if let (When::TryAlways, Err(error)) = (p.when, &r) {
+                tracing::warn!(%error, before_init, "AMF refused {}", p.name);
+            }
+            if before_init && !matches!(p.when, When::Try | When::TryAlways) {
                 r?;
             }
         }
@@ -297,13 +220,22 @@ impl AmfEncoder {
     }
 
     fn submit(&mut self, surface: *mut Surface) -> Result<(), EncodeError> {
+        // A driver that stops taking frames fails the encode, so the recording
+        // can stop and start again, instead of holding its thread for good.
         loop {
             // SAFETY: the component and surface are live; AMF adds its own reference.
             let r = unsafe {
                 ((*(*self.component).vtbl).SubmitInput)(self.component, surface.cast::<Data>())
             };
+            let room = r != AMF_INPUT_FULL;
+            let stalled = self.stall.heard(room, std::time::Instant::now(), WAIT);
             match r {
                 AMF_OK | AMF_NEED_MORE_INPUT => return Ok(()),
+                AMF_INPUT_FULL if stalled => {
+                    return Err(EncodeError::Backend(format!(
+                        "SubmitInput: no room for a frame in {WAIT:?}"
+                    )));
+                }
                 AMF_INPUT_FULL => {
                     // Make room by collecting finished output, then try again.
                     if self.query()? != Poll::Packet {
@@ -367,6 +299,10 @@ impl AmfEncoder {
     }
 }
 
+/// The longest the encoder may keep Glint waiting: for room for a frame, or for
+/// the frames it holds at the end.
+const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// What one output query found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Poll {
@@ -391,6 +327,10 @@ impl Encoder for AmfEncoder {
 
     fn settings(&self) -> Settings {
         self.settings
+    }
+
+    fn on_the_card(&self) -> bool {
+        true
     }
 
     fn encode(
@@ -488,7 +428,7 @@ impl Encoder for AmfEncoder {
     fn flush(&mut self) -> Result<Vec<Packet>, EncodeError> {
         // SAFETY: the component is live; Drain finishes queued frames.
         let _ = unsafe { ((*(*self.component).vtbl).Drain)(self.component) };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = self.stall.flushed_by(std::time::Instant::now(), WAIT);
         loop {
             match self.query()? {
                 Poll::Packet => {}

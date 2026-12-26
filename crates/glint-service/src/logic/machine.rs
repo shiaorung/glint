@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use glint_core::clock::Timestamp;
 use glint_core::config::{
-    CaptureMode, Config, Overlay as OverlaySettings, ReducedMotion, TrackRole, Webcam,
+    CaptureMode, Config, Overlay as OverlaySettings, Priority, ReducedMotion, TrackRole, Webcam,
 };
 use glint_core::edits::EditList;
 use glint_core::events::{Hud, OverlayEvent};
@@ -22,16 +22,18 @@ use glint_core::ipc::{
 };
 use glint_core::layout::ClipPaths;
 use glint_core::library::{ClipEdit, ClipId, Index};
-use glint_core::media::{AudioCodec, Codec, StreamInfo};
+use glint_core::media::{AudioCodec, Codec, Color, StreamInfo};
 use glint_core::mixer::{self, Output, Strip};
-use glint_core::profiles::{Change, Profile, Profiles};
+use glint_core::profiles::{self, Change, Profile, Profiles};
 use glint_core::ring::{Limits, Stats};
-use glint_core::scene::Source;
+use glint_core::scene::{self, Source};
 use glint_core::sidecar::Game;
+use glint_core::signals::SILENT_AFTER;
 use glint_encode::Settings;
 use glint_overlay::preview::Pace;
 
 use super::exports::{ExportOrder, Exports, ShareOrder};
+use super::fallback::Fallback;
 use super::library::{Library, Recycled};
 use super::news::{AudioNews, PipelineError, PipelineEvent, STALL_AFTER, WebcamNews};
 use super::preview::Preview;
@@ -99,7 +101,9 @@ impl TrackKey {
 pub enum AudioTarget {
     /// A process and every process it started (process loopback).
     ProcessTree(u32),
-    /// An input device; empty is the Windows default.
+    /// Everything the PC plays, but for the service's own cues.
+    Everything,
+    /// An input device, by name; empty is the one Windows has as its default.
     Input(String),
     /// The sound of these sources' tracks, mixed.
     Mix(Vec<TrackKey>),
@@ -183,6 +187,13 @@ impl Window {
         self.pid == 0 && self.handle == 0 && self.facts.exe.is_empty()
     }
 
+    /// Whether the scene's game source shows this capture: a game always; the
+    /// desktop only while System's desktop capture is on, since a display source
+    /// alone also captures it.
+    pub fn shows_game(&self, desktop_capture: bool) -> bool {
+        !self.is_desktop() || desktop_capture
+    }
+
     /// The game as clip files name it.
     pub fn game(&self) -> Game {
         Game {
@@ -190,6 +201,18 @@ impl Window {
             exe: self.facts.exe.clone(),
         }
     }
+}
+
+/// The main display: the desktop is captured from it, and every recording is sized
+/// against it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MainDisplay {
+    /// Platform monitor handle.
+    pub monitor: isize,
+    /// Its size, pixels.
+    pub size: (u32, u32),
+    /// How often it shows a picture, Hz, where the system says.
+    pub refresh: Option<u32>,
 }
 
 /// Tray icon look.
@@ -249,6 +272,9 @@ pub struct Env {
 /// Something that happened, for the machine to decide about.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
+    /// The main display as it is now, reported on every poll tick before the window in
+    /// front (`None`: there is none).
+    MainDisplay(Option<MainDisplay>),
     /// The foreground window, reported on every poll tick whether or not it changed
     /// (`None`: nothing usable is focused).
     Foreground(Option<Window>),
@@ -284,6 +310,8 @@ pub enum Input {
     Profiles(Result<Box<Profiles>, String>),
     /// A tray menu choice.
     Tray(TrayCommand),
+    /// Windows' animation effects were switched on or off.
+    Animations,
     /// A scheduled pipeline restart (generation number).
     Retry(u64),
     /// Time to let the buffers go, if nothing was captured since release
@@ -300,8 +328,19 @@ pub enum Input {
     /// Answer to [`Effect::MeasureEncoderLoad`]: the GPU video encoder's load from
     /// Glint, percent, if the system reports it.
     EncoderLoad(Option<f32>),
+    /// The library as the last service left it, told by the first
+    /// [`Effect::ScanLibrary`] before it reads (empty: nothing was kept).
+    LibraryCached(Box<Index>),
     /// Answer to [`Effect::ScanLibrary`]: the library as read from disk.
     Library(Box<Index>),
+    /// Answer to [`Effect::ScanLibrary`]: the library could not be read, so it stands
+    /// as it is.
+    LibraryUnread {
+        /// The clip root it is under.
+        root: PathBuf,
+    },
+    /// Time to read a library again that could not be read (which wait).
+    ReadLibrary(u64),
     /// Answer to [`Effect::EditSidecar`].
     SidecarEdited {
         /// The request that asked.
@@ -330,6 +369,8 @@ pub enum Input {
         /// Written, or why not.
         result: Result<(), String>,
     },
+    /// Answer to [`Effect::WriteProfiles`]: written, or why not.
+    ProfilesWritten(Result<(), String>),
     /// Export `job` is `share` done (0 to 1).
     ExportProgress {
         /// Which export.
@@ -394,8 +435,9 @@ pub struct SaveWebcam {
 /// One clip to write. The shell cuts it from the buffer and hands it to the saver.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SaveOrder {
-    /// Audio tracks, in file order.
-    pub tracks: Vec<SaveTrack>,
+    /// Each game's audio tracks, in file order, the newest captured last. What the
+    /// buffer holds of a game was recorded by its own mixer.
+    pub tracks: Vec<(Game, Vec<SaveTrack>)>,
     /// The camera recording, if the camera ran.
     pub webcam: Option<SaveWebcam>,
     /// Markers in the buffer; the shell keeps those inside the clip.
@@ -412,6 +454,14 @@ pub struct SaveOrder {
     pub encoder: String,
     /// Encoder settings, for the sidecar.
     pub settings: Settings,
+}
+
+impl SaveOrder {
+    /// The audio tracks of `game`'s clip; the newest game's for one not known.
+    pub fn tracks_of(&self, game: &Game) -> &[SaveTrack] {
+        let own = self.tracks.iter().find(|(of, _)| of == game);
+        own.or(self.tracks.last()).map_or(&[], |(_, tracks)| tracks)
+    }
 }
 
 /// Something worth knowing happened: the shell logs it.
@@ -481,6 +531,8 @@ pub enum Signal {
         /// When the retry runs.
         retry_in: Duration,
     },
+    /// The encoder kept failing: the software one records from the next start.
+    SoftwareEncoder,
     /// A save could not be done.
     SaveFailed(Failure),
     /// A save found nothing captured: what had focus then, and detection's verdict
@@ -519,6 +571,13 @@ pub enum Signal {
     },
     /// Another app holds a hotkey.
     HotkeyTaken {
+        /// Which one.
+        action: HotkeyAction,
+        /// The combination.
+        combo: String,
+    },
+    /// Another app let go of a hotkey: it works now.
+    HotkeyFreed {
         /// Which one.
         action: HotkeyAction,
         /// The combination.
@@ -600,6 +659,8 @@ pub enum Timer {
     UndoOver(ClipId),
     /// Send again what a recycled clip left behind.
     RecycleRest(ClipId),
+    /// Read the library again, which could not be read (which wait).
+    ReadLibrary(u64),
     /// The auto-clean.
     Clean,
     /// Let the buffers go, if nothing was captured since.
@@ -620,6 +681,9 @@ pub enum Effect {
     Cue(&'static str),
     /// Master volume, 0 to 1.
     Volume(f32),
+    /// Run the service, and the encoder's own program where it runs as one, at this
+    /// priority.
+    Priority(Priority),
     /// Show this tray state.
     Tray(TrayState),
     /// Replace the registered hotkeys; answer with [`Input::HotkeysGranted`].
@@ -634,10 +698,12 @@ pub enum Effect {
         config: Box<Config>,
         /// The game's profile: output size and rate, and the scene to composite.
         profile: Box<Profile>,
+        /// The frame rate of what the buffer holds of this game, to go on with.
+        held: Option<u32>,
     },
     /// Show this scene from the next frame on (a hot change).
     SetScene(Vec<Source>),
-    /// Write `profiles.toml` (atomically).
+    /// Write `profiles.toml` (atomically); answer with [`Input::ProfilesWritten`].
     WriteProfiles(Box<Profiles>),
     /// Show an event on the overlay. Its cue is a separate [`Effect::Cue`].
     Overlay(OverlayEvent),
@@ -646,18 +712,24 @@ pub enum Effect {
     OverlaySettings(Box<OverlaySettings>, Option<bool>),
     /// The mini HUD's state, or `None` to take it away.
     Hud(Option<Hud>),
+    /// The captured game is on this monitor now (its platform handle): the overlay
+    /// goes there. A pipeline's start says so itself.
+    OverlayDisplay(isize),
     /// Read the encoder's load; answer with [`Input::EncoderLoad`]. Asked only while
     /// the mini HUD is on and capture runs, so it costs nothing otherwise. The HUD no
     /// longer shows it; the System tab's performance page does.
     MeasureEncoderLoad,
     /// Read the library under `root` on a thread of its own, sidecars whose stamp
-    /// differs from `previous` only (and the index cache first, when `previous` is
-    /// empty); answer with [`Input::Library`].
+    /// differs from `previous` only (or from the index cache, when `previous` is
+    /// empty); answer with [`Input::Library`], or [`Input::LibraryUnread`].
     ScanLibrary {
         /// The clip root.
         root: PathBuf,
         /// The index as it stands.
         previous: Box<Index>,
+        /// Nothing was read there yet: what is known goes ahead as
+        /// [`Input::LibraryCached`], and what writes cut short left is cleared.
+        fresh: bool,
     },
     /// Write the index cache.
     WriteIndex(Box<Index>),
@@ -844,6 +916,8 @@ pub struct StatusFacts {
     pub devices: Vec<String>,
     /// The video encoders this machine has.
     pub encoders: Vec<glint_core::ipc::EncoderOffer>,
+    /// The audio input devices by name.
+    pub inputs: Vec<String>,
 }
 
 /// The share of `cores` processors that `cpu` processor time over `wall` is,
@@ -875,6 +949,12 @@ fn permille(busy: Duration, of: Duration) -> u16 {
 
 /// A failed track or camera waits this long before trying again.
 pub const SOURCE_RETRY: Duration = Duration::from_secs(5);
+/// A track lost after it had recorded for longer than that waits only this long, the
+/// first time: its device changed, and there is another by the next tick.
+const SOURCE_LOST: Duration = Duration::from_millis(250);
+
+/// While another program holds a hotkey, the keys are asked for again this often.
+pub const HOTKEY_RETRY: Duration = Duration::from_secs(10);
 
 /// An audio track the machine runs, or ran and keeps in clips.
 #[derive(Clone, Debug)]
@@ -887,11 +967,47 @@ struct AudioTrackState {
     backend: String,
     codec: Option<AudioCodec>,
     silent: bool,
+    /// Silent, and not told yet: many games mute themselves behind another window.
+    /// Holds when the game came back in front still silent, as a stall's does.
+    silent_away: Option<Option<Timestamp>>,
+    /// Since when it records, while it does.
+    since: Option<Timestamp>,
+    /// Why it failed, and when it is tried again.
     failed: Option<(String, Timestamp)>,
-    /// Recorded since the buffer last started over, so clips include it.
+    /// The buffer reaches back to where it recorded, so clips include it.
     recorded: bool,
+    /// When it last did.
+    ran: Timestamp,
     /// Time spent on it per second of sound, thousandths.
     busy_permille: u16,
+}
+
+impl AudioTrackState {
+    /// A track for `spec` that has not started yet.
+    fn new(spec: TrackSpec, now: Timestamp) -> Self {
+        Self {
+            spec,
+            id: None,
+            source: String::new(),
+            backend: String::new(),
+            codec: None,
+            silent: false,
+            silent_away: None,
+            since: None,
+            failed: None,
+            recorded: false,
+            ran: now,
+            busy_permille: 0,
+        }
+    }
+
+    /// Whether its silence is trouble: a game's is, unless it is recorded silent. A
+    /// quiet PC with no game running is not.
+    fn should_sound(&self) -> bool {
+        self.spec.role == TrackRole::Game
+            && self.spec.target != AudioTarget::Everything
+            && self.spec.strip.level() > 0.0
+    }
 }
 
 /// The camera recording.
@@ -903,7 +1019,23 @@ struct WebcamState {
     backend: String,
     stream: Option<StreamInfo>,
     failed: Option<(String, Timestamp)>,
+    /// It runs, whether or not it is also a file of its own.
+    live: bool,
     recorded: bool,
+}
+
+/// What makes a stream, as the settings ask for it.
+type Asked = (profiles::Output, Codec, Color);
+
+/// What the buffer's stream was recorded of.
+#[derive(Clone, Debug)]
+struct Buffered {
+    game: Game,
+    asked: Asked,
+    /// Frames per second.
+    fps: u32,
+    /// The main display's size as it began, which it was sized against.
+    canvas: Option<(u32, u32)>,
 }
 
 /// The service's state. See the module docs.
@@ -919,8 +1051,8 @@ pub struct Machine {
     alive: bool,
     now: Timestamp,
     tracks: Vec<AudioTrackState>,
-    /// The clip's tracks as last routed while capturing.
-    routing: Vec<Output>,
+    /// The mixer each game was last recorded with, the newest captured last.
+    mixers: Vec<(Game, Vec<(mixer::Source, Strip)>)>,
     apps: Vec<RunningApp>,
     next_source: u64,
     webcam: Option<WebcamState>,
@@ -928,14 +1060,27 @@ pub struct Machine {
     mode: State,
     target: Option<Window>,
     last_target: Option<Window>,
+    /// The mic Windows had as its default when this recording first opened it.
+    default_mic: Option<String>,
     /// The process whose captured window vanished, until another game arms: the
     /// same game back in a new window is followed quietly.
     gone: Option<u32>,
+    /// Its capture said that the game's window closed, and no tick has come since: the
+    /// next one counts as that which finds it gone.
+    closed: bool,
     focused: Option<Window>,
     pipeline: Option<u64>,
     next_id: u64,
+    /// The main display, as last told.
+    main: Option<MainDisplay>,
+    /// Its size as the running pipeline started.
+    canvas: Option<(u32, u32)>,
     encoder: Option<(EncoderStatus, Settings)>,
     last_encoder: Option<(String, Settings)>,
+    /// The newest stream in the buffer, until the buffer is emptied.
+    stream: Option<Buffered>,
+    /// When a game's capture last ended, while what it left may be in the buffer.
+    played: Option<Timestamp>,
     announced: bool,
     stalled: bool,
     pipeline_error: Option<String>,
@@ -946,6 +1091,9 @@ pub struct Machine {
     /// A second game in front (its process) and when it came: capture follows it
     /// once it has stayed [`FOLLOW_AFTER`].
     front: Option<(u32, Timestamp)>,
+    /// Where the captured game is in front now (its window and monitor), when that is
+    /// not where it is captured, and since when: capture follows once it has stayed.
+    moved: Option<((isize, isize), Timestamp)>,
     /// The target was picked by hand and is no game: it stays until it closes, and
     /// a game in front is only flagged.
     held: bool,
@@ -963,6 +1111,8 @@ pub struct Machine {
     /// Games offered their display since the service started, each offered once.
     display_offered: Vec<String>,
     retry_delay: Duration,
+    /// The encoder's failures in a row, and whether the software one took over.
+    fallback: Fallback,
     retry_generation: u64,
     /// Counts capture's starts and stops: a release scheduled before the latest
     /// is stale.
@@ -971,10 +1121,17 @@ pub struct Machine {
     idle_since: Option<Timestamp>,
     hotkeys: Vec<HotkeyStatus>,
     hotkey_problems: Vec<Problem>,
-    pending_hotkeys: Vec<(HotkeyAction, Hotkey)>,
+    wanted_hotkeys: Vec<(HotkeyAction, Hotkey)>,
+    /// When they were last asked for.
+    hotkeys_asked: Timestamp,
     config_error: Option<String>,
     profiles: Profiles,
     profiles_error: Option<String>,
+    /// The last few profiles written, newest last, until the file is read back
+    /// holding the newest.
+    written: VecDeque<Profiles>,
+    /// Who asked for the change being written, and the profiles before it.
+    changing: Option<(RequestId, Profiles)>,
     last_save: Option<Saved>,
     started: Timestamp,
     /// What the video buffer held at the last tick.
@@ -1010,6 +1167,9 @@ pub struct Machine {
 pub const LOW_DISK: u64 = 5 << 30;
 /// The warning comes back only after space rose above this and fell again.
 pub const LOW_DISK_CLEAR: u64 = 8 << 30;
+/// Profiles written that are remembered while the file is read back: more than the
+/// edits that can come between a read of the file and its news.
+const WRITTEN: usize = 8;
 /// Dropped frames between two progress reports (five seconds) worth a warning.
 pub const DROPPED_MIN: u64 = 6;
 
@@ -1024,7 +1184,7 @@ impl Machine {
             alive: true,
             now,
             tracks: Vec::new(),
-            routing: Vec::new(),
+            mixers: Vec::new(),
             apps: Vec::new(),
             next_source: 0,
             webcam: None,
@@ -1032,16 +1192,23 @@ impl Machine {
             mode: State::Idle,
             target: None,
             last_target: None,
+            default_mic: None,
             gone: None,
+            closed: false,
             focused: None,
             pipeline: None,
             next_id: 0,
+            main: None,
+            canvas: None,
             encoder: None,
             last_encoder: None,
+            stream: None,
+            played: None,
             announced: false,
             stalled: false,
             pipeline_error: None,
             wrong_target: None,
+            moved: None,
             warned: Vec::new(),
             front: None,
             held: false,
@@ -1050,15 +1217,19 @@ impl Machine {
             stall_away: None,
             display_offered: Vec::new(),
             retry_delay: RETRY.0,
+            fallback: Fallback::default(),
             retry_generation: 0,
             release_generation: 0,
             idle_since: None,
             hotkeys: Vec::new(),
             hotkey_problems: Vec::new(),
-            pending_hotkeys: Vec::new(),
+            wanted_hotkeys: Vec::new(),
+            hotkeys_asked: now,
             config_error: None,
             profiles: Profiles::default(),
             profiles_error: None,
+            written: VecDeque::new(),
+            changing: None,
             last_save: None,
             started: now,
             buffered: Duration::ZERO,
@@ -1080,6 +1251,9 @@ impl Machine {
         machine
             .out
             .push(Effect::Volume(machine.config.sound.master_volume.get()));
+        machine
+            .out
+            .push(Effect::Priority(machine.config.system.priority));
         machine.register_hotkeys();
         machine.out.push(Effect::Tray(TrayState::Idle));
         machine.overlay_settings();
@@ -1094,11 +1268,17 @@ impl Machine {
         let quit = matches!(input, Input::Quit | Input::Tray(TrayCommand::Quit));
         let tray_quit = matches!(input, Input::Tray(TrayCommand::Quit));
         match input {
+            Input::MainDisplay(main) => self.main = main,
             Input::Foreground(window) => {
                 if self.hud_wanted() && self.encoder.is_some() {
                     self.out.push(Effect::MeasureEncoderLoad);
                 }
                 self.on_foreground(window);
+                // Where the listed apps run is asked anew when capture starts. Only
+                // here: a game that closes with another in front is no break.
+                if !self.capturing() {
+                    self.apps.clear();
+                }
             }
             Input::EncoderLoad(load) => {
                 self.hud_load = load.filter(|l| l.is_finite());
@@ -1121,14 +1301,8 @@ impl Machine {
                 self.signal(Signal::ConfigRejected(error.clone()));
                 self.config_error = Some(error);
             }
-            Input::Profiles(Ok(profiles)) => {
-                self.profiles_error = None;
-                self.apply_profiles(*profiles);
-            }
-            Input::Profiles(Err(error)) => {
-                self.signal(Signal::ConfigRejected(format!("profiles.toml: {error}")));
-                self.profiles_error = Some(format!("profiles.toml: {error}"));
-            }
+            Input::Profiles(result) => self.on_profiles(result),
+            Input::ProfilesWritten(result) => self.on_profiles_written(result),
             Input::Tray(TrayCommand::Quit) | Input::Quit => {
                 self.stop_pipeline();
                 self.stop_sources();
@@ -1149,7 +1323,12 @@ impl Machine {
             Input::Audio(id, news) => self.on_audio(id, news),
             Input::Webcam(id, news) => self.on_webcam(id, news),
             Input::Apps(apps) => self.apps = apps,
+            Input::LibraryCached(index) => self.library.cached(*index, &mut self.out),
             Input::Library(index) => self.library.scanned(*index, facts.now, &mut self.out),
+            Input::LibraryUnread { root } => {
+                self.library.unread(&root, facts.now, &mut self.out);
+            }
+            Input::ReadLibrary(wait) => self.library.read_again(wait, facts.now, &mut self.out),
             Input::SidecarEdited {
                 request,
                 id,
@@ -1157,7 +1336,7 @@ impl Machine {
                 result,
             } => self
                 .library
-                .edited(request, &id, &edit, result, &mut self.out),
+                .edited(request, &id, &edit, result, facts.now, &mut self.out),
             Input::Recycled { job, clips } => {
                 self.library.recycled(job, clips, facts.now, &mut self.out);
             }
@@ -1176,18 +1355,59 @@ impl Machine {
                     self.library.scan(facts.now, &mut self.out);
                 }
             }
+            Input::Animations => self.animations_switched(),
             Input::UndoOver(id) => self.library.undo_over(&id, &mut self.out),
-            Input::Clean { now_unix_ms } => {
-                let storage = &self.config.storage;
-                let (days, cap) = (storage.days(), storage.cap_bytes());
-                self.library.clean(now_unix_ms, days, cap, &mut self.out);
-            }
+            Input::Clean { now_unix_ms } => self.clean(now_unix_ms),
         }
         if !quit {
             self.sync_sources();
         }
         self.prune_markers();
         std::mem::take(&mut self.out)
+    }
+
+    /// The hourly clean-up. It dates the games seen too, and lets the old go.
+    fn clean(&mut self, now_unix_ms: i64) {
+        let storage = &self.config.storage;
+        let (days, cap) = (storage.days(), storage.cap_bytes());
+        let believed = self.library.clean(now_unix_ms, days, cap, &mut self.out);
+        let playing = self.target.as_ref().map(|t| t.facts.exe.as_str());
+        if self.profiles.age(now_unix_ms, believed, playing) {
+            self.write_profiles();
+        }
+    }
+
+    /// `profiles.toml` was read, or cannot be used.
+    fn on_profiles(&mut self, result: Result<Box<Profiles>, String>) {
+        match result {
+            Ok(profiles) => {
+                self.profiles_error = None;
+                if !self.read_late(&profiles) {
+                    self.apply_profiles(*profiles);
+                }
+            }
+            Err(error) => {
+                let error = format!("profiles.toml: {error}");
+                self.signal(Signal::ConfigRejected(error.clone()));
+                self.profiles_error = Some(error);
+            }
+        }
+    }
+
+    /// Whether `profiles`, just read, are an older write of the service's own: the
+    /// file is polled, and a newer edit can come while the news is on its way. Once
+    /// the newest is read back the file has caught up, and an older one in it later
+    /// was put there by hand.
+    fn read_late(&mut self, profiles: &Profiles) -> bool {
+        let newest = self.written.len().saturating_sub(1);
+        match self.written.iter().rposition(|w| w == profiles) {
+            Some(at) if at < newest => true,
+            Some(_) => {
+                self.written.drain(..newest);
+                false
+            }
+            None => false,
+        }
     }
 
     fn on_buffered(&mut self, held: Duration) {
@@ -1228,8 +1448,12 @@ impl Machine {
     }
 
     /// Executables of the apps the config records, lowercase; the shell reports
-    /// which run with [`Input::Apps`].
-    pub fn listed_apps(&self) -> Vec<String> {
+    /// which run with [`Input::Apps`]. None while nothing is captured: looking for
+    /// them goes through every process.
+    pub fn wanted_apps(&self) -> Vec<String> {
+        if !self.capturing() {
+            return Vec::new();
+        }
         self.config
             .audio
             .apps
@@ -1284,7 +1508,7 @@ impl Machine {
             width: w.stream.map_or(w.settings.width, |s| s.width),
             height: w.stream.map_or(w.settings.height, |s| s.height),
             fps: w.stream.map_or(w.settings.fps, |s| s.fps),
-            live: w.id.is_some() && w.stream.is_some(),
+            live: w.id.is_some() && w.live,
             buffered_ms: ms(facts.webcam),
         });
         Status {
@@ -1328,6 +1552,7 @@ impl Machine {
             windows: facts.windows.clone(),
             sounding: facts.sounding.clone(),
             devices: facts.devices.clone(),
+            inputs: facts.inputs.clone(),
             encoders: facts.encoders.clone(),
         }
     }
@@ -1354,7 +1579,8 @@ impl Machine {
             });
         }
         for t in &self.tracks {
-            if t.silent && t.spec.role == TrackRole::Game && t.id.is_some() {
+            let told = t.silent && t.silent_away.is_none();
+            if told && t.should_sound() && t.id.is_some() {
                 problems.push(Problem::SilentTrack {
                     role: t.spec.role,
                     name: t.spec.name.clone(),
@@ -1380,7 +1606,12 @@ impl Machine {
     /// and each listed app that is running.
     /// The mixer in effect for the captured game.
     fn strips(&self) -> Vec<(mixer::Source, Strip)> {
-        mixer::strips(&self.config, &self.active_profile())
+        let strips = mixer::strips(&self.config, &self.active_profile());
+        if self.on_desktop() && self.config.audio.desktop {
+            mixer::with_everything(strips)
+        } else {
+            strips
+        }
     }
 
     /// The tracks to run: each recorded source, and a mix for each clip track that
@@ -1394,11 +1625,25 @@ impl Machine {
         let mut out = Vec::new();
         for (source, strip) in strips {
             let (name, capture) = match source {
+                // The desktop has no process to hear: everything the PC plays,
+                // where that is wanted. Else a mix reads its game source as
+                // silence, as it does any source not running.
+                mixer::Source::Game if target.is_desktop() => {
+                    if !self.config.audio.desktop {
+                        continue;
+                    }
+                    (target.name.clone(), AudioTarget::Everything)
+                }
                 mixer::Source::Game => (target.name.clone(), AudioTarget::ProcessTree(target.pid)),
-                mixer::Source::Mic => (
-                    String::new(),
-                    AudioTarget::Input(self.config.audio.mic.device.clone()),
-                ),
+                mixer::Source::Mic => {
+                    let chosen = self.config.audio.mic.device.trim();
+                    let device = if chosen.is_empty() {
+                        self.default_mic.as_deref().unwrap_or_default()
+                    } else {
+                        chosen
+                    };
+                    (String::new(), AudioTarget::Input(device.to_owned()))
+                }
                 mixer::Source::App(exe) => {
                     let Some(app) = self.apps.iter().find(|a| a.exe == *exe) else {
                         continue;
@@ -1437,9 +1682,15 @@ impl Machine {
         } else {
             Vec::new()
         };
+        // Windows is asked anew for its default once no recording has the mic by it.
+        let by_default = self.config.audio.mic.device.trim().is_empty()
+            && strips.iter().any(|(s, _)| *s == mixer::Source::Mic);
+        if !by_default {
+            self.default_mic = None;
+        }
         let wanted = self.wanted_tracks(&strips);
         if !wanted.is_empty() {
-            self.routing = mixer::outputs(&strips);
+            self.keep_mixer(strips);
         }
         // Stop what is no longer wanted, or wanted differently (another process,
         // device or bitrate). A mix takes new sources while it runs.
@@ -1466,17 +1717,8 @@ impl Machine {
             let index = if let Some(i) = self.tracks.iter().position(|t| t.spec.key == spec.key) {
                 i
             } else {
-                self.tracks.push(AudioTrackState {
-                    spec: spec.clone(),
-                    id: None,
-                    source: String::new(),
-                    backend: String::new(),
-                    codec: None,
-                    silent: false,
-                    failed: None,
-                    recorded: false,
-                    busy_permille: 0,
-                });
+                let track = AudioTrackState::new(spec.clone(), self.now);
+                self.tracks.push(track);
                 self.tracks.len() - 1
             };
             let now = self.now;
@@ -1508,10 +1750,7 @@ impl Machine {
                 };
                 continue;
             }
-            let waiting = t
-                .failed
-                .as_ref()
-                .is_some_and(|(_, at)| now.saturating_since(*at) < SOURCE_RETRY);
+            let waiting = t.failed.as_ref().is_some_and(|(_, again)| now < *again);
             if waiting {
                 continue;
             }
@@ -1524,11 +1763,13 @@ impl Machine {
             t.spec = TrackSpec { name, ..spec };
             t.id = Some(id);
             t.codec = None;
+            t.since = None;
             self.out.push(Effect::StartAudio {
                 id,
                 spec: t.spec.clone(),
             });
         }
+        self.leave_buffer();
         // Tracks that neither run, hold anything for a clip, nor wait to retry after
         // a failure are forgotten.
         self.tracks
@@ -1539,9 +1780,53 @@ impl Machine {
         self.hud_update();
     }
 
+    /// A track whose app or device has been gone for longer than the buffer reaches is
+    /// in clips no more: it would be silence from end to end, which each save waits
+    /// for. Only new pictures push old sound out, so none leaves while nothing is
+    /// recorded, nor before a capture that starts has given its first.
+    fn leave_buffer(&mut self) {
+        let (now, reach) = (self.now, audio_age(&self.config));
+        let recording = self.encoder.as_ref().is_some_and(|(e, _)| e.frames > 0);
+        for t in &mut self.tracks {
+            if t.id.is_some() && t.codec.is_some() {
+                t.ran = now;
+            } else if recording && now.saturating_since(t.ran) > reach {
+                t.recorded = false;
+            }
+        }
+    }
+
+    /// Keeps `strips` as what the captured game is recorded with.
+    fn keep_mixer(&mut self, strips: Vec<(mixer::Source, Strip)>) {
+        let Some(game) = self.target.as_ref().map(Window::game) else {
+            return;
+        };
+        if let Some((of, kept)) = self.mixers.last_mut()
+            && *of == game
+        {
+            *kept = strips;
+            return;
+        }
+        self.mixers.retain(|(of, _)| *of != game);
+        if self.mixers.len() == MET {
+            self.mixers.remove(0);
+        }
+        self.mixers.push((game, strips));
+    }
+
     fn sync_webcam(&mut self) {
-        let wanted = (self.capturing() && self.target.is_some() && self.config.webcam.enabled)
-            .then(|| self.config.webcam.clone());
+        // Only where the game's layout has the camera: taken out of it, the camera's
+        // light goes too. Hidden there, it runs only for a file of its own.
+        let separate = self.config.webcam.separate;
+        let placed = |p: &Profile| {
+            let mut sources = p.scenes.iter().flat_map(|s| &s.sources);
+            sources.any(|s| s.kind == scene::Kind::Webcam && (s.visible || separate))
+        };
+        let wanted = (self.capturing()
+            && self.target.is_some()
+            && self.config.webcam.enabled
+            && placed(&self.active_profile()))
+        .then(|| self.config.webcam.clone());
         // Stop a camera that is no longer wanted, or wanted with other settings.
         if let Some(w) = &mut self.webcam
             && let Some(id) = w.id
@@ -1587,6 +1872,7 @@ impl Machine {
             backend: String::new(),
             stream: None,
             failed,
+            live: false,
             recorded,
         });
         self.out.push(Effect::StartWebcam {
@@ -1607,6 +1893,7 @@ impl Machine {
     }
 
     fn on_audio(&mut self, id: u64, news: AudioNews) {
+        let in_front = self.target_in_front();
         let Some(t) = self.tracks.iter_mut().find(|t| t.id == Some(id)) else {
             return; // a stopped track's last words
         };
@@ -1622,12 +1909,23 @@ impl Machine {
             } => {
                 t.backend.clone_from(&backend);
                 t.codec = Some(info.codec);
+                t.since = Some(self.now);
                 t.failed = None;
                 t.recorded = true;
                 if t.spec.name.is_empty() {
                     t.spec.name.clone_from(&source);
                 }
                 t.source.clone_from(&source);
+                // The mic Windows gave as its default is the recording's from here.
+                // Gone, it is silence until it is back: Windows' next default is
+                // another mic, one nobody chose to be heard by.
+                if let AudioTarget::Input(device) = &mut t.spec.target
+                    && device.is_empty()
+                    && !source.is_empty()
+                {
+                    device.clone_from(&source);
+                    self.default_mic = Some(source.clone());
+                }
                 Signal::AudioStarted {
                     name: t.spec.name.clone(),
                     source,
@@ -1636,21 +1934,29 @@ impl Machine {
             }
             AudioNews::Silent(silent) => {
                 t.silent = silent;
-                if silent && t.spec.role == TrackRole::Game {
-                    self.out.push(Effect::Cue(OverlayEvent::SilentTrack.cue()));
-                    self.out.push(Effect::Overlay(OverlayEvent::SilentTrack));
-                }
-                Signal::TrackSilent {
+                t.silent_away = (silent && !in_front).then_some(None);
+                let told = silent && in_front && t.should_sound();
+                let signal = Signal::TrackSilent {
                     name: t.spec.name.clone(),
                     silent,
+                };
+                if told {
+                    self.notice(OverlayEvent::SilentTrack);
                 }
+                signal
             }
             AudioNews::Stopped(result) => {
+                // Stopped on its own: its handle is let go, as a retry makes a
+                // new one.
+                self.out.push(Effect::StopAudio(id));
                 t.id = None;
                 t.silent = false;
+                let ran = t.since.take().map(|s| self.now.saturating_since(s));
                 let error = result.err();
                 if let Some(reason) = &error {
-                    t.failed = Some((reason.clone(), self.now));
+                    let lost = ran.is_some_and(|ran| ran > SOURCE_RETRY);
+                    let wait = if lost { SOURCE_LOST } else { SOURCE_RETRY };
+                    t.failed = Some((reason.clone(), self.now + wait));
                 }
                 Signal::AudioStopped {
                     name: t.spec.name.clone(),
@@ -1661,6 +1967,26 @@ impl Machine {
         self.signal(signal);
         // A track that dropped out, or came back, turns the HUD's light.
         self.hud_update();
+    }
+
+    /// A game's silence that began behind another window counts once the game has
+    /// stayed in front, still silent, as long as silence takes.
+    fn silence_in_front(&mut self) {
+        let (now, in_front) = (self.now, self.target_in_front());
+        let mut told = false;
+        for t in &mut self.tracks {
+            let Some(away) = t.silent_away.filter(|_| t.silent) else {
+                t.silent_away = None;
+                continue;
+            };
+            let since = in_front.then(|| away.unwrap_or(now));
+            let lasted = since.is_some_and(|s| now.saturating_since(s) >= SILENT_AFTER);
+            t.silent_away = (!lasted).then_some(since);
+            told |= lasted && t.should_sound();
+        }
+        if told {
+            self.notice(OverlayEvent::SilentTrack);
+        }
     }
 
     fn on_webcam(&mut self, id: u64, news: WebcamNews) {
@@ -1674,10 +2000,11 @@ impl Machine {
                 device,
             } => {
                 w.backend.clone_from(&backend);
-                w.stream = Some(stream);
+                w.stream = stream;
                 w.device.clone_from(&device);
                 w.failed = None;
-                w.recorded = true;
+                w.live = true;
+                w.recorded |= stream.is_some();
                 Signal::WebcamStarted { device, backend }
             }
             WebcamNews::Stopped(result) => {
@@ -1703,9 +2030,26 @@ impl Machine {
         }
     }
 
+    /// Empties the buffer, and says so where it held something: with nothing lost
+    /// there is nothing to say.
+    fn reset_buffer(&mut self) {
+        if self.clear_buffer() {
+            self.notice(OverlayEvent::BufferReset);
+        }
+    }
+
+    /// Empties the buffer: whether it held something.
+    fn clear_buffer(&mut self) -> bool {
+        self.stream = None;
+        self.played = None;
+        self.out.push(Effect::ClearBuffer);
+        !std::mem::take(&mut self.buffered).is_zero()
+    }
+
     /// The buffer starts over: nothing recorded so far belongs in a clip.
     fn forget_recordings(&mut self) {
         self.markers.clear();
+        self.mixers.clear();
         for t in &mut self.tracks {
             t.recorded = false;
         }
@@ -1714,12 +2058,31 @@ impl Machine {
         }
     }
 
-    /// The audio tracks and camera a clip cut now would include: the clip's tracks
+    /// The audio tracks and camera a clip cut now would include, the tracks for each
+    /// game the buffer may hold.
+    fn save_sources(&self) -> (Vec<(Game, Vec<SaveTrack>)>, Option<SaveWebcam>) {
+        let tracks = self
+            .mixers
+            .iter()
+            .map(|(game, strips)| (game.clone(), self.save_tracks(game, strips)))
+            .collect();
+        let webcam = self
+            .webcam
+            .as_ref()
+            .filter(|w| w.recorded && self.config.webcam.separate)
+            .map(|w| SaveWebcam {
+                device: w.device.clone(),
+                encoder: w.backend.clone(),
+            });
+        (tracks, webcam)
+    }
+
+    /// The audio tracks of a clip of `game`, recorded with `strips`: the clip's tracks
     /// as routed, each made of the sources recorded since the buffer
     /// began. A track of one source is that source's own; a mix of several is its
     /// mix track. A mix with nothing to cut (it failed, or has not started) gives
     /// its sources a track each instead, so no routed source is left out.
-    fn save_sources(&self) -> (Vec<SaveTrack>, Option<SaveWebcam>) {
+    fn save_tracks(&self, game: &Game, strips: &[(mixer::Source, Strip)]) -> Vec<SaveTrack> {
         let recorded = |key: &TrackKey| {
             self.tracks
                 .iter()
@@ -1731,9 +2094,8 @@ impl Machine {
             .filter(|t| t.recorded)
             .filter_map(|t| t.spec.key.source())
             .collect();
-        let routing: Vec<Output> = self
-            .routing
-            .iter()
+        let routing: Vec<Output> = mixer::outputs(strips)
+            .into_iter()
             .flat_map(|o| {
                 if o.mixed() && recorded(&TrackKey::Mix(o.number)).is_none() {
                     o.sources
@@ -1744,10 +2106,18 @@ impl Machine {
                         })
                         .collect()
                 } else {
-                    vec![o.clone()]
+                    vec![o]
                 }
             })
             .collect();
+        // The game's track goes on from one game to the next under the newest's name.
+        let name_of = |t: &AudioTrackState| {
+            if t.spec.key == TrackKey::Game && !game.name.is_empty() {
+                game.name.clone()
+            } else {
+                t.spec.name.clone()
+            }
+        };
         let mut tracks: Vec<SaveTrack> = Vec::new();
         for output in mixer::clip_tracks(&routing, &sources) {
             let key = match output.sources.as_slice() {
@@ -1758,21 +2128,22 @@ impl Machine {
                 continue;
             };
             let name = if output.mixed() {
-                let names: Vec<&str> = output
+                let names: Vec<String> = output
                     .sources
                     .iter()
                     .filter_map(|s| recorded(&TrackKey::of(s)))
-                    .map(|t| t.spec.name.as_str())
+                    .map(name_of)
                     .collect();
                 names.join(" + ")
             } else {
-                t.spec.name.clone()
+                name_of(t)
             };
+            let alone = strips.iter().find(|(s, _)| output.sources == [s.clone()]);
             tracks.push(SaveTrack {
                 key,
                 role: t.spec.role,
                 name,
-                gain: t.spec.strip.level(),
+                gain: alone.map_or(1.0, |(_, strip)| strip.level()),
                 default: false,
                 encoder: t.backend.clone(),
                 sources: output.sources.iter().map(mixer::Source::id).collect(),
@@ -1781,15 +2152,7 @@ impl Machine {
         if let Some(first) = tracks.first_mut() {
             first.default = true; // track 1: everything mixed, as routed by default
         }
-        let webcam = self
-            .webcam
-            .as_ref()
-            .filter(|w| w.recorded)
-            .map(|w| SaveWebcam {
-                device: w.device.clone(),
-                encoder: w.backend.clone(),
-            });
-        (tracks, webcam)
+        tracks
     }
 
     fn signal(&mut self, signal: Signal) {
@@ -1838,6 +2201,14 @@ impl Machine {
         ));
     }
 
+    /// Windows' animation effects were switched: the overlay reads them anew, unless
+    /// the user chose otherwise for Glint.
+    fn animations_switched(&mut self) {
+        if self.config.motion.reduced == ReducedMotion::System {
+            self.overlay_settings();
+        }
+    }
+
     /// What the tray's icon or menu asked, short of quitting.
     fn tray(&mut self, command: TrayCommand) {
         match command {
@@ -1876,13 +2247,14 @@ impl Machine {
     // ---- capture ------------------------------------------------------------------
 
     fn on_foreground(&mut self, window: Option<Window>) {
+        self.retry_hotkeys();
         self.focused.clone_from(&window);
         if self.mode == State::Paused {
             self.front = None; // a game's stay counts from a report it is not paused in
             return; // resume checks the target
         }
         // Capture's own close signal can be missed; this runs every poll tick.
-        let mut vanished = false;
+        let mut vanished = std::mem::take(&mut self.closed);
         if let Some(target) = &self.target
             && !self.target_alive()
         {
@@ -1909,6 +2281,8 @@ impl Machine {
                 self.stall_noticed();
             }
         }
+        self.follow_window();
+        self.silence_in_front();
         let game = window.and_then(|w| match classify(&w.facts, &self.config.games) {
             (Verdict::Game, why) => Some((w, why)),
             (Verdict::NotAGame, _) => None,
@@ -1932,7 +2306,7 @@ impl Machine {
             // No game: the desktop, where it is wanted. Not in the very tick a game's
             // window vanished: a game replacing its window shows the new one a
             // moment later, and capture should not flick to the desktop and back.
-            (None, None) if self.config.capture.desktop && !vanished => {
+            (None, None) if self.wants_desktop() && !vanished && !self.desktop_waits() => {
                 self.arm(Window::desktop(), None);
             }
             // Capture follows the game in front once it has stayed there, unless
@@ -1969,6 +2343,75 @@ impl Machine {
         }
     }
 
+    /// The captured game's window went to another display, or the game opened another
+    /// window as large as a game's (an emulator, from its list): once it has stayed so,
+    /// capture takes it as it is now. The stream stays the same, so the buffer
+    /// carries on and nothing is said. The desktop goes where the main display is, as
+    /// it is now: a laptop docked makes another one that.
+    fn follow_window(&mut self) {
+        let window = match (&self.target, &self.focused) {
+            (Some(target), _) if target.is_desktop() => match self.main {
+                Some(main) if main.monitor != target.monitor => Window {
+                    monitor: main.monitor,
+                    ..target.clone()
+                },
+                _ => {
+                    self.moved = None;
+                    return;
+                }
+            },
+            (Some(target), Some(w))
+                if w.pid == target.pid
+                    && (w.handle, w.monitor) != (target.handle, target.monitor)
+                    && (w.handle == target.handle || self.is_played(w)) =>
+            {
+                w.clone()
+            }
+            _ => {
+                self.moved = None;
+                return;
+            }
+        };
+        let place = (window.handle, window.monitor);
+        let since = match self.moved {
+            Some((was, since)) if was == place => since,
+            _ => self.now,
+        };
+        self.moved = Some((place, since));
+        if self.now.saturating_since(since) < FOLLOW_AFTER {
+            return;
+        }
+        self.moved = None;
+        // That display's stream may be another.
+        if window.is_desktop() && self.desktop_waits() {
+            self.disarm();
+            return;
+        }
+        let by_display = window.is_desktop()
+            || self.config.capture.mode == CaptureMode::Monitor
+            || self.profiles.by_display(&window.facts.exe);
+        let Some(target) = &mut self.target else {
+            return;
+        };
+        let away = target.monitor != window.monitor;
+        let another = target.handle != window.handle;
+        (target.handle, target.monitor) = place;
+        if self.pipeline.is_some() && (if by_display { away } else { another }) {
+            self.stop_pipeline();
+            self.start_pipeline();
+        } else if away {
+            self.out.push(Effect::OverlayDisplay(window.monitor));
+        }
+    }
+
+    /// Whether `window` is one a game is played in, not a dialog of its process, and
+    /// capture is not held to the one picked by hand.
+    fn is_played(&self, window: &Window) -> bool {
+        !self.held
+            && (window.facts.covers_monitor || window.facts.large)
+            && classify(&window.facts, &self.config.games).0 == Verdict::Game
+    }
+
     /// Capture moves to the game in front. One captured before since the
     /// service started is followed quietly, so alt-tabbing between two games does
     /// not announce each switch; the first time, it is announced as any game is.
@@ -2003,13 +2446,15 @@ impl Machine {
             self.gone = None;
         }
         self.announced = window.is_desktop() || back;
+        if !self.announced {
+            self.fallback.next_game(self.now);
+        }
         self.wrong_target = None;
         self.warned.clear();
         self.display_offer = None;
         // Studio edits the game it last saw when none runs: remember it.
-        if self.profiles.saw(&window.facts.exe, &window.name) && self.profiles_error.is_none() {
-            self.out
-                .push(Effect::WriteProfiles(Box::new(self.profiles.clone())));
+        if self.profiles.saw(&window.facts.exe, &window.name) {
+            self.write_profiles();
         }
         self.target = Some(window.clone());
         self.last_target = Some(window);
@@ -2019,9 +2464,13 @@ impl Machine {
     }
 
     fn start_pipeline(&mut self) {
-        let Some(target) = self.target.clone() else {
+        let Some(target) = &mut self.target else {
             return;
         };
+        if let Some(main) = self.main.filter(|_| target.is_desktop()) {
+            target.monitor = main.monitor;
+        }
+        let target = target.clone();
         self.release_generation += 1;
         self.idle_since = None;
         self.next_id += 1;
@@ -2031,12 +2480,41 @@ impl Machine {
         if self.profiles.by_display(&target.facts.exe) {
             config.capture.mode = CaptureMode::Monitor;
         }
+        if self.fallback.start(&mut config.encode) {
+            self.reset_buffer();
+        }
+        self.canvas = self.main.map(|main| main.size);
+        // The same game by the same settings goes on as it was recorded, so what is
+        // buffered stays: its window may be on a slower display now, or a faster one.
+        let held = self.rate_held(&target.game(), &self.asked());
         self.out.push(Effect::StartPipeline {
             id: self.next_id,
+            held,
             target: Box::new(target),
             config: Box::new(config),
             profile: Box::new(self.active_profile().into_owned()),
         });
+    }
+
+    /// The rate the buffer holds of `game` recorded as `asked`, for its capture to go
+    /// on with. None where the size will be another, which empties the buffer anyway.
+    fn rate_held(&self, game: &Game, asked: &Asked) -> Option<u32> {
+        let held = self.stream.as_ref();
+        let own = held.filter(|s| s.game == *game && s.asked == *asked);
+        own.filter(|s| self.sized_alike(s, asked)).map(|s| s.fps)
+    }
+
+    /// What the settings ask of the captured game's stream.
+    fn asked(&self) -> Asked {
+        self.asked_of(self.target.as_ref().map_or("", |t| t.facts.exe.as_str()))
+    }
+
+    /// What they ask of the stream of the game `exe`; empty, of the desktop's.
+    fn asked_of(&self, exe: &str) -> Asked {
+        let encode = &self.config.encode;
+        let output = self.profiles.for_exe(exe).output;
+        let output = output.with_defaults(encode.height, encode.fps);
+        (output, encode.codec, encode.color())
     }
 
     fn stop_pipeline(&mut self) {
@@ -2087,6 +2565,54 @@ impl Machine {
         self.target.as_ref().is_some_and(Window::is_desktop)
     }
 
+    /// Whether the desktop is captured while no game runs: System's desktop
+    /// capture asks for it, or the scene used with no game shows a display, which
+    /// records on its own.
+    fn wants_desktop(&self) -> bool {
+        self.config.capture.desktop || scene::shows_display(self.profiles.for_exe("").sources())
+    }
+
+    /// Whether the desktop waits: its stream would empty the buffer of what was just
+    /// played, which can be saved for as long as the buffer is kept.
+    fn desktop_waits(&self) -> bool {
+        self.holds_played() && !self.desktop_carries_on()
+    }
+
+    /// Whether the buffer may hold what was just played: with the desktop recorded
+    /// after it, for as long as the buffer reaches, but no longer than it is kept.
+    fn holds_played(&self) -> bool {
+        let reach = Duration::from_secs(u64::from(self.config.buffer.seconds));
+        let reach = reach.min(self.kept_for());
+        self.played
+            .is_some_and(|at| !self.on_desktop() || self.now.saturating_since(at) < reach)
+    }
+
+    /// Whether the desktop, captured now, would record the stream the buffer holds.
+    fn desktop_carries_on(&self) -> bool {
+        let Some(held) = &self.stream else {
+            return true;
+        };
+        let asked = self.asked_of("");
+        let (output, codec, color) = asked;
+        let refresh = self.main.and_then(|main| main.refresh);
+        let own = self.rate_held(&Window::desktop().game(), &asked);
+        let fps = profiles::recording_rate(output.rate(self.config.encode.fps), refresh, own);
+        (held.asked.1, held.asked.2, held.fps) == (codec, color, fps)
+            && self.sized_alike(held, &asked)
+            && !self.fallback.changes()
+    }
+
+    /// Whether a stream asked for as `asked` now has the size of the one `held`:
+    /// without a display, it takes that one's.
+    fn sized_alike(&self, held: &Buffered, asked: &Asked) -> bool {
+        let canvas = self.main.map(|main| main.size);
+        let size = |output: profiles::Output, canvas: Option<(u32, u32)>| {
+            let (w, h, _) = output.resolve(canvas.unwrap_or_default(), output.fps);
+            (w, h)
+        };
+        size(held.asked.0, held.canvas.or(canvas)) == size(asked.0, canvas.or(held.canvas))
+    }
+
     /// A game's window could not be captured: offer its display, once a game, where
     /// the window is what is captured. Returns whether it was offered.
     fn offer_display(&mut self) -> bool {
@@ -2115,17 +2641,30 @@ impl Machine {
         true
     }
 
+    /// Frames come: the window can be captured after all, so its display is no longer
+    /// offered.
+    fn withdraw_display(&mut self) {
+        if let Some(exe) = self.display_offer.take() {
+            self.signal(Signal::DisplayWithdrawn { exe });
+        }
+    }
+
     /// The display offer was taken: the game is captured by its display from now on,
     /// and capture restarts so.
     fn take_display(&mut self) {
         let Some(exe) = self.display_offer.take() else {
             return;
         };
-        if self.profiles.capture_by_display(&exe, true) && self.profiles_error.is_none() {
-            self.out
-                .push(Effect::WriteProfiles(Box::new(self.profiles.clone())));
+        if self.profiles.capture_by_display(&exe, true) {
+            self.write_profiles();
         }
         self.signal(Signal::DisplayTaken { exe });
+        // Out of a pause the buffer starts over, as it does resumed.
+        if self.mode == State::Paused {
+            self.reset_buffer();
+            self.forget_recordings();
+            self.out.push(Effect::Tray(TrayState::Armed));
+        }
         self.retry_generation += 1; // a retry still waiting is not wanted now
         self.retry_delay = RETRY.0;
         self.pipeline_error = None;
@@ -2138,6 +2677,11 @@ impl Machine {
 
     fn disarm(&mut self) {
         self.stop_pipeline();
+        if self.target.as_ref().is_some_and(|t| !t.is_desktop()) {
+            self.played = Some(self.now);
+        } else if !self.holds_played() {
+            self.played = None;
+        }
         self.target = None;
         self.wrong_target = None;
         self.display_offer = None;
@@ -2176,7 +2720,8 @@ impl Machine {
         self.release_generation += 1;
         self.idle_since = None;
         self.signal(Signal::Released);
-        self.out.push(Effect::ClearBuffer);
+        self.fallback.again();
+        self.clear_buffer();
         self.forget_recordings();
         self.sync_sources();
     }
@@ -2193,14 +2738,16 @@ impl Machine {
                 buffer_cleared,
             } => self.on_started(stream, backend, settings, buffer_cleared),
             PipelineEvent::Stalled(stalled) => {
-                self.signal(Signal::Stalled(stalled));
+                // A still desktop is no news: it comes and goes all day.
+                if !self.on_desktop() {
+                    self.signal(Signal::Stalled(stalled));
+                }
                 self.stalled = stalled;
                 // A game behind another window may stop drawing: not trouble yet.
                 // Its stall counts if it lasts with the game in front.
                 self.stall_away = (stalled && !self.target_in_front()).then_some(None);
-                if !stalled && let Some(exe) = self.display_offer.take() {
-                    // Frames came again: the window can be captured after all.
-                    self.signal(Signal::DisplayWithdrawn { exe });
+                if !stalled {
+                    self.withdraw_display();
                 }
                 self.hud_update();
                 if self.stall_counts() {
@@ -2208,8 +2755,14 @@ impl Machine {
                 }
             }
             PipelineEvent::Progress { frames, dropped } => {
+                self.fallback.recording(self.now);
                 if let Some((status, _)) = self.encoder.as_mut() {
                     status.frames = frames;
+                }
+                // A capture started again after a failure says nothing of a stall: that
+                // it runs is said here.
+                if !self.stalled {
+                    self.withdraw_display();
                 }
                 // Reported every few seconds: a burst of skipped frame times since
                 // the last report is worth a look; one or two are not.
@@ -2261,7 +2814,17 @@ impl Machine {
         self.mode = State::Armed;
         self.pipeline_error = None;
         self.retry_delay = RETRY.0;
+        self.fallback.started(self.now);
         self.last_encoder = Some((backend.clone(), settings));
+        self.stream = self.target.as_ref().map(|target| Buffered {
+            game: target.game(),
+            asked: self.asked(),
+            fps: stream.fps,
+            canvas: self.canvas,
+        });
+        if buffer_cleared {
+            self.played = None;
+        }
         self.encoder = Some((
             EncoderStatus {
                 backend,
@@ -2320,12 +2883,19 @@ impl Machine {
             }
             Err(PipelineError::TargetClosed) => {
                 // The last focused window is usually the game that just closed: only
-                // another app may be armed from it before the next tick.
-                let closed = self.target.as_ref().map(|t| t.pid);
+                // another app may be armed from it before the next tick, and never the
+                // desktop. The game may be opening its next window, and what the main
+                // display is now is told by then.
+                let game = self.target.as_ref().filter(|t| !t.is_desktop());
+                let closed = game.map(|t| t.pid);
                 self.signal(Signal::GameClosed);
                 self.disarm();
+                self.gone = closed.or(self.gone);
                 let focused = self.focused.clone().filter(|w| Some(w.pid) != closed);
+                self.closed = true;
                 self.on_foreground(focused);
+                // Nor from that tick, where it was a game: it finds the window gone.
+                self.closed = closed.is_some() && self.target.is_none();
             }
             Err(error) => {
                 let delay = self.retry_delay;
@@ -2334,6 +2904,9 @@ impl Machine {
                     error: error.to_string(),
                     retry_in: delay,
                 });
+                if matches!(error, PipelineError::Encode(_)) && self.fallback.failed(self.now) {
+                    self.signal(Signal::SoftwareEncoder);
+                }
                 self.pipeline_error = Some(error.to_string());
                 self.mode = State::Recovering;
                 self.retry_generation += 1;
@@ -2353,7 +2926,7 @@ impl Machine {
         if generation != self.retry_generation || self.mode != State::Recovering {
             return;
         }
-        if self.target_alive() {
+        if self.target_alive() && !(self.on_desktop() && self.desktop_waits()) {
             self.start_pipeline();
         } else {
             self.disarm();
@@ -2382,6 +2955,11 @@ impl Machine {
                     Some(window) => {
                         let game =
                             matches!(classify(&window.facts, &self.config.games).0, Verdict::Game);
+                        // Out of a pause the buffer starts over, as it does resumed.
+                        if self.mode == State::Paused {
+                            self.reset_buffer();
+                            self.forget_recordings();
+                        }
                         self.mode = State::Idle;
                         self.arm(window, None);
                         // Capture starting says so as "retargeted", not "armed".
@@ -2428,8 +3006,7 @@ impl Machine {
         let mut next = self.profiles.clone();
         next.set(profile);
         self.apply_profiles(next);
-        self.out
-            .push(Effect::WriteProfiles(Box::new(self.profiles.clone())));
+        self.write_profiles();
         self.cue(cue::PRESS);
     }
 
@@ -2457,13 +3034,19 @@ impl Machine {
                 self.reply(Some(id), Response::Profiles(profiles));
             }
             Request::CaptureByDisplay { exe, display } => {
-                self.capture_by_display(&exe, display);
-                self.reply(Some(id), Response::Done);
+                self.change_profiles(id, |m| m.capture_by_display(&exe, display));
             }
-            Request::SetProfile(profile) => {
-                self.set_profile(*profile);
-                self.reply(Some(id), Response::Done);
-            }
+            Request::ForgetGame(exe) => self.change_profiles(id, |m| {
+                let known = m.profiles.forget(&exe);
+                if known {
+                    m.write_profiles();
+                }
+                known
+            }),
+            Request::SetProfile(profile) => self.change_profiles(id, |m| {
+                m.set_profile(*profile);
+                true
+            }),
             Request::Preview { width, height } => {
                 self.out.push(Effect::ReplyPreview { id, width, height });
             }
@@ -2486,16 +3069,16 @@ impl Machine {
             Request::UndoDelete(clip) => self.library.undo(id, &clip, &mut self.out),
             Request::SaveEdits { id: clip, edits } => {
                 let root = self.clips_root();
-                let index = self.library.index();
+                let index = self.library.known();
                 self.exports
-                    .save_edits(id, index, root, clip, *edits, &mut self.out);
+                    .save_edits(id, index, root, clip, edits.finite(), &mut self.out);
             }
             Request::Export { id: clip, edits } => {
                 let order = ExportOrder {
                     job: 0,
                     root: self.clips_root(),
                     id: clip,
-                    edits: *edits,
+                    edits: edits.finite(),
                     audio_bitrate: self.config.audio.bitrate_kbps * 1000,
                     encoder: self.config.encode.encoder,
                     share: None,
@@ -2513,7 +3096,7 @@ impl Machine {
                     job: 0,
                     root: self.clips_root(),
                     id: clip,
-                    edits: *edits,
+                    edits: edits.finite(),
                     audio_bitrate: preset.audio_kbps * 1000,
                     encoder: self.config.encode.encoder,
                     share: Some(ShareOrder {
@@ -2528,25 +3111,90 @@ impl Machine {
         }
     }
 
-    fn capture_by_display(&mut self, exe: &str, display: bool) {
-        if self.profiles.capture_by_display(exe, display) {
+    /// Writes the profiles, unless the file could not be read: then it is left
+    /// as it is, for the user to mend.
+    fn write_profiles(&mut self) {
+        if self.profiles_error.is_none() {
+            if self.written.len() == WRITTEN {
+                self.written.pop_front();
+            }
+            self.written.push_back(self.profiles.clone());
             self.out
                 .push(Effect::WriteProfiles(Box::new(self.profiles.clone())));
+        }
+    }
+
+    /// The app asks for `change`, which says whether it changed the profiles and had
+    /// them written: answered once they are. While their file could not be read nothing
+    /// of it would be kept, so it is refused.
+    fn change_profiles(&mut self, id: RequestId, change: impl FnOnce(&mut Self) -> bool) {
+        if let Some(error) = self.profiles_error.clone() {
+            self.reply(Some(id), Response::Failed(Failure::Io(error)));
+            return;
+        }
+        let before = self.profiles.clone();
+        if change(self) {
+            self.changing = Some((id, before));
+        } else {
+            self.reply(Some(id), Response::Done);
+        }
+    }
+
+    /// The profiles are in their file, or could not be written: then what the app
+    /// asked for is taken back, for it would be gone with the service.
+    fn on_profiles_written(&mut self, result: Result<(), String>) {
+        let changing = self.changing.take();
+        let answer = match result {
+            Ok(()) => Response::Done,
+            Err(error) => {
+                self.written.pop_back();
+                if let Some((_, before)) = &changing {
+                    self.take_back(before.clone());
+                }
+                Response::Failed(Failure::Io(error))
+            }
+        };
+        self.reply(changing.map(|(id, _)| id), answer);
+    }
+
+    /// The profiles are `before` again, the game captured as they say.
+    fn take_back(&mut self, before: Profiles) {
+        let exe = self.target.as_ref().map(|t| t.facts.exe.clone());
+        let moved = exe.is_some_and(|e| before.by_display(&e) != self.profiles.by_display(&e));
+        self.apply_profiles(before);
+        if moved {
+            self.capture_again();
+        }
+    }
+
+    /// Has the game `exe` captured by its display, or by its window. Whether that is
+    /// news, and is being written.
+    fn capture_by_display(&mut self, exe: &str, display: bool) -> bool {
+        let news = self.profiles.capture_by_display(exe, display);
+        if news {
+            self.write_profiles();
             let running = self
                 .target
                 .as_ref()
                 .is_some_and(|t| t.facts.exe.eq_ignore_ascii_case(exe));
             if running {
                 self.display_offer = None;
-                if self.capturing() {
-                    self.stop_pipeline();
-                    self.start_pipeline();
-                }
+                self.capture_again();
             }
+        }
+        news
+    }
+
+    /// Capture under way starts again, as the settings are now.
+    fn capture_again(&mut self) {
+        if self.capturing() {
+            self.stop_pipeline();
+            self.start_pipeline();
         }
     }
 
-    fn set_profile(&mut self, mut profile: Profile) {
+    fn set_profile(&mut self, profile: Profile) {
+        let mut profile = profile.finite();
         let mut next = self.profiles.clone();
         profile.scenes.truncate(MAX_SCENES);
         for scene in &mut profile.scenes {
@@ -2554,8 +3202,7 @@ impl Machine {
         }
         next.set(profile);
         self.apply_profiles(next);
-        self.out
-            .push(Effect::WriteProfiles(Box::new(self.profiles.clone())));
+        self.write_profiles();
     }
 
     /// The profile of the game being captured, or the default.
@@ -2569,6 +3216,13 @@ impl Machine {
     fn apply_profiles(&mut self, next: Profiles) {
         let before = self.active_profile().into_owned();
         self.profiles = next;
+        // The desktop captured for a display the scene no longer shows stops; one
+        // it now shows starts on the next poll, as any target does.
+        if self.on_desktop() && !self.wants_desktop() {
+            self.signal(Signal::PipelineFinished);
+            self.disarm();
+            return;
+        }
         let after = self.active_profile().into_owned();
         match before.change(&after) {
             Change::Same => {}
@@ -2747,8 +3401,7 @@ impl Machine {
             return;
         }
         self.signal(Signal::Resumed);
-        self.out.push(Effect::ClearBuffer);
-        self.notice(OverlayEvent::BufferReset);
+        self.reset_buffer();
         self.forget_recordings();
         self.mode = State::Idle;
         self.out.push(Effect::Tray(TrayState::Idle));
@@ -2775,6 +3428,9 @@ impl Machine {
         self.out
             .push(Effect::Volume(self.config.sound.master_volume.get()));
         self.out.push(Effect::BufferLimits(limits(&self.config)));
+        if old.system.priority != self.config.system.priority {
+            self.out.push(Effect::Priority(self.config.system.priority));
+        }
         // A release waiting under the old time counts from when capture stopped.
         if old.buffer.keep_seconds != self.config.buffer.keep_seconds
             && let Some(since) = self.idle_since
@@ -2810,6 +3466,9 @@ impl Machine {
         // Desktop capture is not one: it says only what happens without a game.
         let capture = |c: &Config| (c.capture.mode, c.capture.cursor);
         let cold = old.encode != self.config.encode || capture(&old) != capture(&self.config);
+        if old.encode != self.config.encode {
+            self.fallback.again();
+        }
         // A new H.264 profile changes the stream's parameter sets: what is buffered
         // cannot share a file with what follows, so the buffer starts over, after the
         // old encoder stops. A new codec does so on its own (the ring).
@@ -2818,15 +3477,17 @@ impl Machine {
             && old.encode.profile != self.config.encode.profile;
         let reset = |m: &mut Self| {
             if reprofiled {
-                m.out.push(Effect::ClearBuffer);
-                m.notice(OverlayEvent::BufferReset);
+                m.reset_buffer();
             }
         };
-        if !self.config.capture.desktop && self.on_desktop() {
+        // On the desktop, desktop capture decides whether the game's place in the
+        // scene shows it: capture starts again when that changes.
+        let shown = old.capture.desktop != self.config.capture.desktop && self.on_desktop();
+        if !self.wants_desktop() && self.on_desktop() {
             self.signal(Signal::PipelineFinished);
             self.disarm();
             reset(self);
-        } else if cold && self.capturing() {
+        } else if (cold || shown) && self.capturing() {
             self.stop_pipeline();
             reset(self);
             self.start_pipeline();
@@ -2880,22 +3541,41 @@ impl Machine {
         }
         self.hotkeys = statuses;
         self.hotkey_problems = problems;
-        self.pending_hotkeys.clone_from(&wanted);
+        self.wanted_hotkeys.clone_from(&wanted);
+        self.hotkeys_asked = self.now;
         self.out.push(Effect::RegisterHotkeys(wanted));
     }
 
+    /// Asks for the keys again while another program holds one: it may be closed by
+    /// now. Those Glint has already stay as they are.
+    fn retry_hotkeys(&mut self) {
+        let taken = |p: &Problem| matches!(p, Problem::HotkeyTaken(_));
+        if self.hotkey_problems.iter().any(taken)
+            && self.now.saturating_since(self.hotkeys_asked) >= HOTKEY_RETRY
+        {
+            self.hotkeys_asked = self.now;
+            let wanted = self.wanted_hotkeys.clone();
+            self.out.push(Effect::RegisterHotkeys(wanted));
+        }
+    }
+
     fn on_hotkeys_granted(&mut self, granted: &[bool]) {
-        let wanted = std::mem::take(&mut self.pending_hotkeys);
-        for ((action, hotkey), ok) in wanted.iter().zip(granted) {
+        for ((action, hotkey), ok) in self.wanted_hotkeys.iter().zip(granted) {
             if let Some(status) = self.hotkeys.iter_mut().find(|s| s.action == *action) {
                 status.registered = *ok;
             }
-            if !ok {
-                self.out.push(Effect::Signal(Signal::HotkeyTaken {
-                    action: *action,
-                    combo: hotkey.to_string(),
-                }));
-                self.hotkey_problems.push(Problem::HotkeyTaken(*action));
+            // Said when it changes, not at every try.
+            let taken = Problem::HotkeyTaken(*action);
+            let known = self.hotkey_problems.contains(&taken);
+            let (action, combo) = (*action, hotkey.to_string());
+            if *ok && known {
+                self.hotkey_problems.retain(|p| *p != taken);
+                let freed = Signal::HotkeyFreed { action, combo };
+                self.out.push(Effect::Signal(freed));
+            } else if !ok && !known {
+                self.hotkey_problems.push(taken);
+                let taken = Signal::HotkeyTaken { action, combo };
+                self.out.push(Effect::Signal(taken));
             }
         }
     }

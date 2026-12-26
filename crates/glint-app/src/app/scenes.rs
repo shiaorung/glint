@@ -209,7 +209,8 @@ impl App {
                 self.popover = None;
                 Some(Vec::new())
             }
-            _ if mods.ctrl => None,
+            // Tab goes on to the popover's other controls, keeping it.
+            _ if mods.ctrl || key == Key::Tab => None,
             _ => Some(Vec::new()),
         }
     }

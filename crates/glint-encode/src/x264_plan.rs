@@ -23,6 +23,9 @@ pub enum Tool {
 }
 
 impl Tool {
+    /// Every program, in the order tried.
+    pub const ALL: [Tool; 2] = [Tool::X264, Tool::Ffmpeg];
+
     /// The program's file name, without the platform's extension.
     pub fn stem(self) -> &'static str {
         match self {
@@ -40,7 +43,7 @@ pub fn candidates(
     suffix: &str,
     exists: impl Fn(&Path) -> bool,
 ) -> Vec<(Tool, PathBuf)> {
-    [Tool::X264, Tool::Ffmpeg]
+    Tool::ALL
         .into_iter()
         .flat_map(|tool| {
             dirs.iter()

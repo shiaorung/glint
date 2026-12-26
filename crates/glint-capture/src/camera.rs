@@ -10,6 +10,7 @@
 //! FFI module: `unsafe` is allowed here only. Each block states its invariant.
 #![expect(unsafe_code, reason = "FFI: each unsafe block states its invariant")]
 
+use std::mem::MaybeUninit;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -27,7 +28,7 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree};
 
-use crate::{CaptureError, CaptureSource, Frame};
+use crate::{CaptureError, CaptureSource, Frame, Reading, read};
 
 fn fail(what: &str, e: &windows::core::Error) -> CaptureError {
     CaptureError::Failed(format!("{what}: {e}"))
@@ -40,7 +41,9 @@ fn startup() -> Result<(), CaptureError> {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     STARTED
         .get_or_init(|| {
-            // SAFETY: starts Media Foundation for the process's life.
+            glint_core::paths::media_foundation()?;
+            // SAFETY: starts Media Foundation for the process's life. It is there: a
+            // packaged Glint loads it at this call.
             unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL).map_err(|e| e.to_string()) }
         })
         .clone()
@@ -92,6 +95,28 @@ fn devices() -> Result<Vec<(String, IMFActivate)>, CaptureError> {
         CoTaskMemFree(Some(list.cast()));
         Ok(out)
     }
+}
+
+/// The `w` by `h` picture whose rows `row` gives, packed and opaque: RGB32 leaves each
+/// pixel's fourth byte undefined. Written once, where it stays: a 1080p camera sends
+/// 500 MB a second.
+fn opaque<'a>(w: usize, h: usize, row: impl Fn(usize) -> &'a [u8]) -> Arc<[u8]> {
+    let mut data = Arc::<[u8]>::new_uninit_slice(w * h * 4);
+    let out = Arc::get_mut(&mut data).expect("nobody else has it yet");
+    for (y, line) in out.chunks_exact_mut((w * 4).max(1)).enumerate() {
+        let from = &row(y)[..w * 4];
+        for (px, [b, g, r, _]) in line
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(from.as_chunks::<4>().0)
+        {
+            *px = [*b, *g, *r, 255].map(MaybeUninit::new);
+        }
+    }
+    // SAFETY: `h` lines of `w` pixels are all there is, and each was written from a
+    // row at least that long.
+    unsafe { data.assume_init() }
 }
 
 /// How capture times are moved onto the service clock.
@@ -292,23 +317,16 @@ impl CaptureSource for Camera {
                 .Lock2D(&mut scanline, &mut pitch)
                 .map_err(|e| fail("camera lock", &e))?;
             let (w, h) = (self.width as usize, self.height as usize);
-            let mut data = vec![0u8; w * h * 4];
-            for y in 0..h {
-                let row = scanline.offset(y as isize * pitch as isize);
-                let src = std::slice::from_raw_parts(row, w * 4);
-                let dst = &mut data[y * w * 4..(y + 1) * w * 4];
-                dst.copy_from_slice(src);
-                for px in dst.as_chunks_mut::<4>().0 {
-                    px[3] = 255; // RGB32 leaves the fourth byte undefined
-                }
-            }
+            let data = opaque(w, h, |y| {
+                std::slice::from_raw_parts(scanline.offset(y as isize * pitch as isize), w * 4)
+            });
             let _ = two_d.Unlock2D();
             let time = self.time_of(stamp);
             Ok(Some(Frame {
                 image: Bgra {
                     width: self.width,
                     height: self.height,
-                    data: Arc::from(data),
+                    data,
                 },
                 time,
                 width: self.width,
@@ -317,7 +335,23 @@ impl CaptureSource for Camera {
         }
     }
 
-    fn thumbnail(&mut self, image: &Bgra) -> Option<Bgra> {
-        Some(image.clone())
+    fn thumbnail(&mut self, image: &Bgra) -> Option<Reading> {
+        Some(read(image.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::opaque;
+
+    #[test]
+    fn a_camera_s_rows_become_one_opaque_picture() {
+        // Two pixels a row, four bytes of padding after each; stored bottom-up, as some
+        // drivers do.
+        let stored: Vec<u8> = (0..36).collect();
+        let picture = opaque(2, 3, |y| &stored[(2 - y) * 12..]);
+        let line = |at: u8| [at, at + 1, at + 2, 255, at + 4, at + 5, at + 6, 255];
+        assert_eq!(*picture, [line(24), line(12), line(0)].concat());
+        assert!(opaque(0, 0, |_| &[]).is_empty());
     }
 }

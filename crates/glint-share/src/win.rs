@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{ERROR_NOT_FOUND, GlobalFree, HANDLE, HWND};
 use windows::Win32::Networking::WinHttp::{
-    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect,
-    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders,
-    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
+    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER,
+    WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+    WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
+    WinHttpSendRequest, WinHttpSetTimeouts, WinHttpWriteData,
 };
 use windows::Win32::Security::Credentials::{
     CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
@@ -168,8 +168,12 @@ pub fn read_secret(target: &str) -> Result<Option<String>, ShareError> {
         match CredReadW(&name, CRED_TYPE_GENERIC, None, &mut found) {
             Ok(()) => {
                 let c = &*found;
-                let blob =
-                    std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
+                // An empty one has no address.
+                let blob = if c.CredentialBlob.is_null() {
+                    &[]
+                } else {
+                    std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize)
+                };
                 let secret = String::from_utf8_lossy(blob).into_owned();
                 CredFree(found.cast());
                 Ok(Some(secret))
@@ -230,29 +234,59 @@ fn handle(h: *mut core::ffi::c_void, what: &str) -> Result<Handle, ShareError> {
     }
 }
 
+/// How a request travels.
+#[derive(Clone, Copy)]
+enum Way {
+    /// Over TLS, through the proxy Windows names if there is one.
+    Tls,
+    /// Plain and straight, to a server of a test's own on this PC.
+    #[cfg(test)]
+    Loopback,
+}
+
+/// How much of a body is handed over at once. WinHTTP's timeout covers what it is handed
+/// as a whole, whether its bytes move or not: this much goes out in time on any line that
+/// moves at all, and is enough at once to fill a fast one.
+const PIECE: usize = 64 * 1024;
+
 /// One HTTPS request: `verb` to `url` with `headers` (CRLF-separated) and `body`.
 /// Answers the status and the body. The user agent names Glint and nothing else.
+///
+/// It is given up on once nothing has moved for `still`, however long it takes in all.
 pub fn request(
     verb: &str,
     url: &Url,
     headers: &str,
     body: &[u8],
-    timeout: Duration,
+    still: Duration,
 ) -> Result<(u16, Vec<u8>), ShareError> {
+    exchange(Way::Tls, verb, url, headers, body, still)
+}
+
+fn exchange(
+    way: Way,
+    verb: &str,
+    url: &Url,
+    headers: &str,
+    body: &[u8],
+    still: Duration,
+) -> Result<(u16, Vec<u8>), ShareError> {
+    let (access, flags) = match way {
+        Way::Tls => (WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE),
+        #[cfg(test)]
+        Way::Loopback => (
+            windows::Win32::Networking::WinHttp::WINHTTP_ACCESS_TYPE_NO_PROXY,
+            windows::Win32::Networking::WinHttp::WINHTTP_OPEN_REQUEST_FLAGS(0),
+        ),
+    };
     let agent = HSTRING::from(format!("Glint/{}", env!("CARGO_PKG_VERSION")));
-    let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+    let ms = i32::try_from(still.as_millis()).unwrap_or(i32::MAX);
     // SAFETY: each handle comes from the one before it and is closed (in reverse
     // order) when dropped; every string is terminated and outlives its call; the
     // body and read buffer are valid for their stated lengths.
     unsafe {
         let session = handle(
-            WinHttpOpen(
-                &agent,
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                0,
-            ),
+            WinHttpOpen(&agent, access, PCWSTR::null(), PCWSTR::null(), 0),
             "open",
         )?;
         WinHttpSetTimeouts(session.0, ms, ms, ms, ms).map_err(failed("timeouts"))?;
@@ -268,7 +302,7 @@ pub fn request(
                 PCWSTR::null(),
                 PCWSTR::null(),
                 std::ptr::null(),
-                WINHTTP_FLAG_SECURE | WINHTTP_OPEN_REQUEST_FLAGS(0),
+                flags,
             ),
             "request",
         )?;
@@ -278,12 +312,25 @@ pub fn request(
         WinHttpSendRequest(
             request.0,
             (!headers.is_empty()).then_some(&headers[..]),
-            (!body.is_empty()).then_some(body.as_ptr().cast()),
-            length,
+            None,
+            0,
             length,
             0,
         )
         .map_err(failed("send"))?;
+        for piece in body.chunks(PIECE) {
+            let mut taken = 0u32;
+            WinHttpWriteData(
+                request.0,
+                Some(piece.as_ptr().cast()),
+                piece.len() as u32,
+                &mut taken,
+            )
+            .map_err(failed("send"))?;
+            if taken as usize != piece.len() {
+                return Err(ShareError::Windows("send: cut short".into()));
+            }
+        }
         WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(failed("receive"))?;
         let mut status = 0u32;
         let mut size = std::mem::size_of::<u32>() as u32;
@@ -327,12 +374,101 @@ pub fn request(
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Instant;
+
     use super::*;
+
+    /// A server on this PC that hands each request to `serve`, after its headers, and
+    /// the address to reach it at.
+    fn server(serve: impl FnOnce(std::net::TcpStream) + Send + 'static) -> Url {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
+        let port = listener.local_addr().expect("address").port();
+        std::thread::spawn(move || {
+            let (mut line, _) = listener.accept().expect("called");
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                line.read_exact(&mut byte).expect("headers");
+                head.push(byte[0]);
+            }
+            serve(line);
+        });
+        Url {
+            host: "127.0.0.1".into(),
+            port,
+            path: "/hooks/secret".into(),
+        }
+    }
+
+    /// Bytes that say where they belong.
+    fn body(bytes: usize) -> Vec<u8> {
+        (0..bytes).map(|i| (i * 7 % 251) as u8).collect()
+    }
+
+    /// A line so slow that the whole takes many times the limit, though it moves all the
+    /// time: the body arrives, whole.
+    #[test]
+    fn a_send_that_moves_is_not_given_up_on() {
+        const LIMIT: Duration = Duration::from_secs(1);
+        let sent = body(8_000_000);
+        let length = sent.len();
+        let (heard, taken) = std::sync::mpsc::channel();
+        let url = server(move |mut line| {
+            let mut got = Vec::new();
+            let mut piece = vec![0; 50_000];
+            while got.len() < length {
+                let n = line.read(&mut piece).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&piece[..n]);
+                std::thread::sleep(Duration::from_secs_f64(n as f64 / 1e6));
+            }
+            let _ = line.write_all(b"HTTP/1.1 204 No Content\r\n\r\n");
+            let _ = heard.send(got);
+        });
+        let started = Instant::now();
+        let answer = exchange(Way::Loopback, "POST", &url, "", &sent, LIMIT);
+        let took = started.elapsed();
+        assert_eq!(answer.expect("sent").0, 204);
+        assert!(took > 6 * LIMIT, "{took:?}");
+        assert!(taken.recv().expect("ended") == sent);
+    }
+
+    /// A server that stops taking the body, and one that takes it all and never answers,
+    /// are given up on while they still hold the line.
+    #[test]
+    fn a_send_that_stands_still_is_given_up_on() {
+        const LIMIT: Duration = Duration::from_secs(1);
+        const HOLDS: Duration = Duration::from_secs(60);
+        let sent = body(5_000_000);
+        for (bytes, takes) in [(5_000_000, 1_000_000), (100_000, 100_000)] {
+            let url = server(move |mut line| {
+                let _ = line.read_exact(&mut vec![0; takes]);
+                std::thread::sleep(HOLDS);
+            });
+            let started = Instant::now();
+            let answer = exchange(Way::Loopback, "POST", &url, "", &sent[..bytes], LIMIT);
+            let took = started.elapsed();
+            let error = answer.expect_err("given up on").to_string();
+            assert!(!error.contains("secret"), "the address is in the error");
+            assert!((LIMIT..HOLDS / 2).contains(&took), "{bytes}: {took:?}");
+        }
+    }
+
+    /// Held by a test that changes the Credential Manager: of two changes made at one
+    /// moment, Windows can lose one.
+    static STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Writes, reads and removes a throwaway entry in this user's Credential
     /// Manager.
     #[test]
     fn a_secret_round_trips_through_credential_manager() {
+        let _turn = STORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let target = "Glint/self-test";
         let secret = "https://discord.com/api/webhooks/1/t\u{e9}st";
         write_secret(target, secret).expect("write");
@@ -340,5 +476,19 @@ mod tests {
         delete_secret(target).expect("delete");
         assert_eq!(read_secret(target).expect("read"), None);
         delete_secret(target).expect("deleting nothing is fine");
+    }
+
+    /// One emptied by hand in Windows' own Credential Manager holds nothing, not even a
+    /// place where it would be.
+    #[test]
+    fn an_empty_secret_reads_as_one() {
+        let _turn = STORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let target = "Glint/self-test empty";
+        write_secret(target, "").expect("write");
+        let read = read_secret(target);
+        delete_secret(target).expect("delete");
+        assert_eq!(read.expect("read").as_deref(), Some(""));
     }
 }

@@ -14,6 +14,9 @@ const MOVIE_TIMESCALE: u32 = 1000;
 const SYNC_FLAGS: u32 = 0x0200_0000;
 /// Sample flags: depends on earlier samples, not a sync sample.
 const DELTA_FLAGS: u32 = 0x0101_0000;
+/// Windows' reader takes a file in pieces of this many bytes. One whose last fragments'
+/// header lies across two of them ends there for it, a second or two early.
+const PIECE: u64 = 256 * 1024;
 /// All audio tracks are alternatives to each other: players pick one.
 const AUDIO_GROUP: u16 = 1;
 
@@ -61,6 +64,7 @@ impl<W: Write> Writer<W> {
             8
         };
         let moof = moof(self.sequence, &runs, mdat_header);
+        self.keep_whole(moof.len() as u64 + mdat_header)?;
         for run in &runs {
             let video = self
                 .tracks
@@ -86,6 +90,22 @@ impl<W: Write> Writer<W> {
             }
         }
         self.written += moof.len() as u64 + mdat_header + payload;
+        Ok(())
+    }
+
+    /// Leaves room, in a box readers pass over, where the `header` bytes coming next
+    /// would lie across two of Windows' pieces ([`PIECE`]).
+    fn keep_whole(&mut self, header: u64) -> io::Result<()> {
+        let left = PIECE - self.written % PIECE;
+        if header <= left || header > PIECE {
+            return Ok(());
+        }
+        let mut free = Vec::new();
+        boxed(&mut free, *b"free", |b| {
+            b.resize(b.len() + (left as usize).saturating_sub(8), 0);
+        });
+        self.out.write_all(&free)?;
+        self.written += free.len() as u64;
         Ok(())
     }
 
@@ -205,11 +225,15 @@ fn trak(b: &mut Vec<u8>, track: &TrackConfig, duration_ms: u64) {
             b.extend_from_slice(&(h << 16).to_be_bytes());
         });
         // Entries: (segment duration in movie ms, media time in track ticks; -1 is
-        // an empty edit).
+        // an empty edit). A sound's lasts to its end, written 0 in a fragmented file:
+        // of a track with a length here Windows' reader gives no sound at all.
+        let rest = |ms: u64| if audio { 0 } else { ms };
         let entries: Vec<(u64, i64)> = match track.edit {
             Edit::None => Vec::new(),
-            Edit::Skip(ticks) => vec![(duration_ms, i64::try_from(ticks).unwrap_or(i64::MAX))],
-            Edit::Delay(ms) => vec![(ms, -1), (duration_ms.saturating_sub(ms), 0)],
+            Edit::Skip(ticks) => {
+                vec![(rest(duration_ms), i64::try_from(ticks).unwrap_or(i64::MAX))]
+            }
+            Edit::Delay(ms) => vec![(ms, -1), (rest(duration_ms.saturating_sub(ms)), 0)],
         };
         if !entries.is_empty() {
             boxed(b, *b"edts", |b| {

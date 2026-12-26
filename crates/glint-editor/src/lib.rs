@@ -12,10 +12,11 @@
 pub mod export;
 pub mod film;
 pub mod output;
+mod place;
 pub mod plan;
 pub mod soft;
 #[cfg(windows)]
 pub mod win;
 
-pub use export::{Backend, ExportError, Exported, Source, export};
+pub use export::{Backend, ExportError, Exported, Source, export, export_to};
 pub use plan::{Mode, Plan, PlanError, Render, Step, plan, render};

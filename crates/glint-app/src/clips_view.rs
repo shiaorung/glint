@@ -75,13 +75,16 @@ impl Spot {
 pub struct CardLens {
     /// The card's entry.
     pub entry: usize,
+    /// Whether it is an export's: made to be taken somewhere, so it is copied and
+    /// shown in its folder where a clip is starred and shared.
+    pub export: bool,
     /// Its glass.
     pub rect: Rect,
-    /// Star.
+    /// Star, or copy an export.
     pub star: Rect,
     /// Rename, in place on the card.
     pub rename: Rect,
-    /// Share: open the clip with where it goes chosen.
+    /// Share: open the clip with where it goes chosen; or reveal an export.
     pub share: Rect,
     /// Delete.
     pub trash: Rect,
@@ -91,10 +94,15 @@ impl CardLens {
     /// Its buttons, in order, with what each does.
     pub fn buttons(&self) -> [(Rect, Target); 4] {
         let i = self.entry;
+        let (first, third) = if self.export {
+            (Target::CardCopy(i), Target::CardReveal(i))
+        } else {
+            (Target::CardStar(i), Target::CardShare(i))
+        };
         [
-            (self.star, Target::CardStar(i)),
+            (self.star, first),
             (self.rename, Target::CardRename(i)),
-            (self.share, Target::CardShare(i)),
+            (self.share, third),
             (self.trash, Target::CardTrash(i)),
         ]
     }
@@ -116,6 +124,8 @@ impl CardLens {
 /// The player, when a clip is open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlayerLayout {
+    /// Full screen, its place along the clip: the picture and a bar are all there is.
+    pub theatre: Option<Rect>,
     /// Everything it may take.
     pub area: Rect,
     /// The video, at rest.
@@ -181,6 +191,8 @@ pub struct PlayerLayout {
     pub trash: Rect,
     /// Each tag, and the add-a-tag control after them.
     pub tags: Vec<(usize, Rect)>,
+    /// The tag being typed, a chip after the others.
+    pub tag_draft: Option<Rect>,
     /// Add a tag.
     pub add_tag: Rect,
     /// Each audio track: its lane's head, with mute, solo and volume.
@@ -211,7 +223,7 @@ pub struct ExportPanel {
     pub rect: Rect,
     /// Each destination by its number (0 a file, `n + 1` the `n`th
     /// preset): in the panel a tile with its name under it, each preset; on the
-    /// page a row, a file first.
+    /// page a file's first.
     pub tiles: Vec<(usize, Rect)>,
     /// The page's formats: a segmented row.
     pub formats: Vec<(Option<Codec>, Rect)>,
@@ -221,8 +233,13 @@ pub struct ExportPanel {
     pub rates: Vec<(u32, Rect)>,
     /// The page's quality slider, where no cap sets the bitrate.
     pub quality: Option<Rect>,
-    /// The page's settings' names, each over its row.
+    /// The page's settings' names, each at the head of its row.
     pub labels: Vec<(&'static str, Rect)>,
+    /// The page's last settings' names, those of how the picture is encoded: placed
+    /// whether or not they matter now, so the ones that go can fade where they were.
+    pub outs: Vec<(&'static str, Rect)>,
+    /// How many of `outs` matter for what is chosen: the first so many.
+    pub outs_shown: usize,
     /// The chosen destination's size caps, when it offers more than one:
     /// a segmented row, each with its MB.
     pub caps: Vec<(f64, Rect)>,
@@ -243,19 +260,15 @@ pub struct ExportPanel {
 }
 
 /// The export page, placed open, in place of the editor: back and the
-/// clip's title across its head; where the render goes in a column at the left;
-/// the picture as it will be made in the middle, with play and its shapes under
-/// it; how it is made in a column at the right, export at its foot.
+/// clip's title across its head; the picture as it will be made, as large as fits,
+/// with play under it; and one panel at the right for the rest: where the render
+/// goes, how it is made, and export at its foot.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageLayout {
     /// Back to the editor.
     pub back: Rect,
     /// The clip's title, beside it.
     pub title: Rect,
-    /// The destinations' glass.
-    pub dests: Rect,
-    /// The settings' glass.
-    pub settings: Rect,
     /// The video on the page's stage.
     pub video: Rect,
     /// The picture inside it.
@@ -264,8 +277,7 @@ pub struct PageLayout {
     pub play: Rect,
     /// Where the playhead is, beside it.
     pub time: Rect,
-    /// Its controls: the destinations as rows, the settings, the shapes under the
-    /// picture, export and what was made.
+    /// Its panel: the destinations, the settings, export and what was made.
     pub panel: ExportPanel,
 }
 
@@ -273,7 +285,9 @@ impl PageLayout {
     /// Its controls in keyboard order: back, then as they read.
     pub fn targets(&self) -> Vec<(Rect, Target)> {
         let mut out = vec![(self.back, Target::ExportPage)];
-        out.extend(self.panel.targets());
+        let mut panel = self.panel.targets();
+        panel.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
+        out.extend(panel);
         out.push((self.play, Target::PlayPause));
         out
     }
@@ -292,10 +306,22 @@ impl PlayerLayout {
             out.extend(panel.targets());
             return out;
         }
+        if self.theatre.is_some() {
+            return vec![
+                (self.play, Target::PlayPause),
+                (self.listen_mute, Target::ListenMute),
+                (self.listen, Target::Listen(0.0)),
+                (self.speed, Target::Speed),
+                (self.full, Target::FullScreen),
+            ];
+        }
         // The head, then the handle: as they read, top to bottom.
         let mut out = vec![(self.title, Target::Title), (self.star, Target::ClipStar)];
         for (i, r) in &self.tags {
             out.push((*r, Target::Tag(*i)));
+        }
+        if let Some(r) = self.tag_draft {
+            out.push((r, Target::TagDraft));
         }
         out.push((self.add_tag, Target::AddTag));
         out.push((self.trash, Target::ClipTrash));
@@ -446,9 +472,15 @@ impl ExportPanel {
                 .iter()
                 .map(|(c, r)| (*r, Target::OutFormat(*c))),
         );
-        out.extend(self.sizes.iter().map(|(v, r)| (*r, Target::OutSize(*v))));
-        out.extend(self.rates.iter().map(|(v, r)| (*r, Target::OutRate(*v))));
-        out.extend(self.quality.map(|r| (r, Target::OutQuality(0.0))));
+        if self.outs_shown > 0 {
+            out.extend(self.sizes.iter().map(|(v, r)| (*r, Target::OutSize(*v))));
+        }
+        if self.outs_shown > 1 {
+            out.extend(self.rates.iter().map(|(v, r)| (*r, Target::OutRate(*v))));
+        }
+        if self.outs_shown > 2 {
+            out.extend(self.quality.map(|r| (r, Target::OutQuality(0.0))));
+        }
         for (i, (_, r)) in self.caps.iter().enumerate() {
             out.push((*r, Target::Cap(i)));
         }
@@ -489,7 +521,7 @@ pub struct TransitionMenu {
     pub longer: Rect,
 }
 
-/// A transition's length as people say it: 0.25s, 0.5s, 1s.
+/// A transition's length as every other is said: 0.25 s, 0.5 s, 1 s.
 pub fn length_seconds(us: u64) -> String {
     let ms = us / 1000;
     let (whole, part) = (ms / 1000, ms % 1000);
@@ -498,7 +530,7 @@ pub fn length_seconds(us: u64) -> String {
     } else {
         format!(".{}", format!("{part:03}").trim_end_matches('0'))
     };
-    format!("{whole}{digits}{}", strings::SECONDS)
+    format!("{whole}{digits} {}", strings::SECONDS)
 }
 
 /// The selected piece's controls, at the film lane's head: slower, its
@@ -579,12 +611,16 @@ pub struct ClipsLayout {
     /// The lens of the card under the pointer, else the selected one's, while it
     /// is on screen and no clip is open.
     pub lens: Option<CardLens>,
+    /// The caption a card's title is being typed in.
+    pub naming: Option<Rect>,
     /// The undo toast.
     pub toast: Rect,
     /// Its undo button.
     pub undo: Rect,
     /// The player, when a clip is open.
     pub player: Option<PlayerLayout>,
+    /// The clip on its way out: drawn over the library, which has the hand already.
+    pub leaving: Option<PlayerLayout>,
 }
 
 impl ClipsLayout {
@@ -618,6 +654,14 @@ impl ClipsLayout {
         self.player.as_ref().map_or(0.0, |p| {
             ((x - p.listen.x) / p.listen.w.max(1.0)).clamp(0.0, 1.0) as f32
         })
+    }
+
+    /// The full screen's place along the clip under `x`, 0 to 1.
+    pub fn seek_value(&self, x: f64) -> f32 {
+        self.player
+            .as_ref()
+            .and_then(|p| p.theatre)
+            .map_or(0.0, |r| ((x - r.x) / r.w.max(1.0)).clamp(0.0, 1.0) as f32)
     }
 
     /// The export page's quality slider's place under `x`, 0 to 1.
@@ -659,6 +703,11 @@ impl ClipsLayout {
                 out.push((*r, Target::TitleBox(*i)));
             }
         }
+        // Full screen, the arrows step the clip already, so its place along it is the
+        // hand's alone.
+        if let Some(r) = self.player.as_ref().and_then(|p| p.theatre) {
+            out.push((r, Target::Seek(0.0)));
+        }
         out.extend(self.targets(clips));
         // The open transition menu's glass takes a press its entries do not.
         if let Some(m) = self.player.as_ref().and_then(|p| p.transition.as_ref()) {
@@ -694,15 +743,13 @@ impl ClipsLayout {
                 .filter(|b| b.strength > 0.0)
                 .map_or(self.list.y, |b| b.top.max(self.list.y))
         };
+        let shows = |r: Rect, group: usize| {
+            let y = r.y.max(top(group));
+            (r.y + r.h > y).then(|| Rect::new(r.x, y, r.w, r.y + r.h - y))
+        };
         for spot in &self.spots {
-            let r = spot.whole();
-            let y = r.y.max(top(spot.group));
-            if r.y + r.h > y {
-                out.push((
-                    Rect::new(r.x, y, r.w, r.y + r.h - y),
-                    Target::Card(spot.entry),
-                ));
-            }
+            let r = shows(spot.whole(), spot.group);
+            out.extend(r.map(|r| (r, Target::Card(spot.entry))));
         }
         if let Some(lens) = &self.lens {
             let group = self
@@ -713,6 +760,13 @@ impl ClipsLayout {
             let top = top(group);
             out.extend(lens.buttons().into_iter().filter(|(r, _)| r.y >= top));
         }
+        // The title typed on its card takes a press there, not the card, as far as the
+        // card would.
+        let named = self.naming.and_then(|r| {
+            let spot = self.spots.iter().find(|s| s.caption == r)?;
+            shows(r, spot.group)
+        });
+        out.extend(named.map(|r| (r, Target::Title)));
         if clips.toast.is_some() {
             out.push((self.undo, Target::Undo));
         }
@@ -860,7 +914,7 @@ pub fn layout(app: &App, content: Rect, tokens: &Tokens) -> ClipsLayout {
     }
     l.content = y + clips.scroll - l.list.y;
     // The hand's card, else the one the keys chose.
-    if clips.opened.is_none()
+    if clips.showing().is_none()
         && let Some(id) = clips
             .lensed
             .as_ref()
@@ -873,7 +927,17 @@ pub fn layout(app: &App, content: Rect, tokens: &Tokens) -> ClipsLayout {
                 .is_some_and(|e| e.id == *id)
         })
     {
-        l.lens = Some(card_lens_layout(spot, tokens));
+        let entry = clips.index.entries.get(spot.entry);
+        let export = entry.is_some_and(|e| e.kind == Kind::Export);
+        l.lens = Some(card_lens_layout(spot, export, tokens));
+    }
+    if clips.showing().is_none()
+        && clips.field == Some(Field::Title)
+        && let Some(i) = clips
+            .titled()
+            .and_then(|id| clips.index.entries.iter().position(|e| e.id == id))
+    {
+        l.naming = l.spot(i).map(|spot| spot.caption);
     }
 
     // The undo toast, bottom center.
@@ -893,7 +957,12 @@ pub fn layout(app: &App, content: Rect, tokens: &Tokens) -> ClipsLayout {
     );
 
     if let Some(opened) = &clips.opened {
-        l.player = Some(player_layout(app, opened, content, tokens));
+        let player = Some(player_layout(app, opened, content, tokens));
+        if opened.closing.is_none() {
+            l.player = player;
+        } else {
+            l.leaving = player;
+        }
     }
     // A handful of lines, laid out whether or not any of it shows: the view
     // draws what its fade leaves.
@@ -956,7 +1025,7 @@ pub fn arrange_layout(
 /// apart, so each reaches the hit size without overlapping the next;
 /// delete stands twice as far apart, so a hand going for the others never lands
 /// on it.
-fn card_lens_layout(spot: &Spot, tokens: &Tokens) -> CardLens {
+fn card_lens_layout(spot: &Spot, export: bool, tokens: &Tokens) -> CardLens {
     let (t, s) = (&tokens.layout, &tokens.space);
     let card = spot.rect;
     let b = t.bead;
@@ -966,6 +1035,7 @@ fn card_lens_layout(spot: &Spot, tokens: &Tokens) -> CardLens {
     let bead = |x: f64| Rect::new(rect.x + x, rect.y, b, b);
     CardLens {
         entry: spot.entry,
+        export,
         rect,
         star: bead(0.0),
         rename: bead(b + gap),
@@ -974,12 +1044,79 @@ fn card_lens_layout(spot: &Spot, tokens: &Tokens) -> CardLens {
     }
 }
 
+/// The open clip full screen: the picture as large as fits `whole`, and its controls
+/// on a bar of glass over its foot: play, what is heard and the time at the left, its
+/// place along the clip between, the speed and the way back at the right.
+fn theatre_layout(app: &App, opened: &Opened, whole: Rect, tokens: &Tokens) -> PlayerLayout {
+    let (t, s) = (&tokens.layout, &tokens.space);
+    let (vw, vh) = fit_in((whole.w, whole.h), picture_shape(app, opened));
+    let (x, y) = whole.center();
+    let video = Rect::centered(x, y, vw, vh);
+    let h = t.row + 2.0 * s.sm;
+    let handle = Rect::new(
+        whole.x + t.gutter,
+        whole.y + whole.h - t.gutter - h,
+        (whole.w - 2.0 * t.gutter).max(t.row),
+        h,
+    );
+    let bar = handle.y + s.sm;
+    let at = |x: f64, w: f64| Rect::new(x, bar, w, t.row);
+    let play = at(handle.x + t.inset, t.row);
+    let listen_mute = at(play.x + play.w + s.xs, t.row);
+    let listen = at(
+        listen_mute.x + listen_mute.w + s.xs + t.handle,
+        t.row * 3.0 - 2.0 * t.handle,
+    );
+    let full = at(handle.x + handle.w - t.inset - t.row, t.row);
+    let speed = at(full.x - s.xs - t.row * 1.5, t.row * 1.5);
+    // After the time's room, an hour's figures wide.
+    let from = listen.x + listen.w + t.handle + s.md + t.row * 4.0;
+    let seek = at(from, (speed.x - s.lg - from).max(t.row));
+    PlayerLayout {
+        area: whole,
+        theatre: Some(seek),
+        handle,
+        play,
+        listen_mute,
+        listen,
+        speed,
+        full,
+        video,
+        picture: video,
+        rest_video: video,
+        ..PlayerLayout::default()
+    }
+}
+
+/// The largest size of shape `aspect` within `room`.
+fn fit_in(room: (f64, f64), aspect: f64) -> (f64, f64) {
+    if room.0 / room.1.max(1.0) > aspect {
+        (room.1 * aspect, room.1)
+    } else {
+        (room.0, room.0 / aspect)
+    }
+}
+
+/// The shape of what the open clip shows, its width by its height: the clip's or its
+/// webcam file's.
+fn picture_shape(app: &App, opened: &Opened) -> f64 {
+    app.editor
+        .as_ref()
+        .map(|e| e.frame())
+        .or(app.clips.entry(&opened.id).map(|e| (e.width, e.height)))
+        .filter(|(w, h)| *w > 0 && *h > 0)
+        .map_or(16.0 / 9.0, |(w, h)| f64::from(w) / f64::from(h))
+}
+
 /// The open clip on its stage: the picture at its own shape
 /// and its head row on it (the title, the tags, the star, delete; export and close
 /// at the right), lined up with its edges, the two in the middle of what
 /// the timeline's glass handle leaves; the handle across the foot. Everything keeps
 /// the window's gutter, and the handle's content its inset.
 fn player_layout(app: &App, opened: &Opened, content: Rect, tokens: &Tokens) -> PlayerLayout {
+    if app.bare() {
+        return theatre_layout(app, opened, content, tokens);
+    }
     let c = content;
     let t = &tokens.layout;
     let s = &tokens.space;
@@ -1126,26 +1263,17 @@ fn player_layout(app: &App, opened: &Opened, content: Rect, tokens: &Tokens) -> 
     // The stage over the handle: the picture at the shape of what is shown (the
     // clip's or its webcam file's), as large as fits under its head row, the two
     // together in the middle.
-    let frame = app
-        .editor
-        .as_ref()
-        .map(|e| e.frame())
-        .or(entry.map(|e| (e.width, e.height)))
-        .filter(|(w, h)| *w > 0 && *h > 0);
-    let aspect = frame.map_or(16.0 / 9.0, |(w, h)| f64::from(w) / f64::from(h));
+    let aspect = picture_shape(app, opened);
     let head_h = t.row + s.sm;
     let stage = Rect::new(x0, top, w, (p.handle.y - s.md - top).max(t.row));
     let fit_h = (stage.h - head_h).max(t.row);
-    let (vw, vh) = if stage.w / fit_h > aspect {
-        (fit_h * aspect, fit_h)
-    } else {
-        (stage.w, stage.w / aspect)
-    };
+    let (vw, vh) = fit_in((stage.w, fit_h), aspect);
     let head_y = stage.y + ((stage.h - head_h - vh) / 2.0).max(0.0);
     p.video = Rect::new(stage.x + (stage.w - vw) / 2.0, head_y + head_h, vw, vh);
     head_layout(
         &mut p,
         entry.map_or(0, |e| e.tags.len()),
+        app.clips.field == Some(Field::Tag),
         head_y,
         (x0, right),
         tokens,
@@ -1201,7 +1329,7 @@ fn player_layout(app: &App, opened: &Opened, content: Rect, tokens: &Tokens) -> 
 }
 
 /// The chosen place's caps, when it offers a choice of them.
-fn offered_caps(app: &App) -> Vec<f64> {
+pub(crate) fn offered_caps(app: &App) -> Vec<f64> {
     app.destination()
         .and_then(|i| app.presets.presets.get(i))
         .map(|p| p.caps.clone())
@@ -1209,13 +1337,44 @@ fn offered_caps(app: &App) -> Vec<f64> {
         .unwrap_or_default()
 }
 
-/// The export page over `area`, in place of the editor, as Premiere
-/// lays out its export: back and the title across the head; the destinations in
-/// a column at the left, a file first, then each preset; the picture as large as
-/// fits in the middle, play and the shapes under it; at the right how the render
-/// is made, each setting named over its row: the format, the size, the frame
-/// rate, then the quality or the size cap, and the webcam's row; what it makes,
-/// export and what was made at the column's foot.
+/// Destination `numbers` as tiles from `y`, as many across as fit `inner` from `x`,
+/// `gap` apart and each row centered, each with its name under it. How tall they are.
+fn tile_rows(
+    panel: &mut ExportPanel,
+    numbers: std::ops::RangeInclusive<usize>,
+    (x, y, inner): (f64, f64, f64),
+    gap: f64,
+    tokens: &Tokens,
+) -> f64 {
+    let (tile, s) = (tokens.layout.export_tile, &tokens.space);
+    let across = (((inner + gap) / (tile + gap)).floor() as usize).max(1);
+    let cell = tile + s.xs + tokens.type_.label * tokens.type_.line;
+    let n = numbers.clone().count();
+    for (i, number) in numbers.enumerate() {
+        let (row, col) = (i / across, i % across);
+        let in_row = (n - row * across).min(across) as f64;
+        let row_w = in_row * tile + (in_row - 1.0) * gap;
+        let at = (
+            x + (inner - row_w) / 2.0 + col as f64 * (tile + gap),
+            y + row as f64 * (cell + s.sm),
+        );
+        panel
+            .tiles
+            .push((number, Rect::new(at.0, at.1, tile, cell)));
+    }
+    let rows = n.div_ceil(across) as f64;
+    (rows * cell + (rows - 1.0) * s.sm).max(0.0)
+}
+
+/// The settings that say how the picture is encoded: its size, its frame rate, and
+/// its quality or the size it is held to.
+pub(crate) const OUTS: usize = 3;
+
+/// The export page over `area`, in place of the editor: back and the title across the
+/// head; the picture as large as fits, play under it; and one panel at the right,
+/// its head level with the picture's: the destinations as tiles, a file first, then
+/// each setting on a row, its name at the row's head, only those that matter for what
+/// is chosen; then what it makes, export and what was made.
 fn page_layout(
     app: &App,
     e: &crate::editor::Editor,
@@ -1228,43 +1387,22 @@ fn page_layout(
         back: Rect::new(area.x, area.y, t.row, t.row),
         ..PageLayout::default()
     };
+    let px = area.x + area.w - t.export_settings;
+    // The stage beside the panel: the picture with its foot row under it, the two in
+    // the middle of the stage.
+    let body = area.y + t.row + s.md;
+    let sw = (px - s.lg - area.x).max(t.row);
     g.title = Rect::new(
         g.back.x + g.back.w + s.sm,
         area.y,
-        (area.w - t.export_settings - g.back.w - s.sm).max(t.row),
+        (sw - g.back.w - s.sm).max(t.row),
         t.row,
     );
-    let body = area.y + t.row + s.md;
-    let h = (area.y + area.h - body).max(t.row);
-    g.dests = Rect::new(area.x, body, t.export_dests, h);
-    g.settings = Rect::new(
-        area.x + area.w - t.export_settings,
-        body,
-        t.export_settings,
-        h,
-    );
-    // The destinations: a row each, a file first and apart from the presets.
-    let row = t.row + s.sm;
-    let (dx, dw) = (g.dests.x + s.sm, g.dests.w - 2.0 * s.sm);
-    let mut y = g.dests.y + s.sm;
-    for n in 0..=app.presets.presets.len() {
-        g.panel.tiles.push((n, Rect::new(dx, y, dw, row)));
-        y += row + if n == 0 { s.lg } else { s.xs };
-    }
-    // The stage between the columns: the picture with its foot row under it,
-    // the two in the middle of the stage.
-    let sx = g.dests.x + g.dests.w + s.lg;
-    let sw = (g.settings.x - s.lg - sx).max(t.row);
-    let room = (h - t.row - s.md).max(t.row);
+    let room = (area.y + area.h - body - t.row - s.md).max(t.row);
     let (fw, fh) = e.frame();
-    let aspect = f64::from(fw.max(1)) / f64::from(fh.max(1));
-    let (vw, vh) = if sw / room > aspect {
-        (room * aspect, room)
-    } else {
-        (sw, sw / aspect)
-    };
+    let (vw, vh) = fit_in((sw, room), f64::from(fw.max(1)) / f64::from(fh.max(1)));
     let top = body + (room - vh) / 2.0;
-    g.video = Rect::new(sx + (sw - vw) / 2.0, top, vw, vh);
+    g.video = Rect::new(area.x + (sw - vw) / 2.0, top, vw, vh);
     let rim = t.hairline * 2.0;
     g.picture = Rect::new(
         g.video.x + rim,
@@ -1272,93 +1410,108 @@ fn page_layout(
         g.video.w - 2.0 * rim,
         g.video.h - 2.0 * rim,
     );
-    // Under the picture, along its width: play and the time at its left, the
-    // shapes at its right; the time only where it clears them.
     let foot = top + vh + s.md;
-    let (fx, fr) = (g.video.x.min(sx + sw - t.row), g.video.x + g.video.w);
-    g.play = Rect::new(fx, foot, t.row, t.row);
+    g.play = Rect::new(g.video.x.min(area.x + sw - t.row), foot, t.row, t.row);
+    let time = Rect::new(g.play.x + g.play.w + s.sm, foot, t.row * 4.0, t.row);
+    if time.x + time.w <= area.x + sw {
+        g.time = time;
+    }
+
+    // The panel. Its head stands where it would with every row and what was made
+    // under it, so nothing above moves as rows come and go.
+    let m = &mut g.panel;
+    let (x_in, inner) = (px + t.inset, t.export_settings - 2.0 * t.inset);
+    let presets = app.presets.presets.len();
+    let tiles = tile_rows(m, 0..=presets, (x_in, 0.0, inner), s.lg, tokens);
+    let line = tokens.type_.label * tokens.type_.line;
+    let action = t.row + s.sm;
+    let rows = (2 + usize::from(webcam) + OUTS) as f64;
+    let fixed = 2.0 * t.inset + tiles + s.lg + rows * t.row + line + s.md + action + s.sm + t.row;
+    // A short window closes the rows up a little rather than running past its foot.
+    let air = ((area.h - fixed) / rows).clamp(s.xs, s.md);
+    let pitch = t.row + air;
+    let head = g
+        .video
+        .y
+        .min(area.y + area.h - fixed - rows * air)
+        .max(area.y);
+    let mut y = head + t.inset;
+    for (_, r) in &mut m.tiles {
+        r.y += y;
+    }
+    y += tiles + s.lg;
+    let slots = |n: usize, i: usize, y: f64| {
+        let part = (inner - t.export_names) / n.max(1) as f64;
+        let x = x_in + t.export_names + i as f64 * part;
+        Rect::new(x, y, part, t.row)
+    };
+    let name = |y: f64| Rect::new(x_in, y, t.export_names, t.row);
+    m.labels.push((strings::FORMAT, name(y)));
+    let formats = app.formats();
+    for (i, f) in formats.iter().enumerate() {
+        m.formats.push((*f, slots(formats.len(), i, y)));
+    }
+    y += pitch;
+    m.labels.push((strings::CROP, name(y)));
     let shapes: Vec<Option<Aspect>> = std::iter::once(None)
         .chain(Aspect::ALL.into_iter().map(Some))
         .collect();
-    let part = t.row * 1.75;
-    let x = (fr - part * shapes.len() as f64).max(g.play.x + g.play.w + s.sm);
-    let time = Rect::new(g.play.x + g.play.w + s.sm, foot, t.row * 4.0, t.row);
-    if time.x + time.w + s.sm <= x {
-        g.time = time;
+    for (i, shape) in shapes.iter().enumerate() {
+        m.shapes.push((*shape, slots(shapes.len(), i, y)));
     }
-    for (i, shape) in shapes.into_iter().enumerate() {
-        g.panel
-            .shapes
-            .push((shape, Rect::new(x + i as f64 * part, foot, part, t.row)));
+    y += pitch;
+    if webcam {
+        m.webcam = Some(Rect::new(x_in, y, inner, t.row));
+        y += pitch;
     }
-    // How it is made, each setting named over its row.
-    let m = &mut g.panel;
-    let (x_in, inner) = (g.settings.x + t.inset, g.settings.w - 2.0 * t.inset);
-    let label = tokens.type_.label * tokens.type_.line;
-    let mut y = g.settings.y + t.inset;
-    let mut named = |m: &mut ExportPanel, name: &'static str| {
-        m.labels.push((name, Rect::new(x_in, y, inner, label)));
-        let at = y + label + s.xs;
-        y = at + t.row + s.lg;
-        at
-    };
-    let slots = |n: usize, i: usize, y: f64| {
-        let part = inner / n.max(1) as f64;
-        Rect::new(x_in + i as f64 * part, y, part, t.row)
-    };
-    let formats = app.formats();
-    let at = named(m, strings::FORMAT);
-    for (i, f) in formats.iter().enumerate() {
-        m.formats.push((*f, slots(formats.len(), i, at)));
-    }
+    // How the picture is encoded. A file in the clip's own format is copied as it is,
+    // and a place with one cap has nothing to choose for its size.
     let sizes = app.out_sizes();
-    let at = named(m, strings::RESOLUTION);
-    for (i, v) in sizes.iter().enumerate() {
-        m.sizes.push((*v, slots(sizes.len(), i, at)));
-    }
     let rates = app.out_rates();
-    let at = named(m, strings::FRAME_RATE);
-    for (i, v) in rates.iter().enumerate() {
-        m.rates.push((*v, slots(rates.len(), i, at)));
-    }
     let caps = offered_caps(app);
-    if !caps.is_empty() {
-        let at = named(m, strings::SIZE);
-        for (i, cap) in caps.iter().enumerate() {
-            m.caps.push((*cap, slots(caps.len(), i, at)));
-        }
-    } else if !app.capped() {
-        let at = named(m, strings::QUALITY_LEVEL);
+    let at = |i: usize| y + i as f64 * pitch;
+    for (i, v) in sizes.iter().enumerate() {
+        m.sizes.push((*v, slots(sizes.len(), i, at(0))));
+    }
+    for (i, v) in rates.iter().enumerate() {
+        m.rates.push((*v, slots(rates.len(), i, at(1))));
+    }
+    for (i, cap) in caps.iter().enumerate() {
+        m.caps.push((*cap, slots(caps.len(), i, at(2))));
+    }
+    m.outs.push((strings::RESOLUTION, name(at(0))));
+    m.outs.push((strings::FRAME_RATE, name(at(1))));
+    m.outs_shown = app.outs_shown();
+    if caps.is_empty() {
+        m.outs.push((strings::QUALITY_LEVEL, name(at(2))));
         // Room at its right for the bitrate in numbers.
         let value = t.row * 2.5;
         m.quality = Some(Rect::new(
-            x_in + t.handle,
-            at,
-            inner - value - 2.0 * t.handle,
+            x_in + t.export_names + t.handle,
+            at(2),
+            inner - t.export_names - value - 2.0 * t.handle,
             t.row,
         ));
-    }
-    if webcam {
-        m.webcam = Some(Rect::new(x_in, y, inner, t.row));
+    } else {
+        m.outs.push((strings::SIZE, name(at(2))));
     }
     // The foot: what it makes, export, and what was made.
-    let action = t.row + s.sm;
-    let mut foot = g.settings.y + g.settings.h - t.inset;
+    y = at(m.outs_shown) - air + s.lg;
+    m.makes = Rect::new(x_in, y, inner, line);
+    y += line + s.md;
+    m.export = Rect::new(x_in, y, inner, action);
+    y += action;
     if e.made.is_some() {
+        y += s.sm;
         let count = 2 + usize::from(app.webhook);
         let chip = (inner - (count - 1) as f64 * s.sm) / count as f64;
-        let at = |i: usize| Rect::new(x_in + i as f64 * (chip + s.sm), foot - t.row, chip, t.row);
+        let at = |i: usize| Rect::new(x_in + i as f64 * (chip + s.sm), y, chip, t.row);
         m.copy = Some(at(0));
         m.reveal = Some(at(1));
-        if app.webhook {
-            m.send = Some(at(2));
-        }
-        foot -= t.row + s.sm;
+        m.send = app.webhook.then(|| at(2));
+        y += t.row;
     }
-    m.export = Rect::new(x_in, foot - action, inner, action);
-    foot -= action + s.md;
-    m.makes = Rect::new(x_in, foot - label, inner, label);
-    m.rect = g.settings;
+    m.rect = Rect::new(px, head, t.export_settings, y + t.inset - head);
     g
 }
 
@@ -1385,29 +1538,9 @@ fn panel_layout(
     let top = button.y + button.h + s.sm;
     let mut y = top + t.inset;
     let mut panel = ExportPanel::default();
-    // The presets: as many tiles across as fit, the rows centered.
+    // The presets.
     let n = app.presets.presets.len();
-    let tile = t.export_tile;
-    let across = (((inner + s.sm) / (tile + s.sm)).floor() as usize).max(1);
-    let name_h = tokens.type_.label * tokens.type_.line;
-    let cell_h = tile + s.xs + name_h;
-    for i in 0..n {
-        let (row, col) = (i / across, i % across);
-        let in_row = (n - row * across).min(across) as f64;
-        let row_w = in_row * tile + (in_row - 1.0) * s.sm;
-        let rx = x_in + (inner - row_w) / 2.0;
-        panel.tiles.push((
-            i + 1,
-            Rect::new(
-                rx + col as f64 * (tile + s.sm),
-                y + row as f64 * (cell_h + s.sm),
-                tile,
-                cell_h,
-            ),
-        ));
-    }
-    let rows = n.div_ceil(across) as f64;
-    y += rows * cell_h + (rows - 1.0) * s.sm + s.lg;
+    y += tile_rows(&mut panel, 1..=n, (x_in, y, inner), s.sm, tokens) + s.lg;
     // The chosen place's caps, when it offers a choice.
     let caps = offered_caps(app);
     if !caps.is_empty() {
@@ -1463,9 +1596,16 @@ fn panel_layout(
 /// The head row on the picture, at `y`, lined up with the picture's
 /// edges (or wider, centered on it, held in `bounds`, where the picture is too
 /// narrow for it): close at the right and export before it; before
-/// them delete, the star, a new tag and as many of the `tags` as fit, right to
-/// left; the title takes the rest.
-fn head_layout(p: &mut PlayerLayout, tags: usize, y: f64, bounds: (f64, f64), tokens: &Tokens) {
+/// them delete, the star, a new tag (typed in a chip of its own while `typing`) and
+/// as many of the `tags` as fit, right to left; the title takes the rest.
+fn head_layout(
+    p: &mut PlayerLayout,
+    tags: usize,
+    typing: bool,
+    y: f64,
+    bounds: (f64, f64),
+    tokens: &Tokens,
+) {
     let (t, s) = (&tokens.layout, &tokens.space);
     let buttons = 5.0 * t.row + t.export_button + 2.0 * s.xs + 2.0 * s.sm + s.lg;
     let least = t.lane_head + s.lg + s.sm + buttons;
@@ -1486,13 +1626,20 @@ fn head_layout(p: &mut PlayerLayout, tags: usize, y: f64, bounds: (f64, f64), to
     p.add_tag = Rect::new(p.star.x - s.xs - t.row, y, t.row, t.row);
     let chip = t.row * 2.4;
     let stop = x0 + t.lane_head + s.lg;
-    // As many tags as fit, the first ones; the rest wait for a wider window.
-    let end = p.add_tag.x - s.sm;
+    let mut end = p.add_tag.x - s.sm;
+    // One typed has room for a few words, and never more than half the row's.
+    if typing {
+        let w = (2.0 * chip + s.xs).min((end - x0) / 2.0);
+        p.tag_draft = Some(Rect::new(end - w, y, w, t.row));
+        end -= w + s.xs;
+    }
+    // As many tags as fit, the newest ones, so one just kept is seen; one is,
+    // however narrow the row, unless one is being typed there.
     let fit = ((end - stop + s.xs) / (chip + s.xs)).floor().max(0.0) as usize;
-    let n = tags.min(fit);
+    let n = tags.min(fit.max(usize::from(!typing)));
     let mut x = end - n as f64 * (chip + s.xs) + s.xs;
     let first = x;
-    for i in 0..n {
+    for i in tags - n..tags {
         p.tags.push((i, Rect::new(x, y, chip, t.row)));
         x += chip + s.xs;
     }
@@ -1737,15 +1884,18 @@ pub fn player_rect(
 ) -> (Rect, f64) {
     let ctp = &tokens.motion.card_to_player;
     if let Some(closing) = opened.closing {
-        let length = tokens
-            .beats(tokens.motion.library.collapse_beats)
-            .as_secs_f64();
-        let t = (now.saturating_since(closing).as_secs_f64() / length.max(1e-6)).clamp(0.0, 1.0);
-        let e = tokens.ease(EasingName::Exit).ease(t);
-        return if reduced {
-            (video, 1.0 - e)
+        let (t, e) = leaving(tokens, closing, ctp.close_beats, now);
+        let mut open = opened.clone();
+        open.closing = None;
+        // From where it was: one closed as it opened turns back.
+        let (was, there) = player_rect(tokens, &open, video, reduced, closing);
+        // Whole until it is nearly on its card, whose own picture it then becomes.
+        let fades = ctp.close_fade;
+        let gone = ((t - (1.0 - fades)) / fades.max(1e-6)).clamp(0.0, 1.0);
+        return if reduced || opened.from.w <= 0.0 {
+            (was, there * (1.0 - e))
         } else {
-            (lerp_rect(video, opened.from, e), 1.0 - e * e)
+            (lerp_rect(was, opened.from, e), there * (1.0 - gone))
         };
     }
     if reduced {
@@ -1777,6 +1927,14 @@ pub fn player_rect(
     )
 }
 
+/// How far a clip closed at `closing` has left at `now`, of `beats`: its share of the
+/// time, and of the way.
+fn leaving(tokens: &Tokens, closing: Timestamp, beats: f64, now: Timestamp) -> (f64, f64) {
+    let length = tokens.beats(beats).as_secs_f64();
+    let t = (now.saturating_since(closing).as_secs_f64() / length.max(1e-6)).clamp(0.0, 1.0);
+    (t, tokens.ease(EasingName::Standard).ease(t))
+}
+
 /// Draws the Clips tab.
 pub(crate) fn draw(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
     let tokens = p.tokens;
@@ -1784,11 +1942,12 @@ pub(crate) fn draw(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timesta
     // The library steps away while a clip is open: its cards would
     // otherwise sit under the transport and show through the panel.
     let back = clips.opened.as_ref().map_or(0.0, |o| {
-        if o.closing.is_some() {
-            player_rect(tokens, o, Rect::default(), app.reduced, now).1
-        } else {
-            glided(tokens, o.at, now)
-        }
+        let at = |now| glided(tokens, o.at, now);
+        let ctp = &tokens.motion.card_to_player;
+        o.closing.map_or_else(
+            || at(now),
+            |c| at(c) * (1.0 - leaving(tokens, c, ctp.close_beats, now).1),
+        )
     });
     let whole = p.alpha;
     p.alpha = whole * (1.0 - back);
@@ -1801,8 +1960,19 @@ pub(crate) fn draw(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timesta
         arranger(p, app, a, now);
     }
     toast(p, app, l, now);
-    if let (Some(opened), Some(layout)) = (&clips.opened, &l.player) {
-        player(p, app, opened, layout, now);
+    if let (Some(opened), Some(layout)) = (&clips.opened, l.player.as_ref().or(l.leaving.as_ref()))
+    {
+        // It goes back to where its card is now, or fades where it is if that is not
+        // in view.
+        let mut opened = opened.clone();
+        if opened.closing.is_some() {
+            let on = |s: &&Spot| {
+                let e = clips.index.entries.get(s.entry);
+                e.is_some_and(|e| e.id == opened.id)
+            };
+            opened.from = l.spots.iter().find(on).map(|s| s.rect).unwrap_or_default();
+        }
+        player(p, app, &opened, layout, now);
     }
 }
 
@@ -1880,38 +2050,28 @@ fn arranger(p: &mut Painter<'_>, app: &App, l: &ArrangeLayout, now: Timestamp) {
         return;
     }
     let tokens = p.tokens;
-    let (t, s, k) = (&tokens.layout, &tokens.space, &tokens.island);
+    let (t, s) = (&tokens.layout, &tokens.space);
     let whole = p.alpha;
     p.alpha = whole * shown;
     let mark = p.mark();
     let radius = tokens.shape.radius_lg;
     p.shadow("arrange shadow", l.rect, radius);
     p.glass_item("arrange", l.rect, radius, Surface::Chrome);
-    let turn_s = tokens.beats(k.turn_beats).as_secs_f64().max(1e-6);
-    p.rim(
-        "arrange rim",
-        l.rect,
-        radius,
-        (app.sky / turn_s).rem_euclid(1.0),
-        k.strength,
-        0.0,
-        0.0,
-    );
     for r in &l.rules {
         p.fill("arrange rule", *r, 0.0, Ink::Line, 1.0);
     }
     let prefs = &app.clips.prefs;
     for (i, (choice, r)) in choices(prefs).into_iter().zip(&l.rows).enumerate() {
         let on = chosen(prefs, choice);
-        // The keys' line, opened by the pointer or by Enter on the sort.
-        let keyed = app.arranger.open && app.arranger.at == i;
-        if keyed || app.hover == Target::Sorted(i) {
+        // One line lit, the last the hand or the keys came to.
+        let light = app.line_light(Target::Sorted(i), now);
+        if light > 0.0 {
             p.fill(
                 "arrange line",
                 *r,
                 tokens.shape.radius_sm,
                 Ink::Fill,
-                tokens.look.hover,
+                tokens.look.hover * light,
             );
         }
         let name = match choice {
@@ -1961,6 +2121,30 @@ fn arranger(p: &mut Painter<'_>, app: &App, l: &ArrangeLayout, now: Timestamp) {
     }
 }
 
+/// The glyph of what `query` asks for beside the library's own clips: what is
+/// typed, else the stars, else the exports. `None` when it asks for nothing more.
+fn asked_for(query: &glint_core::library::Query) -> Option<Icon> {
+    if !query.text.trim().is_empty() {
+        Some(Icon::Search)
+    } else if query.favorites {
+        Some(Icon::Star)
+    } else {
+        (query.kind == Kind::Export).then_some(Icon::Export)
+    }
+}
+
+/// A drop of glass about `center` holding `icon`, the one thing in an empty room.
+/// Where it is.
+fn empty_drop(p: &mut Painter<'_>, center: (f64, f64), icon: Icon, ink: Ink) -> Rect {
+    let t = &p.tokens.layout;
+    let drop = 2.0 * t.row;
+    let size = t.icon * 1.5;
+    let disc = Rect::centered(center.0, center.1, drop, drop);
+    p.glass_item("empty drop", disc, drop / 2.0, Surface::Card);
+    p.icon_sized("empty glyph", icon, center, size, ink, 1.0);
+    disc
+}
+
 fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
     let tokens = p.tokens;
     let clips = &app.clips;
@@ -1969,7 +2153,14 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
     // of glass, the one thing in the empty room, and each key of the combination is
     // a keycap of its own, as on the keyboard. On the open sky, so in
     // primary ink (sky.rs: only primary keeps its contrast over the sky's lights).
-    if clips.fresh && clips.index.entries.is_empty() && !app.hotkey.is_empty() {
+    let known = clips.fresh || !clips.index.entries.is_empty();
+    let nothing = known && clips.order().is_empty();
+    let asked = nothing.then(|| asked_for(&clips.query)).flatten();
+    if let Some(icon) = asked {
+        // Nothing of what was asked for: the drop holds its glyph, quietly.
+        empty_drop(p, l.list.center(), icon, Ink::Secondary);
+    }
+    if nothing && asked.is_none() && !app.hotkey.is_empty() {
         let (t, s, sh) = (&tokens.layout, &tokens.space, &tokens.shape);
         let (cx, cy) = l.list.center();
         let drop = 2.0 * t.row;
@@ -1985,16 +2176,7 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
             .collect();
         let total = widths.iter().sum::<f64>() + s.sm * keys.len().saturating_sub(1) as f64;
         let top = cy - (drop + s.lg + t.row) / 2.0;
-        let disc = Rect::new(cx - drop / 2.0, top, drop, drop);
-        p.glass_item("empty drop", disc, drop / 2.0, Surface::Card);
-        p.icon_sized(
-            "empty press",
-            Icon::Press,
-            disc.center(),
-            t.icon * 1.5,
-            Ink::Primary,
-            1.0,
-        );
+        let disc = empty_drop(p, (cx, top + drop / 2.0), Icon::Press, Ink::Primary);
         let mut x = cx - total / 2.0;
         let y = disc.y + drop + s.lg;
         for (key, w) in keys.iter().zip(&widths) {
@@ -2015,14 +2197,13 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
     }
     // Each game's clips in a run of their own, fading under its name.
     let band = |group: usize| l.bands.get(group).copied().unwrap_or(l.edge);
-    // The chosen card and the one under the hand light the room round them,
-    // under every card.
+    // The lit card lights the room round it, under every card.
     for spot in &l.spots {
         let Some(entry) = clips.index.entries.get(spot.entry) else {
             continue;
         };
-        let chosen = clips.selected.as_deref() == Some(entry.id.as_str());
-        if !chosen && app.hover != Target::Card(spot.entry) {
+        let light = glowing(app, entry, now);
+        if light <= 0.0 {
             continue;
         }
         let Some(lit) = entry
@@ -2044,7 +2225,7 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
             lifted(app, tokens, entry, now),
         );
         // A hint of its picture, not a glow.
-        let lit = (lit.0, lit.1 * tokens.glass.bloom.card);
+        let lit = (lit.0, lit.1 * tokens.glass.bloom.card * light);
         p.bloom(
             false,
             "card light",
@@ -2091,13 +2272,8 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
         let chosen = clips.selected.as_deref() == Some(entry.id.as_str());
         let selected = chosen || app.focus == Some(Target::Card(spot.entry));
         let hover = app.hover == Target::Card(spot.entry);
-        // The hand's light and edge on the card come and go with its lift;
-        // with reduced motion nothing lifts, so they are the hand's at once.
-        let lit = if app.reduced {
-            f64::from(u8::from(hover))
-        } else {
-            app.lift.at(&entry.id, now).unwrap_or(0.0).clamp(0.0, 1.0)
-        };
+        // Its edge and its glass brighten with its light.
+        let lit = glowing(app, entry, now);
         // The hand running along the card picks the moment shown.
         let moment = hover
             .then(|| {
@@ -2128,6 +2304,7 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
             (selected, chose),
             lit,
             moment,
+            now,
         );
         caption(p, app, entry, spot, rect, alpha, chosen);
     }
@@ -2156,6 +2333,7 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
             (false, 0.0),
             0.0,
             None,
+            now,
         );
     }
     p.fade_toward(mark, l.edge);
@@ -2168,16 +2346,12 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
             let Some(entry) = clips.index.entries.get(spot.entry) else {
                 continue;
             };
-            // As far as its card is lifted, or chosen: a card the keys left lets
-            // go of its lens as hover does.
-            let lift = app.lift.at(&entry.id, now).unwrap_or(0.0);
-            let chose = app.chosen_lens.at(&entry.id, now).unwrap_or(0.0);
-            let k = lift.max(chose).clamp(0.0, 1.0);
+            let k = lens_in(app, entry, now);
             // A lift settles exactly at 0, so this is the lens gone.
             if k <= 0.0 {
                 continue;
             }
-            let lens = card_lens_layout(spot, tokens);
+            let lens = card_lens_layout(spot, entry.kind == Kind::Export, tokens);
             let mark = p.mark();
             lens_at(p, app, entry, &lens, k, now);
             p.fade_toward(mark, band(spot.group));
@@ -2196,17 +2370,7 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
             let at = placed(app, tokens, entry, s.rect, now);
             lens.moved(at.x - s.rect.x, at.y - s.rect.y)
         });
-        let chosen = clips.keyed && clips.selected.as_deref() == Some(entry.id.as_str());
-        let chose = app
-            .chosen_lens
-            .at(&entry.id, now)
-            .unwrap_or(f64::from(u8::from(chosen)));
-        let k = if app.reduced {
-            1.0
-        } else {
-            let lift = app.lift.at(&entry.id, now).unwrap_or(0.0);
-            lift.max(chose).clamp(0.0, 1.0)
-        };
+        let k = lens_in(app, entry, now);
         let mark = p.mark();
         lens_at(p, app, entry, lens, k, now);
         p.fade_toward(mark, band(group));
@@ -2237,9 +2401,25 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
     }
 }
 
+/// How far in `entry`'s card has its lens, 0 to 1: as the hand comes to the card, or
+/// the keys choose it; one they left lets go of it the same way. With reduced motion it
+/// is there or not.
+fn lens_in(app: &App, entry: &Entry, now: Timestamp) -> f64 {
+    let clips = &app.clips;
+    let chosen = clips.selected.as_ref().filter(|_| clips.keyed);
+    let carries = clips.lensed.as_ref().or(chosen) == Some(&entry.id);
+    if app.reduced {
+        return f64::from(u8::from(carries));
+    }
+    let hand = app.hand_lens.at(&entry.id, now).unwrap_or(0.0);
+    let keys = f64::from(u8::from(carries && chosen == Some(&entry.id)));
+    let chose = app.chosen_lens.at(&entry.id, now).unwrap_or(keys);
+    hand.max(chose).clamp(0.0, 1.0)
+}
+
 /// A game's icon in `r`: its own picture when one is known, else, quietly,
 /// its name's first letter on a faint tile.
-fn emblem(p: &mut Painter<'_>, app: &App, name: &str, r: Rect, alpha: f64) {
+pub(crate) fn emblem(p: &mut Painter<'_>, app: &App, name: &str, r: Rect, alpha: f64) {
     let tokens = p.tokens;
     let radius = tokens.shape.radius_xs;
     if let Some(picture) = game_icon(app, name) {
@@ -2265,6 +2445,11 @@ fn emblem(p: &mut Painter<'_>, app: &App, name: &str, r: Rect, alpha: f64) {
         Ink::Secondary,
     );
     p.alpha = whole;
+}
+
+/// How lit a card is at `now`, 0 to 1.
+fn glowing(app: &App, entry: &Entry, now: Timestamp) -> f64 {
+    app.lit.at(&entry.id, now).unwrap_or(0.0).clamp(0.0, 1.0)
 }
 
 /// How much bigger a card is at `now` as it lifts toward the hand.
@@ -2324,6 +2509,7 @@ fn card(
     (selected, chose): (bool, f64),
     lit: f64,
     moment: Option<Moment<'_>>,
+    now: Timestamp,
 ) {
     let tokens = p.tokens;
     let t = &tokens.layout;
@@ -2364,9 +2550,26 @@ fn card(
         // Never stretched: a picture of another shape (an ultrawide or
         // a 4:3 game) shows its middle, cut to the card's shape.
         let whole = p.uv;
-        p.uv = cover_uv((rect.w, rect.h), (picture.width, picture.height));
-        p.picture(false, "thumb", inner, 0.0, inner_radius, &picture, 1.0);
+        let size = (picture.width, picture.height);
+        p.uv = cover_uv((rect.w, rect.h), size);
+        // An export is what was made of a clip, so its shape is shown: an upright or
+        // a square one stands whole on the card, faint behind itself.
+        let shape = f64::from(size.0.max(1)) / f64::from(size.1.max(1));
+        let (w, h) = fit_in((inner.w, inner.h), shape);
+        let whole_shape = entry.kind == Kind::Export && w < inner.w * SAME;
+        let strength = if whole_shape {
+            p.fill("thumb ground", inner, inner_radius, Ink::Well, 1.0);
+            tokens.look.hidden
+        } else {
+            1.0
+        };
+        p.picture(false, "thumb", inner, 0.0, inner_radius, &picture, strength);
         p.uv = whole;
+        if whole_shape {
+            let (x, y) = inner.center();
+            let at = Rect::centered(x, y, w, h);
+            p.picture(false, "thumb whole", at, 0.0, 0.0, &picture, 1.0);
+        }
     } else {
         // A picture still being read: the quiet well alone, for a moment. None to
         // show, ever: Glint's mark on it, quiet, so a card is never a hole and
@@ -2420,16 +2623,26 @@ fn card(
             1.0,
         );
     }
-    if entry.favorite {
+    // The star gives way to the lens's own as that comes: one star at a time. An
+    // export's lens has none.
+    let star = if entry.favorite && entry.kind == Kind::Export {
+        1.0
+    } else if entry.favorite {
+        1.0 - lens_in(app, entry, now)
+    } else {
+        0.0
+    };
+    if star > 0.0 {
+        // Round, as the lens's beads and the length's pill are.
         let r = Rect::new(inner.x + pad, inner.y + pad, h, h);
         p.fill(
             "card star",
             r,
-            tokens.shape.radius_xs,
+            h / 2.0,
             Ink::Background,
-            tokens.look.scrim,
+            tokens.look.scrim * star,
         );
-        p.icon("starred", Icon::Starred, r.center(), Ink::Accent, 1.0);
+        p.icon("starred", Icon::Starred, r.center(), Ink::Accent, star);
     }
     // Selected, its edge is the accent, coming and going with its choosing;
     // come to with Tab, the keyboard's ring stands off it too, and
@@ -2451,7 +2664,9 @@ fn card(
     } else if chose > 0.0 && !on_cards {
         p.outline("selected", rect, radius, Ink::Accent, chose, t.focus);
     }
-    if !selected && lit > 0.0 {
+    // The accent edge takes the lit one's place as it comes.
+    let lit = if focused { 0.0 } else { lit * (1.0 - chose) };
+    if lit > 0.0 {
         p.outline(
             "card lit",
             rect,
@@ -2482,9 +2697,26 @@ fn luminous(p: &mut Painter<'_>, rect: Rect, radius: f64, k: f64) {
     );
 }
 
+/// How near a card's own shape a picture is taken for it, a share of its width: a
+/// frame's odd pixel is no other shape.
+const SAME: f64 = 0.98;
+
+/// A file's size as it reads: `9.8 MB`, `124 MB`, `1.2 GB`.
+pub(crate) fn size_text(bytes: u64) -> String {
+    let mb = bytes as f64 / glint_core::presets::MB;
+    if mb >= 1000.0 {
+        format!("{:.1} {}", mb / 1000.0, strings::GIGABYTES)
+    } else if mb >= 10.0 {
+        format!("{mb:.0} {}", strings::MEGABYTES)
+    } else {
+        format!("{mb:.1} {}", strings::MEGABYTES)
+    }
+}
+
 /// A card's caption under its picture: its title, else when it was
 /// taken; the title being typed on the card selected; the tracks it holds at the
-/// right, faint.
+/// right, faint, or for an export how big it is, picture and file: what decides where
+/// it can go.
 fn caption(
     p: &mut Painter<'_>,
     app: &App,
@@ -2506,21 +2738,45 @@ fn caption(
         spot.caption.h,
     );
     let cy = r.y + r.h / 2.0;
+    let export = entry.kind == Kind::Export;
     let glyphs: Vec<Icon> = entry
         .tracks
         .iter()
-        .filter(|t| !t.derived)
+        .filter(|t| !t.derived && !export)
         .map(|t| role_icon(t.role))
-        .chain(entry.webcam.then_some(Icon::Camera))
+        .chain((entry.webcam && !export).then_some(Icon::Camera))
         .collect();
     // Each a fact's glyph, read at a glance at any size of window.
     let glyph = t.fact_icon;
-    let glyphs_w = glyphs.len() as f64 * (glyph + s.xs);
+    let mut glyphs_w = glyphs.len() as f64 * (glyph + s.xs);
     for (k, icon) in glyphs.into_iter().rev().enumerate() {
         let x = r.x + r.w - glyph / 2.0 - k as f64 * (glyph + s.xs);
         p.icon_sized("track", icon, (x, cy), glyph, Ink::Secondary, 1.0);
     }
-    let typing = selected && app.clips.opened.is_none() && app.clips.field == Some(Field::Title);
+    if export {
+        let lines = entry.width.min(entry.height);
+        let mut facts = Vec::new();
+        if lines > 0 {
+            facts.push(format!("{lines}{}", strings::LINES));
+        }
+        if entry.bytes > 0 {
+            facts.push(size_text(entry.bytes));
+        }
+        let facts = facts.join(&format!(" {} ", strings::DOT));
+        glyphs_w = p.text_width(&facts, ty.label, Weight::Mono);
+        let x = r.x + r.w - glyphs_w;
+        p.text(
+            "export facts",
+            &facts,
+            ty.label,
+            Weight::Mono,
+            x,
+            cy,
+            Ink::Secondary,
+            1.0,
+        );
+    }
+    let typing = selected && app.clips.showing().is_none() && app.clips.field == Some(Field::Title);
     let (text, weight, ink) = if typing {
         (app.clips.draft.as_str(), Weight::SemiBold, Ink::Primary)
     } else if entry.has_title() {
@@ -2538,9 +2794,18 @@ fn caption(
         );
     }
     let x = r.x + if typing { s.xs } else { 0.0 };
-    p.text_within("caption", text, ty.body, weight, x, cy, room, ink, 1.0);
-    if typing {
-        let w = p.text_width(text, ty.body, weight).min(room);
+    let fresh = typing && app.clips.draft_fresh;
+    if fresh {
+        let w = p.text_width(text, ty.body, weight).min(room - 2.0 * s.xs);
+        p.chosen_text("caption chosen", x, cy, w, ty.body);
+    }
+    if !typing || fresh {
+        let room = room - if fresh { 2.0 * s.xs } else { 0.0 };
+        p.text_within("caption", text, ty.body, weight, x, cy, room, ink, 1.0);
+    } else {
+        // Typed in, its end shows, by the caret.
+        let room = room - 2.0 * s.xs;
+        let w = p.text_tail("caption", text, ty.body, weight, x, cy, room, ink);
         p.fill(
             "caret",
             Rect::new(
@@ -2576,7 +2841,7 @@ fn lens_at(p: &mut Painter<'_>, app: &App, entry: &Entry, lens: &CardLens, k: f6
 /// The selected card's lens: star, rename, share and delete,
 /// each its own bead of the glass Studio's lens is made of, carrying the
 /// selection's glint pass. The star is lit while the clip is starred; rename while
-/// its title is typed; delete turns red under the hand.
+/// its title is typed; delete's glass turns red under the hand.
 fn card_lens(p: &mut Painter<'_>, app: &App, entry: &Entry, lens: &CardLens, now: Timestamp) {
     let tokens = p.tokens;
     let t = &tokens.layout;
@@ -2588,6 +2853,8 @@ fn card_lens(p: &mut Painter<'_>, app: &App, entry: &Entry, lens: &CardLens, now
             Target::CardStar(_) => (Icon::Star, false),
             Target::CardRename(_) => (Icon::Text, renaming),
             Target::CardShare(_) => (Icon::Send, false),
+            Target::CardCopy(_) => (Icon::Copy, false),
+            Target::CardReveal(_) => (Icon::Folder, false),
             _ => (Icon::Trash, false),
         };
         let round = r.w.min(r.h) / 2.0;
@@ -2596,15 +2863,42 @@ fn card_lens(p: &mut Painter<'_>, app: &App, entry: &Entry, lens: &CardLens, now
         let delete = matches!(target, Target::CardTrash(_));
         if on {
             p.chosen("card bead on", r, round, 1.0);
-        } else if hover {
-            p.fill("card bead hover", r, round, Ink::Fill, 1.0);
         }
-        let ink = match (on, hover && delete) {
-            (true, _) => Ink::Accent,
-            (false, true) => Ink::Close,
-            (false, false) => Ink::Primary,
+        // Delete's light is red, as the window's close is.
+        let (light, ink) = match (delete, on) {
+            (true, _) => (Ink::Close, Ink::Primary),
+            (false, true) => (Ink::Fill, Ink::Accent),
+            (false, false) => (Ink::Fill, Ink::Primary),
         };
-        p.icon_sized("card bead icon", icon, r.center(), t.bead_icon, ink, 1.0);
+        if hover {
+            p.fill("card bead hover", r, round, light, 1.0);
+        }
+        // Its glyph turns with the red, from what reads on the glass to what reads on it,
+        // the two together never dimmer than one.
+        let turned = if delete {
+            app.touch.felt(target, now).hover.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let at = r.center();
+        p.icon_sized(
+            "card bead icon",
+            icon,
+            at,
+            t.bead_icon,
+            ink,
+            1.0 - turned * turned,
+        );
+        if turned > 0.0 {
+            p.icon_sized(
+                "card bead icon",
+                icon,
+                at,
+                t.bead_icon,
+                Ink::OnClose,
+                turned * (2.0 - turned),
+            );
+        }
         // The keyboard on it: its ring, as on any control.
         if app.focus == Some(target) {
             p.focus_ring(r, round);
@@ -2701,6 +2995,10 @@ fn player(p: &mut Painter<'_>, app: &App, opened: &Opened, l: &PlayerLayout, now
     let Some(entry) = app.clips.entry(&opened.id) else {
         return;
     };
+    if let Some(seek) = l.theatre {
+        theatre(p, app, entry, opened, (l, seek), now);
+        return;
+    }
     // The export page carries the picture from the editor's stage to its own,
     // and the editor's chrome leaves as it comes.
     let page = app
@@ -2711,17 +3009,32 @@ fn player(p: &mut Painter<'_>, app: &App, opened: &Opened, l: &PlayerLayout, now
         Some(g) if page > 0.0 => mix_rect(l.rest_video, g.video, page),
         _ => l.rest_video,
     };
-    let chrome = 1.0 - page;
+    // What is round the picture goes ahead of it, a little down and out.
+    let gone = opened.closing.map_or(0.0, |c| {
+        leaving(tokens, c, tokens.motion.card_to_player.chrome_beats, now).1
+    });
+    let chrome = (1.0 - page) * (1.0 - gone);
     let (rect, presence) = player_rect(tokens, opened, video, app.reduced, now);
     let whole = p.alpha;
     p.alpha = whole * presence;
-    let radius = tokens.shape.radius_lg;
+    let radius = if app.config.window.rounded {
+        tokens.shape.radius_lg
+    } else {
+        0.0
+    };
     // It lights the room round it as a screen does, under the glass.
     if let Some(lit) = app.backlight.bloom(now, tokens) {
+        let lit = (lit.0, lit.1 * tokens.glass.bloom.player * (1.0 - gone));
         p.bloom(true, "player light", (rect, radius), lit, None);
     }
+    // The glass goes on the way back, so only its picture lands on the card.
+    let glass = opened.closing.map_or(1.0, |c| {
+        1.0 - leaving(tokens, c, tokens.motion.card_to_player.close_beats, now).1
+    });
+    p.alpha = whole * presence * glass;
     p.shadow("player shadow", rect, radius);
     p.glass_item("player", rect, radius, Surface::Card);
+    p.alpha = whole * presence;
     let rim = t.hairline * 2.0;
     let inner = Rect::new(
         rect.x + rim,
@@ -2729,52 +3042,22 @@ fn player(p: &mut Painter<'_>, app: &App, opened: &Opened, l: &PlayerLayout, now
         rect.w - 2.0 * rim,
         rect.h - 2.0 * rim,
     );
-    let frame = app.player_frame.clone().or_else(|| {
-        entry
-            .thumbnail
-            .as_ref()
-            .and_then(|path| app.clips.thumbs.get(path))
-            .and_then(|p| p.clone())
-    });
-    // In a gap of the edit there is no picture. A dip or a fade takes it toward
-    // the gap's look; a dissolve lays the crossing piece over it.
-    let look = app.look(now);
-    let clear = 1.0 - f64::from(look.black);
-    if let Some(picture) = frame.filter(|_| !app.in_gap(now)) {
-        p.picture(
-            false,
-            "video",
-            inner,
-            0.0,
-            (radius - rim).max(0.0),
-            &picture,
-            clear,
-        );
-        if let (Some(with), Some(other)) = (look.with, app.other_frame.as_ref()) {
-            p.picture(
-                false,
-                "video crossing",
-                inner,
-                0.0,
-                (radius - rim).max(0.0),
-                other,
-                clear * f64::from(with.weight),
-            );
-        }
-    }
+    clip_picture(p, app, entry, opened, (inner, (radius - rim).max(0.0)), now);
     if let Some(e) = &app.editor {
         crate::editor_view::crop(p, e, inner, now);
         crate::editor_view::titles(p, app, e, inner, now);
+    }
+    let mark = p.mark();
+    if let Some(e) = &app.editor {
         p.alpha = whole * presence * chrome;
         crate::editor_view::timeline(p, app, e, opened, l, now);
     }
-    // The controls fade in once the video has landed.
-    let landed = if opened.closing.is_some() {
-        0.0
-    } else {
-        let at = opened.at + tokens.beats(tokens.tiers.common.max_beats * 0.5);
-        glided(tokens, at, now)
-    };
+    // The controls fade in once the video has landed, and go from where they were.
+    let landed = glided(
+        tokens,
+        opened.at + crate::opening::landing(tokens),
+        opened.closing.unwrap_or(now),
+    );
     p.alpha = whole * presence * landed * chrome;
     head(p, app, entry, l);
     if let Some(e) = &app.editor {
@@ -2786,6 +3069,9 @@ fn player(p: &mut Painter<'_>, app: &App, opened: &Opened, l: &PlayerLayout, now
     // The keyboard's ring comes in and goes with them, under the chrome and any
     // menu.
     player_ring(p, app, Holder::Player, || l.targets(), |r| r);
+    if gone > 0.0 && !app.reduced {
+        p.shift_since(mark, tokens.motion.card_to_player.chrome_shift * gone);
+    }
     if let (Some(e), Some(g)) = (&app.editor, &l.page) {
         p.alpha = whole * presence;
         let title = if entry.title.is_empty() {
@@ -2795,6 +3081,114 @@ fn player(p: &mut Painter<'_>, app: &App, opened: &Opened, l: &PlayerLayout, now
         };
         crate::editor_view::export_page(p, app, e, title, g, now);
     }
+    p.alpha = whole;
+}
+
+/// The open clip's picture in `inner`, its corners `round`.
+fn clip_picture(
+    p: &mut Painter<'_>,
+    app: &App,
+    entry: &Entry,
+    opened: &Opened,
+    (inner, round): (Rect, f64),
+    now: Timestamp,
+) {
+    let tokens = p.tokens;
+    // The thumbnail until the first picture has come over it.
+    let come = crate::opening::shown(app.pictured, now, tokens);
+    let thumbnail = entry
+        .thumbnail
+        .as_ref()
+        .and_then(|path| app.clips.thumbs.get(path))
+        .and_then(Option::as_ref)
+        .filter(|_| app.player_frame.is_none() || come < 1.0);
+    // In a gap of the edit there is no picture. A dip or a fade takes it toward
+    // the gap's look; a dissolve lays the crossing piece over it.
+    let look = app.look(now);
+    let clear = 1.0 - f64::from(look.black);
+    if !app.in_gap(now) {
+        // Over nothing to come over, the first picture is there at once.
+        let come = if thumbnail.is_some() { come } else { 1.0 };
+        if let Some(picture) = thumbnail {
+            p.picture(false, "video", inner, 0.0, round, picture, clear);
+        }
+        if let Some(picture) = app.player_frame.as_ref().filter(|_| come > 0.0) {
+            p.picture(false, "video", inner, 0.0, round, picture, clear * come);
+        }
+        if let (Some(with), Some(other)) = (look.with, app.other_frame.as_ref()) {
+            p.picture(
+                false,
+                "video crossing",
+                inner,
+                0.0,
+                round,
+                other,
+                clear * f64::from(with.weight),
+            );
+        }
+        // While it waits, and as its picture comes over it.
+        if opened.closing.is_none() && (app.opening || app.player_frame.is_some()) {
+            let since = now.saturating_since(opened.at);
+            waiting_ring(p, app, inner, since, 1.0 - come);
+        }
+    }
+}
+
+/// The open clip full screen: its picture on black, and its controls over its foot as
+/// far as they show.
+fn theatre(
+    p: &mut Painter<'_>,
+    app: &App,
+    entry: &Entry,
+    opened: &Opened,
+    (l, seek): (&PlayerLayout, Rect),
+    now: Timestamp,
+) {
+    p.fill("theatre", l.area, 0.0, Ink::Theatre, 1.0);
+    clip_picture(p, app, entry, opened, (l.video, 0.0), now);
+    if let Some(e) = &app.editor {
+        crate::editor_view::titles(p, app, e, l.video, now);
+    }
+    let shown = app.controls.shown(now);
+    if shown <= 0.0 {
+        return;
+    }
+    let whole = p.alpha;
+    p.alpha = whole * shown;
+    let radius = l.handle.h / 2.0;
+    p.shadow("theatre shadow", l.handle, radius);
+    p.glass_item("theatre bar", l.handle, radius, Surface::Popover);
+    transport(p, app, l, now);
+    let t = &app.playback.transport;
+    let along = t.position(now).as_secs_f64() / t.duration.as_secs_f64().max(1e-6);
+    let grip = crate::view::Grip::of(app, Target::Seek(0.0), now);
+    p.slider(seek, along.clamp(0.0, 1.0), Reads::Live, grip);
+    player_ring(p, app, Holder::Player, || l.targets(), |r| r);
+    p.alpha = whole;
+}
+
+/// The ring that turns over a clip whose first picture is long in coming, `k` of
+/// it; with reduced motion it only fades.
+fn waiting_ring(p: &mut Painter<'_>, app: &App, picture: Rect, since: Duration, k: f64) {
+    let tokens = p.tokens;
+    let k = k * crate::opening::ring(since, tokens);
+    if k <= 0.0 {
+        return;
+    }
+    let (x, y) = picture.center();
+    let side = tokens.layout.row;
+    let r = Rect::centered(x, y, side, side);
+    let turn = tokens.beats(tokens.motion.card_to_player.turn_beats);
+    let turn = if app.reduced {
+        0.0
+    } else {
+        (since.as_secs_f64() / turn.as_secs_f64().max(1e-6)).fract()
+    };
+    let whole = p.alpha;
+    p.alpha = whole * k;
+    let scrim = tokens.look.scrim;
+    p.fill("waiting", r, side / 2.0, Ink::Background, scrim);
+    p.rim("waiting ring", r, side / 2.0, turn, 1.0, turn, 1.0);
     p.alpha = whole;
 }
 
@@ -2847,18 +3241,21 @@ fn head(p: &mut Painter<'_>, app: &App, entry: &Entry, l: &PlayerLayout) {
         (x0 + text_w, Ink::Primary, look.rename_line)
     };
     p.line("title line", (x0, line_y), (x1, line_y), ink, strength);
-    if typing_title {
-        // While typed, the whole draft shows, so the caret follows what is typed.
-        let title = app.clips.draft.as_str();
-        let w = p.text(
+    let fresh = typing_title && app.clips.draft_fresh;
+    if fresh {
+        p.chosen_text("title chosen", x0, cy, text_w, size);
+    }
+    if typing_title && !fresh {
+        // Typed in, its end shows, by the caret.
+        let w = p.text_tail(
             "title",
-            title,
-            tokens.type_.title,
-            Weight::SemiBold,
-            l.title.x + s.sm,
+            shown,
+            size,
+            weight,
+            x0,
             cy,
+            room - 2.0 * tokens.layout.hairline,
             Ink::Primary,
-            1.0,
         );
         let x = l.title.x + s.sm + w + 1.0;
         p.line(
@@ -2871,19 +3268,14 @@ fn head(p: &mut Painter<'_>, app: &App, entry: &Entry, l: &PlayerLayout) {
     } else {
         // On the sky only primary ink keeps its contrast (sky.rs): the game's
         // name stands in at the same ink, a lighter weight.
-        let (text, weight) = if entry.title.is_empty() {
-            (entry.game.as_str(), Weight::Medium)
-        } else {
-            (entry.title.as_str(), Weight::SemiBold)
-        };
         p.text_within(
             "title",
-            text,
-            tokens.type_.title,
+            shown,
+            size,
             weight,
-            l.title.x + s.sm,
+            x0,
             cy,
-            l.title.w - 2.0 * s.sm,
+            room,
             Ink::Primary,
             1.0,
         );
@@ -2908,37 +3300,52 @@ fn head(p: &mut Painter<'_>, app: &App, entry: &Entry, l: &PlayerLayout) {
         let Some(tag) = entry.tags.get(*i) else {
             continue;
         };
-        // A tag is content, not a button: a quiet tint, no line.
-        let strength = if app.hover == Target::Tag(*i) {
-            tokens.look.hover
-        } else {
-            1.0
-        };
-        p.fill("tag", *r, tokens.shape.radius_sm, Ink::Fill, strength);
-        p.centered("tag", tag, *r, Ink::Primary);
+        // A tag is content, not a button: a quiet tint, no line. Under the hand it
+        // shows what a press does, over its end; its words stay where they are.
+        let hover = app.hover == Target::Tag(*i);
+        p.fill("tag", *r, tokens.shape.radius_sm, Ink::Fill, 1.0);
+        if hover {
+            p.fill("tag hover", *r, tokens.shape.radius_sm, Ink::Fill, 1.0);
+        }
+        let (size, weight, cy) = (tokens.type_.body, Weight::Medium, r.y + r.h / 2.0);
+        let room = r.w - 2.0 * s.sm;
+        let x = r.x + s.sm + ((room - p.text_width(tag, size, weight)) / 2.0).max(0.0);
+        let glyph = tokens.layout.fact_icon;
+        let end = r.x + r.w - s.sm - if hover { glyph } else { 0.0 };
+        p.text_within("tag", tag, size, weight, x, cy, end - x, Ink::Primary, 1.0);
+        if hover {
+            let at = (r.x + r.w - s.xs - glyph / 2.0, cy);
+            p.icon_sized("tag remove", Icon::Close, at, glyph, Ink::Secondary, 1.0);
+        }
     }
     let typing_tag = app.clips.field == Some(Field::Tag);
     p.chip(l.add_tag, typing_tag, app.hover == Target::AddTag);
-    if typing_tag {
-        let w = p.text(
+    if let Some(r) = l.tag_draft {
+        // On the title field's well, its line lit whole.
+        let (size, y) = (tokens.type_.body, r.y + r.h / 2.0);
+        p.fill(
+            "tag field",
+            r,
+            tokens.shape.radius_sm,
+            Ink::Fill,
+            look.hover,
+        );
+        let (x0, x1) = (r.x + s.sm, r.x + r.w - s.sm);
+        let line_y = y + size * tokens.type_.line / 2.0;
+        p.line("tag line", (x0, line_y), (x1, line_y), Ink::Accent, 1.0);
+        let w = p.text_tail(
             "tag draft",
             &app.clips.draft,
-            tokens.type_.body,
-            Weight::SemiBold,
-            l.add_tag.x + l.add_tag.w + s.sm,
-            l.add_tag.y + l.add_tag.h / 2.0,
+            size,
+            Weight::Medium,
+            x0,
+            y,
+            x1 - x0 - 2.0 * tokens.layout.hairline,
             Ink::Primary,
-            1.0,
         );
-        let x = l.add_tag.x + l.add_tag.w + s.sm + w + 1.0;
-        let y = l.add_tag.y + l.add_tag.h / 2.0;
-        p.line(
-            "caret",
-            (x, y - tokens.type_.body * 0.6),
-            (x, y + tokens.type_.body * 0.6),
-            Ink::Accent,
-            1.0,
-        );
+        let x = x0 + w + tokens.layout.hairline;
+        let half = size * 0.6;
+        p.line("caret", (x, y - half), (x, y + half), Ink::Accent, 1.0);
     }
     p.icon(
         "add tag",
@@ -3023,8 +3430,11 @@ fn transport(p: &mut Painter<'_>, app: &App, l: &PlayerLayout, now: Timestamp) {
         crate::editor_view::tools(p, app, e, l);
     }
     let fast = transport.speed != 1.0;
-    p.chip(l.speed, fast, app.hover == Target::Speed);
-    let speed = format!("{}{}", transport.speed, strings::TIMES);
+    let open = app
+        .menu
+        .is_some_and(|m| m.field == crate::field::Field::Speed);
+    p.chip(l.speed, fast || open, app.hover == Target::Speed);
+    let speed = speed_text((f64::from(transport.speed) * 100.0).round() as u64);
     p.centered(
         "speed",
         &speed,
@@ -3213,7 +3623,8 @@ fn lane_heads(p: &mut Painter<'_>, app: &App, entry: &Entry, l: &PlayerLayout, n
             ink,
             strength,
         );
-        p.chip(spot.mute, mix.muted, app.hover == Target::Mute(i));
+        // Muted reads as in Studio, in red: lit in the accent is on.
+        p.chip(spot.mute, false, app.hover == Target::Mute(i));
         p.icon(
             "mute",
             if mix.muted {
@@ -3223,7 +3634,7 @@ fn lane_heads(p: &mut Painter<'_>, app: &App, entry: &Entry, l: &PlayerLayout, n
             },
             spot.mute.center(),
             if mix.muted {
-                Ink::Accent
+                Ink::Close
             } else {
                 Ink::Secondary
             },

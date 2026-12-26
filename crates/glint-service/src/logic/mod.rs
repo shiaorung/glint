@@ -8,9 +8,11 @@
 //! build's purity step.
 
 pub mod exports;
+pub mod fallback;
 pub mod gpu;
 pub mod library;
 pub mod machine;
 pub mod markers;
 pub mod news;
 pub mod preview;
+pub mod watch;

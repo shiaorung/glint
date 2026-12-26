@@ -86,6 +86,8 @@ pub struct Type {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Look {
+    /// Behind a clip full screen.
+    pub theatre: Color,
     /// A control that cannot act now, 0 to 1.
     pub disabled: f64,
     /// A hidden source in Studio, 0 to 1.
@@ -110,6 +112,8 @@ pub struct Look {
     /// accent's own ink (`on_accent`) this strong, so it reads on any picture,
     /// 0 to 1.
     pub keyline: f64,
+    /// Strength of the ring around a color's swatch.
+    pub swatch_rim: f64,
     /// A new mask's corner, fraction of the shorter side.
     pub mask_radius: f64,
     /// What a crop leaves out is washed this far toward the background, 0 to 1.
@@ -133,6 +137,8 @@ pub struct Look {
     pub unity_snap_db: f64,
     /// A meter's peaks, past its loudness (RMS), this strong, 0 to 1.
     pub meter_peak: f64,
+    /// Frames per second the meters are drawn at while nothing else moves.
+    pub meter_fps: f64,
 }
 
 /// The spacing grid, px.
@@ -157,6 +163,8 @@ pub struct Space {
 pub struct Layout {
     /// Smallest window, width and height.
     pub window_min: [f64; 2],
+    /// The window as it first opens, width and height, where there is room.
+    pub window_open: [f64; 2],
     /// Tab bar height.
     pub tab_bar: f64,
     /// Side panel width.
@@ -263,9 +271,9 @@ pub struct Layout {
     pub export_panel: f64,
     /// A destination's tile in it, px.
     pub export_tile: f64,
-    /// The export page's destinations column, px.
-    pub export_dests: f64,
-    /// The export page's settings column, px.
+    /// The export page's settings' names, at the head of their rows, px.
+    pub export_names: f64,
+    /// The export page's panel, px.
     pub export_settings: f64,
     /// The head row's export button's width, px.
     pub export_button: f64,
@@ -408,6 +416,7 @@ impl Tokens {
         self.tempo_problems(&mut check);
         self.motion_problems(&mut check);
         self.stage_problems(&mut check);
+        self.mixer_problems(&mut check);
         self.glass_problems(&mut check);
         self.contrast_problems(&mut check);
         self.intro_problems(&mut check);
@@ -519,6 +528,35 @@ impl Tokens {
         );
     }
 
+    /// What is wrong with a clip's opening.
+    fn opening_problems(&self, check: &mut impl FnMut(bool, String)) {
+        let common = &self.tiers.common;
+        let ctp = &self.motion.card_to_player;
+        check(
+            self.motion.theatre.idle_beats >= 2.0,
+            "motion.theatre.idle_beats: a second or more, so the controls can be reached".into(),
+        );
+        check(
+            (common.min_beats..=common.max_beats).contains(&ctp.picture_beats)
+                && ctp.turn_beats > 0.0,
+            "motion.card_to_player: picture_beats must fit the common tier, turn_beats positive"
+                .into(),
+        );
+        check(
+            (common.min_beats..=common.max_beats).contains(&ctp.close_beats)
+                && ctp.chrome_beats > 0.0
+                && ctp.chrome_beats <= ctp.close_beats
+                && (0.0..=1.0).contains(&ctp.close_fade)
+                && ctp.chrome_shift >= 0.0,
+            "motion.card_to_player: close_beats must fit the common tier, the controls leave within it"
+                .into(),
+        );
+        check(
+            ctp.ring_beats > 0.0 && ctp.wait_beats >= ctp.ring_beats + 2.0 * ctp.picture_beats,
+            "motion.card_to_player.wait_beats must leave the ring room to come and go".into(),
+        );
+    }
+
     /// The named motions' lengths, easings and springs against their tiers.
     fn motion_problems(&self, check: &mut impl FnMut(bool, String)) {
         let (constant, common, rare) = (self.tiers.constant, self.tiers.common, self.tiers.rare);
@@ -570,6 +608,7 @@ impl Tokens {
             within(m.card_to_player.keyboard_beats, constant),
             "motion.card_to_player.keyboard_beats must fit the constant tier".into(),
         );
+        self.opening_problems(check);
         check(
             within(m.reduced.fade_beats, common),
             "motion.reduced.fade_beats must fit the common tier".into(),
@@ -687,8 +726,9 @@ impl Tokens {
         check(
             (0.0..=1.0).contains(&self.look.lit_edge)
                 && (0.0..=1.0).contains(&self.look.lit_halo)
-                && (0.0..=1.0).contains(&self.look.keyline),
-            "look.lit_edge, look.lit_halo and look.keyline must be 0 to 1".into(),
+                && (0.0..=1.0).contains(&self.look.keyline)
+                && (0.0..=1.0).contains(&self.look.swatch_rim),
+            "look.lit_edge, look.lit_halo, look.keyline and look.swatch_rim must be 0 to 1".into(),
         );
         check(
             (-96.0..=-12.0).contains(&self.look.wave_floor_db),
@@ -717,12 +757,19 @@ impl Tokens {
                 && self.look.tick_fine < self.look.tick,
             "look.tick must be at most 1, look.tick_fine over 0 and under it".into(),
         );
-        // The mixer's axis holds full scale inside it, and the fader's
-        // gain (mixer::GAIN_MAX is +12 dB) at its end.
+    }
+
+    /// The mixer: its axis holds full scale inside it, and the fader's gain
+    /// (mixer::GAIN_MAX is +12 dB) at its end.
+    fn mixer_problems(&self, check: &mut impl FnMut(bool, String)) {
         let l = &self.look;
         check(
             (-96.0..=-24.0).contains(&l.meter_floor_db) && (0.0..=12.0).contains(&l.meter_top_db),
             "look.meter_floor_db must be -96 to -24 dBFS, look.meter_top_db 0 to 12 dB".into(),
+        );
+        check(
+            (30.0..=120.0).contains(&l.meter_fps),
+            "look.meter_fps must be 30 to 120".into(),
         );
         check(
             (0.0..=1.0).contains(&l.unity_snap_db),
@@ -747,13 +794,12 @@ impl Tokens {
         );
         for (name, t) in [("dark", &self.glass.dark), ("light", &self.glass.light)] {
             check(
-                (0.0..=1.0).contains(&t.pointer)
-                    && (0.0..=0.2).contains(&t.pointer_glow)
-                    && (0.0..=1.0).contains(&t.pointer_tint)
-                    && (0.0..=1.0).contains(&t.bloom)
-                    && (0.0..=1.0).contains(&t.contact),
+                [t.behind, t.pointer, t.pointer_tint, t.bloom, t.contact]
+                    .iter()
+                    .all(|share| (0.0..=1.0).contains(share))
+                    && (0.0..=0.2).contains(&t.pointer_glow),
                 format!(
-                    "glass.{name}: pointer, pointer_tint, bloom and contact 0 to 1, pointer_glow 0 to 0.2"
+                    "glass.{name}: behind, pointer, pointer_tint, bloom and contact 0 to 1, pointer_glow 0 to 0.2"
                 ),
             );
         }
@@ -768,8 +814,9 @@ impl Tokens {
                 && gb.samples >= 1
                 && (1.0..=2.0).contains(&gb.gain)
                 && gb.fade_beats >= self.tiers.common.min_beats
-                && (0.0..=1.0).contains(&gb.card),
-            "glass.bloom: reach positive, samples 1 or more, gain 1 to 2, fade at least common, card 0 to 1"
+                && (0.0..=1.0).contains(&gb.card)
+                && (0.0..=1.0).contains(&gb.player),
+            "glass.bloom: reach positive, samples 1 or more, gain 1 to 2, fade at least common, card and player 0 to 1"
                 .into(),
         );
         check(
@@ -857,14 +904,13 @@ impl Tokens {
             );
             // A glyph on the scrim, over the brightest or darkest picture: 3:1, as
             // WCAG asks of graphics.
-            let a = self.look.scrim;
             for under in [0u8, 255] {
-                let mix = |c: u8| (a * f64::from(c) + (1.0 - a) * f64::from(under)).round() as u8;
-                let back = Color {
-                    r: mix(p.bg.r),
-                    g: mix(p.bg.g),
-                    b: mix(p.bg.b),
+                let under_it = Color {
+                    r: under,
+                    g: under,
+                    b: under,
                 };
+                let back = p.bg.over(under_it, self.look.scrim);
                 let glyph = p.text_secondary.contrast(back);
                 check(
                     glyph >= 3.0,
@@ -887,6 +933,14 @@ impl Tokens {
                     accent_bg >= 3.0,
                     format!(
                         "accent.options.{name}.{t}: contrast with the background {accent_bg:.2} < 3"
+                    ),
+                );
+                // Chosen, a word is in the accent on its own tint.
+                let chosen = accent.contrast(accent.over(p.bg, self.look.chosen));
+                check(
+                    chosen >= 4.5,
+                    format!(
+                        "accent.options.{name}.{t}: on a chosen ground it reads {chosen:.2} < 4.5"
                     ),
                 );
                 let label = p.on_accent.contrast(accent);
@@ -1486,6 +1540,8 @@ pub struct Motions {
     pub orbit: OrbitMotion,
     /// Card expands into the player.
     pub card_to_player: CardToPlayer,
+    /// The controls over a clip full screen.
+    pub theatre: Theatre,
     /// Reduced-motion replacements.
     pub reduced: Reduced,
     /// The Clips tab.
@@ -1562,6 +1618,9 @@ pub struct TouchMotion {
     pub turn: [f64; 2],
     /// A wheel's notch glides a page there on this: constant tier.
     pub scroll_spring: SpringName,
+    /// A drag held past the timeline's end moves its view by this share of itself a
+    /// beat, at its fastest.
+    pub pan: f64,
 }
 
 /// A selection as a drop of glass: its front leads on a
@@ -1648,7 +1707,7 @@ pub struct ExportMotion {
     /// Spring of the export page coming in over the editor and going:
     /// common tier.
     pub page_spring: SpringName,
-    /// How far its columns come in from toward their sides, px.
+    /// How far its panel comes in from toward its side, px.
     pub page_shift: f64,
     /// A failed export's ember arriving on its button, beats: rare.
     pub ember_beats: f64,
@@ -1812,13 +1871,15 @@ pub struct LibraryMotion {
     pub lift: f64,
     /// Its spring: constant tier.
     pub lift_spring: SpringName,
+    /// Spring of the lit card's light, as it comes and goes.
+    pub glow_spring: SpringName,
     /// A card's beads grow from this share of their size as it lifts.
     pub lens_from: f64,
     /// A deleted card shrinks to this share of its size as it fades.
     pub collapse_to: f64,
     /// A new clip lands from this share of its size.
     pub arrival_from: f64,
-    /// A lifted card's glass this many times brighter, as far as it has lifted.
+    /// The lit card's glass this many times brighter, as far as its light has come.
     pub lift_light: f64,
     /// The arrangement popover's fade in and out, in beats.
     pub arrange_beats: f64,
@@ -1976,6 +2037,16 @@ pub struct OrbitMotion {
     pub trail_speed: f64,
 }
 
+/// The controls over a clip full screen.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Theatre {
+    /// How long after the pointer's last move they go, in beats.
+    pub idle_beats: f64,
+    /// Spring of their coming and going.
+    pub spring: SpringName,
+}
+
 /// Open clip: card to player.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1988,6 +2059,22 @@ pub struct CardToPlayer {
     pub timeline_spring: SpringName,
     /// Keyboard-initiated open, in beats.
     pub keyboard_beats: f64,
+    /// The clip's first picture comes over its thumbnail, in beats.
+    pub picture_beats: f64,
+    /// How long the picture is in coming before a ring turns, in beats.
+    pub ring_beats: f64,
+    /// One turn of the ring, in beats.
+    pub turn_beats: f64,
+    /// The longest a clip stands waiting for its picture, in beats.
+    pub wait_beats: f64,
+    /// A closed clip's picture goes back to its card, in beats.
+    pub close_beats: f64,
+    /// The last share of that, over which it fades into its card.
+    pub close_fade: f64,
+    /// The timeline and the controls leave, in beats.
+    pub chrome_beats: f64,
+    /// How far they sink as they do, px.
+    pub chrome_shift: f64,
 }
 
 /// Reduced motion.
@@ -2021,6 +2108,17 @@ impl Color {
     pub fn luminance(self) -> f64 {
         let [r, g, b] = self.to_linear();
         0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /// This laid over `under` at strength `alpha`, 0 to 1.
+    fn over(self, under: Color, alpha: f64) -> Color {
+        let mix =
+            |a: u8, b: u8| (alpha * f64::from(a) + (1.0 - alpha) * f64::from(b)).round() as u8;
+        Color {
+            r: mix(self.r, under.r),
+            g: mix(self.g, under.g),
+            b: mix(self.b, under.b),
+        }
     }
 
     /// WCAG contrast ratio with `other`, 1 to 21.
@@ -2208,9 +2306,11 @@ pub struct GlassBloom {
     pub gain: f64,
     /// The open clip's and the canvas's light changes over this many beats.
     pub fade_beats: f64,
-    /// A card's light (the chosen one and the one under the hand) at this share of
-    /// a screen's: a hint of its picture, not a glow.
+    /// The lit card's light at this share of a screen's: a hint of its picture, not
+    /// a glow.
     pub card: f64,
+    /// The open clip's light at this share of a screen's.
+    pub player: f64,
 }
 
 /// The translucent surfaces, lowest first: each floats higher, so it is
@@ -2259,6 +2359,8 @@ pub struct GlassSurface {
 pub struct GlassTheme {
     /// Tint color.
     pub tint: Color,
+    /// The brightest what is behind it shows through, in linear light; 0 for as it is.
+    pub behind: f64,
     /// The edge facing the light, white alpha.
     pub specular: f64,
     /// The far edge's reflection, white alpha.

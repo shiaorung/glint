@@ -36,6 +36,8 @@ pub enum When {
     /// Once, before the encoder starts, where the encoder knows it: a refusal is
     /// not an error.
     Try,
+    /// As [`When::Always`], where the encoder knows it: a refusal is not an error.
+    TryAlways,
 }
 
 /// What the encoder is fed.
@@ -87,6 +89,11 @@ pub(crate) struct Names {
     qp: [&'static str; 2],
     quality: &'static str,
     filler: &'static str,
+    /// How far, in bits, a stretch may run over the target before the rate control
+    /// makes up for it.
+    buffer: &'static str,
+    /// Whether it may make up for it by writing frames that repeat the last.
+    skip: &'static str,
     pub(crate) output_type: &'static str,
     gop: &'static [&'static str],
     fixed: &'static [(&'static str, i64)],
@@ -124,6 +131,8 @@ const H264_NAMES: Names = Names {
     qp: ["QPI", "QPP"],
     quality: "QvbrQualityLevel",
     filler: "FillerDataEnable",
+    buffer: "VBVBufferSize",
+    skip: "RateControlSkipFrameEnable",
     output_type: "OutputDataType",
     gop: &["IDRPeriod", "HeaderInsertionSpacing"],
     fixed: &[("BPicturesPattern", 0)],
@@ -165,6 +174,8 @@ const HEVC_NAMES: Names = Names {
     qp: ["HevcQP_I", "HevcQP_P"],
     quality: "HevcQvbrQualityLevel",
     filler: "HevcFillerDataEnable",
+    buffer: "HevcVBVBufferSize",
+    skip: "HevcRateControlSkipFrameEnable",
     output_type: "HevcOutputDataType",
     gop: &["HevcGOPSize"],
     fixed: &[("HevcGOPSPerIDR", 1), ("HevcHeaderInsertionMode", 2)],
@@ -204,6 +215,8 @@ const AV1_NAMES: Names = Names {
     qp: ["Av1QIndex_Intra", "Av1QIndex_Inter"],
     quality: "Av1QvbrQualityLevel",
     filler: "Av1FillerData",
+    buffer: "Av1VBVBufferSize",
+    skip: "Av1RateControlSkipFrameEnable",
     output_type: "Av1OutputFrameType",
     gop: &["Av1GOPSize"],
     fixed: &[
@@ -349,6 +362,12 @@ pub fn plan(s: &Settings, input: Input) -> Plan {
         );
     }
     put(n.filler, Value::Bool(false), When::Always);
+    // Low latency's own buffer is 4 Mbit, less than one keyframe of a detailed game at
+    // 1440p, and it may skip frames to win that back: whole seconds then show only
+    // their keyframe. A second at the peak holds any keyframe, and a frame is never
+    // skipped.
+    put(n.buffer, Value::Int(peak), When::TryAlways);
+    put(n.skip, Value::Bool(false), When::TryAlways);
     for name in n.gop {
         put(name, Value::Int(i64::from(s.gop_frames)), When::Always);
     }
@@ -486,7 +505,7 @@ mod tests {
             let mut before = vec![n.usage.0, n.preset, n.size];
             before.extend(n.fixed.iter().map(|(name, _)| *name));
             before.extend(n.color);
-            before.extend([n.rate, n.rc, n.target, n.peak, n.filler]);
+            before.extend([n.rate, n.rc, n.target, n.peak, n.filler, n.buffer, n.skip]);
             before.extend(n.gop);
             assert_eq!(names, before, "{codec:?}");
             let p = plan(&s, Input::Bgra);
@@ -545,6 +564,39 @@ mod tests {
             .find(|p| p.name == "HevcQvbrQualityLevel")
             .map(|p| p.when);
         assert_eq!(q, Some(When::Always));
+    }
+
+    /// Every rate control, and the plain settings an encoder that refuses the rest is
+    /// opened with: a keyframe fits the buffer, and no frame is skipped to pay for it.
+    #[test]
+    fn a_large_keyframe_never_costs_the_frames_after_it() {
+        for codec in [Codec::H264, Codec::Hevc, Codec::Av1] {
+            for rate in [
+                RateControl::Cbr,
+                RateControl::Vbr,
+                RateControl::Cqp,
+                RateControl::Qvbr,
+            ] {
+                for s in [settings(codec, rate), settings(codec, rate).plain()] {
+                    let n = super::names(codec);
+                    let p = plan(&s, Input::Nv12);
+                    let at = |name| {
+                        let found = p.properties.iter().find(|p| p.name == name);
+                        found.map(|p| (p.value, p.when))
+                    };
+                    assert_eq!(
+                        at(n.skip),
+                        Some((Value::Bool(false), When::TryAlways)),
+                        "{codec:?} {rate:?}"
+                    );
+                    let Some((Value::Int(buffer), When::TryAlways)) = at(n.buffer) else {
+                        panic!("{codec:?} {rate:?}: no buffer");
+                    };
+                    assert_eq!(value(&p, n.peak), Some(Value::Int(buffer)));
+                    assert!(buffer >= i64::try_from(s.bitrate).unwrap());
+                }
+            }
+        }
     }
 
     #[test]

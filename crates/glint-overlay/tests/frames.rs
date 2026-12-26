@@ -535,3 +535,59 @@ fn every_overlay_strip_matches_its_golden() {
         failures.join("\n  ")
     );
 }
+
+/// The time to draw a save's whole life as the overlay's window does, 60 times a
+/// second for as long as anything shows, and only where the board says it changed.
+/// Only the drawing: handing the picture to Windows comes on top of each.
+#[test]
+#[ignore = "a measurement on the processor alone: run it in release, with --nocapture"]
+fn a_save_s_drawing_cost_over_its_whole_stay() {
+    let tokens = Tokens::builtin();
+    let mut fonts = Fonts::embedded();
+    let frame = std::time::Duration::from_nanos(1_000_000_000 / 60);
+    for seconds in [2.5f32, 10.0] {
+        for scale in [1.0f32, 1.5] {
+            let settings = Overlay {
+                seconds,
+                ..Overlay::default()
+            };
+            let board = saves(&settings, &[0], 300, false);
+            let (w, h) = stage(&tokens, &settings);
+            let (w, h) = ((w as f32 * scale).ceil(), (h as f32 * scale).ceil());
+            let mut told = Vec::new();
+            for only_changes in [false, true] {
+                let mut best = std::time::Duration::MAX;
+                let mut drawn = 0;
+                for _ in 0..7 {
+                    let started = std::time::Instant::now();
+                    let (mut now, mut seen) = (at(300), at(300));
+                    drawn = 0;
+                    while !board.idle(now, &tokens) {
+                        if !only_changes || drawn == 0 || board.changed(seen, now, &tokens) {
+                            let scene = board
+                                .scene(now, &tokens, &settings, scale, &mut fonts)
+                                .expect("shown");
+                            let mut layer = Pixmap::new(w as u32, h as u32).expect("layer");
+                            draw_items_with_text(
+                                &mut layer,
+                                &scene,
+                                &tokens,
+                                Theme::Dark,
+                                Transform::from_scale(scale, scale),
+                                &mut fonts,
+                            );
+                            drawn += 1;
+                        }
+                        (seen, now) = (now, now + frame);
+                    }
+                    best = best.min(started.elapsed());
+                }
+                told.push(format!("{drawn} pictures in {best:.1?}"));
+            }
+            println!(
+                "a {seconds} s stay at scale {scale}: {}",
+                told.join(", then ")
+            );
+        }
+    }
+}

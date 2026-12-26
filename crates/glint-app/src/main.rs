@@ -5,7 +5,6 @@
 //! line to the service, files and sound. Every decision is in `app` and `studio`,
 //! and every pixel comes from `view`, all pure.
 #![expect(
-    clippy::cognitive_complexity,
     clippy::needless_pass_by_value,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
@@ -13,8 +12,10 @@
 )]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use glint_core::clock::{Clock, SystemClock};
@@ -22,18 +23,22 @@ use glint_core::ipc::{Request, Response};
 use glint_core::tokens::{Theme, Tokens};
 use glint_ui::gpu::{FrameInput, Gpu, Renderer, Viewport};
 use glint_ui::scene::Picture;
-use glint_ui::text::{Fonts, Weight};
+use glint_ui::text::Fonts;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-use glint_app::app::{App, Cmd, Key, Mods, Msg, Tab};
-use glint_app::link::{self, Ask, News};
+use glint_app::app::{App, Cmd, Key, Mods, Msg, Tab, cue, letter, repeats};
+use glint_app::closing::{self, Closing};
+use glint_app::link::{self, Answering, Ask, News};
+use glint_app::pacing::{Strips, Summary, variant};
+use glint_app::present::{Beat, Next, Paced, Retries, after, on_its_way};
 use glint_app::view::{self, Layout};
-use glint_app::{cache, platform, settings};
+use glint_app::writer::{Change, Files, Told, Writer};
+use glint_app::{cache, place, platform, settings};
 
 /// The app's cue player: play a cue by name, set the master volume.
 struct Cues {
@@ -74,31 +79,6 @@ enum UserEvent {
     Show(glint_core::ipc::Show),
 }
 
-/// The pictures a slideshow's folder holds, by name, as paths. A folder
-/// that cannot be read holds none, and is logged.
-fn list_slides(folder: &str) -> Vec<String> {
-    let names = match std::fs::read_dir(folder) {
-        Ok(entries) => entries
-            .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect(),
-        Err(error) => {
-            tracing::warn!(%error, %folder, "slideshow folder not read");
-            Vec::new()
-        }
-    };
-    glint_core::scene::slides_of(names)
-        .into_iter()
-        .map(|name| {
-            std::path::Path::new(folder)
-                .join(name)
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect()
-}
-
 /// Shows `path` in Explorer, on a thread of its own.
 #[cfg(windows)]
 fn reveal(path: std::path::PathBuf) {
@@ -114,6 +94,11 @@ fn reveal(path: std::path::PathBuf) {
 #[cfg(not(windows))]
 fn reveal(_path: std::path::PathBuf) {}
 
+/// How long nothing of a send may move before it is given up on. One that moves goes on,
+/// however slow the line.
+#[cfg(windows)]
+const SEND_STILL: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Posts the file at `path` to the stored webhook as one attachment.
 #[cfg(windows)]
 fn send_to_webhook(path: &std::path::Path) -> Result<(), String> {
@@ -122,26 +107,54 @@ fn send_to_webhook(path: &std::path::Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .ok_or("no webhook stored")?;
     let url = webhook::discord(&stored).ok_or("the stored webhook is not Discord's")?;
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let form = webhook::form(&name, &bytes);
+    let form = usize::try_from(length)
+        .map_err(|e| e.to_string())
+        .and_then(|n| webhook::form(&name, &mut file, n).map_err(|e| e.to_string()))?;
     let headers = format!("Content-Type: {}\r\n", form.content_type);
-    let (status, _) = glint_share::win::request(
-        "POST",
-        &url,
-        &headers,
-        &form.body,
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| e.to_string())?;
-    tracing::info!(status, bytes = bytes.len(), "sent to the webhook");
+    let (status, _) = glint_share::win::request("POST", &url, &headers, &form.body, SEND_STILL)
+        .map_err(|e| e.to_string())?;
+    tracing::info!(status, bytes = length, "sent to the webhook");
     if webhook::sent(status) {
         Ok(())
     } else {
         Err(glint_share::ShareError::Status(status).to_string())
+    }
+}
+
+/// A render's trip to the webhook. How it went is told as this is dropped, so also where
+/// its thread fails or never starts: a closed window's process stays until it is told.
+#[cfg(windows)]
+struct Upload {
+    proxy: EventLoopProxy<UserEvent>,
+    clip: glint_core::library::ClipId,
+    path: std::path::PathBuf,
+    sent: bool,
+}
+
+#[cfg(windows)]
+impl Upload {
+    fn run(mut self) {
+        match send_to_webhook(&self.path) {
+            Ok(()) => self.sent = true,
+            Err(error) => tracing::warn!(%error, "not sent to the webhook"),
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Upload {
+    fn drop(&mut self) {
+        let _ = self.proxy.send_event(UserEvent::Share(Msg::Sent {
+            clip: std::mem::take(&mut self.clip),
+            path: std::mem::take(&mut self.path),
+            sent: self.sent,
+        }));
     }
 }
 
@@ -170,10 +183,13 @@ fn read_update_state() -> Option<glint_core::update::State> {
 }
 
 /// Asks GitHub for `repo`'s latest release: one GET, no identifiers, nothing but the
-/// app's name and version in the user agent. `None` when there is no usable answer.
+/// app's name and version in the user agent.
 #[cfg(windows)]
-fn ask_latest(repo: &str) -> Option<String> {
-    let url = glint_share::http::parse_https(&glint_core::update::api_url(repo))?;
+fn ask_latest(repo: &str) -> glint_core::update::Answer {
+    use glint_core::update::{Answer, api_url, latest};
+    let Some(url) = glint_share::http::parse_https(&api_url(repo)) else {
+        return Answer::Nothing;
+    };
     let headers = "Accept: application/vnd.github+json\r\n";
     match glint_share::win::request(
         "GET",
@@ -182,48 +198,24 @@ fn ask_latest(repo: &str) -> Option<String> {
         &[],
         std::time::Duration::from_secs(10),
     ) {
-        Ok((200, body)) => glint_core::update::latest(&body),
+        Ok((200, body)) => latest(&body).map_or(Answer::Nothing, Answer::Release),
         Ok((status, _)) => {
             tracing::info!(status, "update check: no release read");
-            None
+            Answer::Nothing
         }
         Err(error) => {
             tracing::info!(%error, "update check: not reached");
-            None
+            Answer::Unreached
         }
     }
 }
 
 #[cfg(not(windows))]
-fn ask_latest(_repo: &str) -> Option<String> {
-    None
+fn ask_latest(_repo: &str) -> glint_core::update::Answer {
+    glint_core::update::Answer::Unreached
 }
 
 /// `presets.toml`, or the seed when it is missing or cannot be used.
-/// Writes each cap picked into `presets.toml` in turn. When the queue
-/// is empty and the last was kept, reads the file back, so the app shows it. When
-/// the last was not kept, the choice the app already made lasts the session:
-/// reading the file back would put the seed or an older pick over it.
-fn cap_writer(picks: &mpsc::Receiver<(String, f64)>, proxy: &EventLoopProxy<UserEvent>) {
-    let path = glint_core::paths::presets_file();
-    while let Ok(first) = picks.recv() {
-        let mut kept = false;
-        for (preset, size_mb) in std::iter::once(first).chain(picks.try_iter()) {
-            kept = match glint_app::settings::set_cap(&path, &preset, size_mb) {
-                Ok(()) => true,
-                Err(error) => {
-                    tracing::warn!(%error, preset, "the cap was not kept");
-                    false
-                }
-            };
-        }
-        if kept {
-            let presets = read_presets(&path);
-            let _ = proxy.send_event(UserEvent::Share(Msg::Presets(Box::new(presets))));
-        }
-    }
-}
-
 fn read_presets(path: &std::path::Path) -> glint_core::presets::Presets {
     use glint_core::presets::Presets;
     let text = match std::fs::read_to_string(path) {
@@ -250,34 +242,65 @@ fn read_presets(path: &std::path::Path) -> glint_core::presets::Presets {
     }
 }
 
+/// The edit list at `path`. A scanner or a sync tool may hold the file for a moment,
+/// or its drive wake: it is read again for up to a second, so the edits are not taken
+/// for unreadable.
+fn read_edits(path: &std::path::Path) -> Result<Option<glint_core::edits::EditList>, String> {
+    let mut tries = 10;
+    loop {
+        let read = std::fs::read_to_string(path);
+        let held = read.as_ref().is_err_and(|e| {
+            !glint_core::fsx::not_there(e) && e.kind() != std::io::ErrorKind::InvalidData
+        });
+        if !held || tries == 0 {
+            return glint_app::editor::saved_edits(read).inspect_err(
+                |error| tracing::warn!(%error, "the saved edits cannot be read; they stay as they are"),
+            );
+        }
+        tries -= 1;
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// What is beside a clip for its editor: the edit list saved
-/// last time, the waveform peaks, the webcam file's picture size. Each is only read;
-/// one that is missing or unreadable is `None`.
+/// last time, the waveform peaks, the webcam file's picture size, and what the clip
+/// itself says where its sidecar gives no length. Each is only read; peaks or a size
+/// missing or unreadable are `None`.
 fn read_editor(id: String, video: &std::path::Path) -> glint_app::editor::Loaded {
+    use glint_core::library::{Entry, Stamp};
     use glint_core::schema::load;
     let paths = glint_core::layout::ClipPaths::for_video(video);
     let stem = video
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let edits = std::fs::read_to_string(video.with_file_name(glint_core::edits::file_name(&stem)))
-        .ok()
-        .and_then(|text| load::<glint_core::edits::EditList>(&text).ok())
-        .map(|l| l.value);
+    let edits = read_edits(&video.with_file_name(glint_core::edits::file_name(&stem)));
     let peaks = std::fs::read(&paths.peaks)
         .ok()
         .and_then(|bytes| glint_core::peaks::decode(&bytes).ok());
-    let webcam = std::fs::read_to_string(&paths.sidecar)
+    let side = std::fs::read_to_string(&paths.sidecar)
         .ok()
         .and_then(|text| load::<glint_core::sidecar::Sidecar>(&text).ok())
-        .and_then(|l| l.value.webcam)
+        .map(|l| l.value)
+        .unwrap_or_default();
+    let webcam = side
+        .webcam
+        .as_ref()
         .map(|w| (w.width, w.height))
         .filter(|_| paths.webcam.exists());
+    let measured = Some(side)
+        .filter(|side| side.duration_ms == 0)
+        .and_then(|side| {
+            let mut clip = std::fs::File::open(video).ok()?;
+            glint_editor::output::measure(&mut clip, side)
+        })
+        .map(|side| Entry::from_sidecar(&id, &side, Stamp::default()));
     glint_app::editor::Loaded {
         id,
         edits,
         peaks,
         webcam,
+        measured,
     }
 }
 
@@ -303,60 +326,40 @@ struct Gfx {
     renderer: Renderer,
 }
 
-/// Frame-to-frame intervals while animating, logged now and then: the check that
-/// the window draws at the display's refresh rate.
-#[derive(Default)]
-struct Pacing {
-    last: Option<Instant>,
-    intervals: Vec<f64>,
-}
-
-impl Pacing {
-    /// One presented frame; `refresh_hz` is the display's, for the log.
-    fn frame(&mut self, animating: bool, refresh_hz: Option<f64>) {
-        let now = Instant::now();
-        if animating && let Some(last) = self.last {
-            self.intervals
-                .push(now.duration_since(last).as_secs_f64() * 1000.0);
-        }
-        self.last = animating.then_some(now);
-        if self.intervals.len() >= 240 {
-            let mean = self.intervals.iter().sum::<f64>() / self.intervals.len() as f64;
-            self.intervals.sort_by(f64::total_cmp);
-            let pick = |p: f64| self.intervals[((self.intervals.len() - 1) as f64 * p) as usize];
-            tracing::info!(
-                frames = self.intervals.len(),
-                refresh_hz = refresh_hz.unwrap_or(0.0),
-                display_ms = refresh_hz.map_or(0.0, |hz| 1000.0 / hz),
-                mean_ms = mean,
-                p50_ms = pick(0.5),
-                p99_ms = pick(0.99),
-                max_ms = pick(1.0),
-                "frame pacing while animating"
-            );
-            self.intervals.clear();
-        }
-    }
-}
-
 struct Shell {
     app: App,
     tokens: Tokens,
     fonts: Fonts,
     clock: SystemClock,
     window: Option<Arc<Window>>,
+    /// Where the window is, or was before it was maximized: it opens there again.
+    left: Option<place::Left>,
     gfx: Option<Gfx>,
     layout: Layout,
     asks: Sender<Ask>,
     proxy: EventLoopProxy<UserEvent>,
+    /// The moments still read, oldest first, each with the flag that keeps it
+    /// going: those Clips no longer keeps stop.
+    #[cfg(windows)]
+    moments: std::collections::VecDeque<Arc<AtomicBool>>,
+    /// The film read last: the next stops it.
+    #[cfg(windows)]
+    film: Option<Arc<AtomicBool>>,
+    /// The strips of pictures begun so far, and those whose reading ended.
+    strips: Arc<Strips>,
     cues: Option<Cues>,
     mods: ModifiersState,
-    previews: Option<glint_app::studio::PreviewPlan>,
-    /// The meters show and the window has focus, so the line asks for levels.
-    levels: bool,
-    /// Studio or System shows, so the status lists the sources again.
-    sources: bool,
-    pacing: Pacing,
+    /// What the line asks the service for.
+    wishes: glint_app::app::Wishes,
+    /// Whether updates are looked for, as last set.
+    update_check: bool,
+    /// Frame intervals while animating, with where the slowest frame's time went.
+    pacing: glint_app::pacing::Pacing,
+    /// When the last frame was presented; the same, while animating; and how
+    /// long its draw ran on after.
+    presented: Option<Instant>,
+    animated: Option<Instant>,
+    tail: f64,
     /// The open clip's decoders and sound.
     #[cfg(windows)]
     player: Option<glint_player::win::Engine>,
@@ -372,14 +375,24 @@ struct Shell {
     started: Instant,
     /// The GPU being opened meanwhile.
     early: Option<Early>,
+    /// Whether the presents wait for the display.
+    paced: Paced,
+    /// Once the GPU went: the pace it is opened again at, and the next try.
+    retries: Retries,
+    reopen_tick: Option<Instant>,
+    /// While connected: whether the service still answers, and the next second of it.
+    answering: Answering,
+    /// The window was closed: its process stays for the last edits and sends.
+    closing: Closing,
+    answer_tick: Option<Instant>,
     /// The system fonts being loaded meanwhile.
     fonts_early: Option<std::thread::JoinHandle<Fonts>>,
     /// The first frame's scene and layout, built while the GPU was opening.
     prebuilt: Option<(glint_ui::scene::Scene, Layout)>,
     /// The pointer's shape as last set.
     shape: glint_app::pointer::Shape,
-    /// The caps picked, to the one thread that writes them.
-    caps: Option<Sender<(String, f64)>>,
+    /// What was changed, to the one thread that writes it.
+    writer: Writer,
     /// The first frame was presented.
     painted: bool,
     /// The scene last presented, while it still stands on screen: a redraw that
@@ -393,9 +406,77 @@ struct Shell {
     hidden_tick: Option<Instant>,
     /// When a slideshow on the canvas next changes.
     slide_tick: Option<Instant>,
-    /// While only the sky moves: when to draw its next frame, at the ambient rate
-    /// rather than the display's.
-    ambient_tick: Option<Instant>,
+    /// While only the sky or Studio's meters move: when to draw their next frame, at
+    /// their own rate rather than the display's, and the beat it keeps.
+    quiet_tick: Option<Instant>,
+    beat: Beat,
+    /// Where the pointer moved since the app last heard: heard once a frame.
+    moves: glint_app::pointer::Moves,
+    /// When the pointer's frame is due, while one was drawn too lately to draw
+    /// another yet; or the next look for the picture of a seek on its way.
+    pointer_tick: Option<Instant>,
+    /// When the last frame was drawn or found standing: a pointer's frame comes no
+    /// sooner than `interval` after it.
+    drawn: Option<Instant>,
+    /// The display's frame interval, as of the last frame presented.
+    interval: std::time::Duration,
+}
+
+const SECOND: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// A span in milliseconds.
+fn ms(span: std::time::Duration) -> f64 {
+    span.as_secs_f64() * 1000.0
+}
+
+/// A run of frames in the log, and its slowest frame's parts when that one
+/// missed a refresh.
+fn log_pacing(run: &Summary, refresh_hz: Option<f64>) {
+    let display_ms = refresh_hz.map_or(0.0, |hz| 1000.0 / hz);
+    tracing::info!(
+        frames = run.frames,
+        refresh_hz = refresh_hz.unwrap_or(0.0),
+        display_ms,
+        mean_ms = run.mean_ms,
+        p50_ms = run.p50_ms,
+        p99_ms = run.p99_ms,
+        max_ms = run.max_ms,
+        gpu_p99_ms = run.gpu_p99_ms,
+        gpu_max_ms = run.gpu_max_ms,
+        pointer_moves = run.moves,
+        video_pictures = run.videos,
+        player_commands = run.players,
+        "frame pacing while animating"
+    );
+    if let Some((frame_ms, p)) = run.late(display_ms) {
+        let named = |slot: &Option<(f64, String)>| {
+            slot.as_ref()
+                .map_or((0.0, String::new()), |(ms, name)| (*ms, name.clone()))
+        };
+        let (message_ms, slowest_message) = named(&run.message);
+        let (command_ms, slowest_command) = named(&run.command);
+        tracing::info!(
+            frame_ms,
+            between_ms = p.between,
+            tail_ms = p.tail,
+            messages_ms = p.messages,
+            moves = p.moves,
+            step_ms = p.step,
+            video_ms = p.video,
+            scene_ms = p.scene,
+            acquire_ms = p.acquire,
+            render_ms = p.render,
+            present_ms = p.present,
+            gpu_ms = p.gpu,
+            gpu_before_ms = p.gpu_before,
+            strips = p.strips,
+            slowest_message,
+            message_ms,
+            slowest_command,
+            command_ms,
+            "slowest frame of the run"
+        );
+    }
 }
 
 fn theme_of(window: &Window) -> Theme {
@@ -480,6 +561,28 @@ fn key_of(code: KeyCode) -> Option<Key> {
     })
 }
 
+/// `key` (by its place), as the letter its layout prints on it.
+fn labelled(event: &winit::event::KeyEvent, key: Option<Key>) -> Option<Key> {
+    #[cfg(windows)]
+    let printed = {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        match event.key_without_modifiers() {
+            winit::keyboard::Key::Character(c) => Some(c),
+            _ => None,
+        }
+    };
+    #[cfg(not(windows))]
+    let printed: Option<winit::keyboard::SmolStr> = {
+        let _ = event;
+        None
+    };
+    let printed = printed.as_deref();
+    match key {
+        Some(Key::Letter(c)) => letter(printed, Some(c)).map(Key::Letter),
+        _ => letter(printed, None).map(Key::Letter).or(key),
+    }
+}
+
 impl Shell {
     fn logical_size(&self) -> (f64, f64) {
         self.window.as_ref().map_or((1280.0, 800.0), |w| {
@@ -492,12 +595,25 @@ impl Shell {
         self.layout = Layout::new(&self.app, self.logical_size(), &self.tokens);
     }
 
+    /// Hands the app `msg`, after the pointer's last move if it moved since, and
+    /// asks for a frame.
     fn dispatch(&mut self, msg: Msg) {
+        let msgs = self.moves.then(msg);
+        self.hand(msgs);
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    /// Hands the app `msgs` in order and does what they ask.
+    fn hand(&mut self, msgs: impl IntoIterator<Item = Msg>) {
         let now = self.clock.now();
-        let cmds = self.app.update(msg, now, &self.layout, &self.tokens);
-        self.relayout();
-        for cmd in cmds {
-            self.perform(cmd);
+        for msg in msgs {
+            let cmds = self.app.update(msg, now, &self.layout, &self.tokens);
+            self.relayout();
+            for cmd in cmds {
+                self.perform(cmd);
+            }
         }
         // What the screen now shows may need reading (thumbnails in view).
         for cmd in self.app.wants(&self.layout) {
@@ -505,8 +621,20 @@ impl Shell {
         }
         self.ask();
         self.set_shape();
-        if let Some(window) = &self.window {
-            window.request_redraw();
+    }
+
+    /// The pointer moved: a frame hands the app its last place, no sooner than the
+    /// display's interval after the frame before, so a mouse reporting thousands of
+    /// times a second costs a frame's work at the display's pace, not its own. Due,
+    /// it is drawn here: a paint would wait until the mouse rested.
+    fn pointer_frame(&mut self) {
+        let since = self.drawn.map(|at| at.elapsed());
+        match glint_app::pointer::frame_wait(since, self.interval) {
+            Some(left) => {
+                let due = Instant::now() + left;
+                self.pointer_tick = Some(self.pointer_tick.map_or(due, |at| at.min(due)));
+            }
+            None => self.draw(),
         }
     }
 
@@ -520,7 +648,7 @@ impl Shell {
         }
         self.shape = now;
         let icon = match now {
-            Shape::Arrow => CursorIcon::Default,
+            Shape::Arrow | Shape::Hidden => CursorIcon::Default,
             Shape::Text => CursorIcon::Text,
             Shape::Move => CursorIcon::Move,
             Shape::Grab => CursorIcon::Grab,
@@ -531,53 +659,111 @@ impl Shell {
         };
         if let Some(window) = &self.window {
             window.set_cursor(icon);
+            window.set_cursor_visible(now != Shape::Hidden);
         }
     }
 
     /// Asks the service for the live preview, the levels and the sources the window
     /// shows now, when that changed: after each message, and as the window is
-    /// minimized or back.
+    /// minimized or back. A closed one, whose process stays for its last edits or a
+    /// send, shows nothing either.
     fn ask(&mut self) {
-        // Away with the canvas frosted, no preview is asked for.
-        let want =
-            (self.app.tab == Tab::Studio && self.app.first_run.is_none() && self.app.canvas_runs())
-                .then(|| self.app.preview_plan());
-        if want != self.previews {
-            self.previews = want;
-            let _ = self.asks.send(Ask::Previews(want));
-        }
-        // Minimized, no meter shows: none is asked for, whatever the setting.
-        let minimized = self
-            .window
-            .as_ref()
-            .is_some_and(|w| w.is_minimized() == Some(true));
-        let meters = self.app.wants_levels(&self.layout) && !minimized;
-        if meters != self.levels {
-            self.levels = meters;
-            let _ = self.asks.send(Ask::Levels(meters));
-        }
-        // Only Studio's pickers and System's names read the sources: on Clips, or
-        // minimized, the service lists none.
-        let sources = matches!(self.app.tab, Tab::Studio | Tab::System) && !minimized;
-        if sources != self.sources {
-            self.sources = sources;
-            let _ = self.asks.send(Ask::Sources(sources));
+        let hidden = self.closing.closed()
+            || self
+                .window
+                .as_ref()
+                .is_some_and(|w| w.is_minimized() == Some(true));
+        let now = self.app.wishes(&self.layout, hidden);
+        let was = std::mem::replace(&mut self.wishes, now);
+        let changed = [
+            (now.previews != was.previews).then_some(Ask::Previews(now.previews)),
+            (now.levels != was.levels).then_some(Ask::Levels(now.levels)),
+            (now.sources != was.sources).then_some(Ask::Sources(now.sources)),
+        ];
+        for ask in changed.into_iter().flatten() {
+            let _ = self.asks.send(ask);
         }
     }
 
-    fn save_cache(&self) {
+    fn save_cache(&mut self) {
         let cache = cache::Cache {
             status: self.app.status.clone(),
             profiles: self.app.profiles.clone(),
-            first_run_done: self.app.first_run.is_none(),
+            welcome: cache::Welcome::at(self.app.first_run),
             tab: self.app.tab,
+            left: self.left,
         };
-        if let Err(error) = cache::write(&cache::path(), &cache) {
-            tracing::warn!(%error, "app cache not written");
+        self.writer.change(Change::Cache(Box::new(cache)));
+    }
+
+    /// The window moved, or its size changed: where it is, to open there again.
+    /// Filling a display or minimized, only that it does, over where it was.
+    fn note_place(&mut self) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        if window.is_minimized() == Some(true) || window.fullscreen().is_some() {
+            return;
+        }
+        if let Ok(at) = window.outer_position() {
+            self.left = place::Left::noted(self.left, &stands(window, at));
         }
     }
 
+    /// The window closes and the process ends: what was asked goes to the service, and
+    /// what was changed into its files, first.
+    fn finish(&mut self) {
+        self.save_cache();
+        if self.app.connected {
+            link::finish(&self.asks);
+        }
+        self.writer.finish();
+    }
+
+    /// The window closes: it is hidden at once. The process ends when the service has
+    /// written the last edits and what is on its way to the webhook is there, or is not
+    /// taken ([`Self::about_to_wait`]).
+    fn close(&mut self) {
+        self.dispatch(Msg::Closing);
+        if let Some(window) = &self.window {
+            window.set_visible(false);
+        }
+        self.closing.close(self.clock.now());
+        // A send may take long, and the PC may be shut down meanwhile.
+        self.save_cache();
+        let _ = self.asks.send(Ask::Closed(true));
+        // Nobody sees a preview or a meter now.
+        self.ask();
+    }
+
+    /// Glint was started again while a closed window's process stays: the window is
+    /// back as it was, its edits with it.
+    fn open_again(&mut self) {
+        if !self.closing.open() {
+            return;
+        }
+        let _ = self.asks.send(Ask::Closed(false));
+        self.ask();
+        self.shown = None;
+        if let Some(window) = &self.window {
+            window.set_visible(true);
+            window.focus_window();
+            window.request_redraw();
+        }
+    }
+
+    /// Does `cmd`, timed for the pacing log.
     fn perform(&mut self, cmd: Cmd) {
+        let (name, player) = match &cmd {
+            Cmd::Player(playing) => (format!("Player::{}", variant(playing)), true),
+            other => (variant(other), false),
+        };
+        let started = Instant::now();
+        self.carry_out(cmd);
+        self.pacing.command(ms(started.elapsed()), &name, player);
+    }
+
+    fn carry_out(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Ask(request) => {
                 let _ = self.asks.send(Ask::Request(request));
@@ -585,12 +771,10 @@ impl Shell {
             Cmd::Cue(name) => {
                 if let Some(cues) = &self.cues {
                     (cues.play)(name);
+                    self.closing.cue(self.clock.now());
                 }
             }
-            Cmd::Close => {
-                self.save_cache();
-                std::process::exit(0);
-            }
+            Cmd::Close => self.close(),
             Cmd::Minimize => {
                 if let Some(w) = &self.window {
                     w.set_minimized(true);
@@ -658,7 +842,10 @@ impl Shell {
                 let _ = std::thread::Builder::new()
                     .name("glint-slides".into())
                     .spawn(move || {
-                        let files = list_slides(&folder);
+                        let files = glint_core::fsx::slides_in(&folder).unwrap_or_else(|error| {
+                            tracing::warn!(%error, %folder, "slideshow folder not read");
+                            Vec::new()
+                        });
                         let _ = proxy.send_event(UserEvent::Share(Msg::Slides { folder, files }));
                     });
             }
@@ -674,45 +861,21 @@ impl Shell {
                     .spawn(move || {
                         let picture = std::fs::read(&path)
                             .ok()
-                            .and_then(|bytes| glint_compose::images::Animation::decode(&bytes).ok())
-                            .map(|a| {
-                                let frame = a.frames[0].0.clone();
-                                Picture {
-                                    key: path.bytes().fold(0x1A6E_0000_u64, |h, b| {
-                                        h.rotate_left(5) ^ u64::from(b)
-                                    }),
-                                    width: frame.width,
-                                    height: frame.height,
-                                    bgra: frame.data,
-                                }
+                            .and_then(|bytes| glint_compose::images::still(&bytes).ok())
+                            .map(|frame| Picture {
+                                key: path
+                                    .bytes()
+                                    .fold(0x1A6E_0000_u64, |h, b| h.rotate_left(5) ^ u64::from(b)),
+                                width: frame.width,
+                                height: frame.height,
+                                bgra: frame.data,
                             });
                         let _ = proxy.send_event(UserEvent::Image(path, picture));
                     });
             }
-            Cmd::SetSaveHotkey(combo) => {
-                if let Err(error) =
-                    settings::set(&glint_core::paths::config_file(), "hotkeys", "save", &combo)
-                {
-                    tracing::warn!(%error, "save hotkey not written");
-                }
-            }
-            Cmd::SetClipsFolder(folder) => {
-                if let Err(error) = settings::set(
-                    &glint_core::paths::config_file(),
-                    "clips",
-                    "folder",
-                    &folder,
-                ) {
-                    tracing::warn!(%error, "clips folder not written");
-                }
-            }
-            Cmd::SetOverlay(overlay) => {
-                if let Err(error) =
-                    settings::set_overlay(&glint_core::paths::config_file(), &overlay)
-                {
-                    tracing::warn!(%error, "overlay settings not written");
-                }
-            }
+            Cmd::SetSaveHotkey(combo) => self.writer.change(Change::SaveHotkey(combo)),
+            Cmd::SetClipsFolder(folder) => self.writer.change(Change::ClipsFolder(folder)),
+            Cmd::SetOverlay(overlay) => self.writer.change(Change::Overlay(overlay)),
             Cmd::FirstRunDone => self.save_cache(),
             Cmd::Identify(games) => {
                 let proxy = self.proxy.clone();
@@ -748,23 +911,7 @@ impl Shell {
             Cmd::LoadFilm { video } => self.load_film(video),
             Cmd::LoadMoments { id, video, fit } => self.load_moments(id, video, fit),
             Cmd::SetCap { preset, size_mb } => {
-                // One writer, in the order picked: a quick second pick is never
-                // overwritten by the first still writing.
-                let pick = (preset, size_mb);
-                let pick = match &self.caps {
-                    Some(tx) => tx.send(pick).err().map(|e| e.0),
-                    None => Some(pick),
-                };
-                if let Some(pick) = pick {
-                    let (tx, rx) = mpsc::channel();
-                    let proxy = self.proxy.clone();
-                    let spawned = std::thread::Builder::new()
-                        .name("glint-presets".into())
-                        .spawn(move || cap_writer(&rx, &proxy));
-                    if spawned.is_ok() && tx.send(pick).is_ok() {
-                        self.caps = Some(tx);
-                    }
-                }
+                self.writer.change(Change::Cap { preset, size_mb });
             }
             Cmd::LoadPresets => {
                 let proxy = self.proxy.clone();
@@ -778,22 +925,19 @@ impl Shell {
             Cmd::LoadWebhook => self.load_webhook(),
             Cmd::CopyFile(path) => self.copy_file(&path),
             Cmd::Reveal(path) => reveal(path),
-            Cmd::Send(path) => self.send(path),
+            Cmd::Send { clip, path } => self.send(clip, path),
             Cmd::SetSection(section) => {
                 if let settings::Section::Sound(sound) = section.as_ref()
                     && let Some(cues) = &self.cues
                 {
                     (cues.volume)(sound.master_volume.get());
                 }
-                if let Err(error) =
-                    settings::set_section(&glint_core::paths::config_file(), &section)
-                {
-                    tracing::warn!(%error, table = section.table(), "settings not written");
-                }
                 // Switched on: check now, if a day has passed since the last ask.
                 if let settings::Section::System(system) = section.as_ref() {
-                    self.check_for_update(system.update_check);
+                    let was = std::mem::replace(&mut self.update_check, system.update_check);
+                    self.check_for_update(system.update_check && !was);
                 }
+                self.writer.change(Change::Section(section));
             }
             Cmd::PickExe(pick) => {
                 let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
@@ -803,6 +947,7 @@ impl Shell {
             Cmd::SetStartup(on) => {
                 if let Err(error) = platform::set_startup(on) {
                     tracing::warn!(%error, on, "start with Windows not changed");
+                    self.carry_out(Cmd::Cue(cue::FAILED));
                 }
                 self.dispatch(Msg::Startup(platform::startup()));
             }
@@ -813,6 +958,7 @@ impl Shell {
                     tracing::warn!(%error, "releases page not opened");
                 }
             }
+            Cmd::PasteText => self.paste_text(),
             Cmd::PasteWebhook => self.paste_webhook(),
             Cmd::ClearWebhook => {
                 #[cfg(windows)]
@@ -833,8 +979,8 @@ impl Shell {
     }
 
     /// The update check: shows a newer release the last answer knew, and asks
-    /// again on a thread of its own once a day has passed. Nothing at all while it is
-    /// off or the build names no releases.
+    /// again on a thread of its own once a day has passed since GitHub answered. Nothing
+    /// at all while it is off or the build names no releases.
     fn check_for_update(&mut self, enabled: bool) {
         use glint_core::update;
         let current = env!("CARGO_PKG_VERSION");
@@ -851,7 +997,9 @@ impl Shell {
             .name("glint-update".into())
             .spawn(move || {
                 let answer = ask_latest(repo);
-                let next = update::after(state.as_ref(), unix_now(), answer.clone());
+                let Some(next) = update::after(state.as_ref(), unix_now(), &answer) else {
+                    return;
+                };
                 let file = glint_core::paths::update_file();
                 if let Some(dir) = file.parent() {
                     let _ = std::fs::create_dir_all(dir);
@@ -861,12 +1009,33 @@ impl Shell {
                 {
                     tracing::warn!(%error, "update check not remembered");
                 }
-                let newer = answer.filter(|tag| update::newer(tag, current));
+                let newer = match answer {
+                    update::Answer::Release(tag) if update::newer(&tag, current) => Some(tag),
+                    update::Answer::Release(_)
+                    | update::Answer::Nothing
+                    | update::Answer::Unreached => None,
+                };
                 tracing::info!(newer = ?newer, "update check");
                 if newer.is_some() {
                     let _ = proxy.send_event(UserEvent::Share(Msg::Newer(newer)));
                 }
             });
+    }
+
+    /// Puts the clipboard's text into what is being typed, as if it were typed.
+    /// It is never logged: it may be anything.
+    fn paste_text(&mut self) {
+        #[cfg(windows)]
+        {
+            let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
+            match glint_share::win::read_text(hwnd) {
+                Ok(text) => {
+                    let text = glint_app::typed::pasted(&text.unwrap_or_default());
+                    self.dispatch(Msg::Text(text));
+                }
+                Err(error) => tracing::warn!(%error, "clipboard not read"),
+            }
+        }
     }
 
     /// Takes a webhook address from the clipboard and stores it in Credential
@@ -930,33 +1099,33 @@ impl Shell {
         if let Err(error) = &copied {
             tracing::warn!(%error, "not copied to the clipboard");
         }
-        self.dispatch(Msg::Copied(copied.is_ok()));
+        self.dispatch(Msg::Copied(path.to_path_buf(), copied.is_ok()));
     }
 
     #[cfg(not(windows))]
-    fn copy_file(&mut self, _path: &std::path::Path) {
-        self.dispatch(Msg::Copied(false));
+    fn copy_file(&mut self, path: &std::path::Path) {
+        self.dispatch(Msg::Copied(path.to_path_buf(), false));
     }
 
     /// Sends `path` to the stored webhook on a thread of its own. The
     /// address is read here and used only for this request; it is never logged.
     #[cfg(windows)]
-    fn send(&mut self, path: std::path::PathBuf) {
-        let proxy = self.proxy.clone();
+    fn send(&mut self, clip: String, path: std::path::PathBuf) {
+        let upload = Upload {
+            proxy: self.proxy.clone(),
+            clip,
+            path,
+            sent: false,
+        };
         let _ = std::thread::Builder::new()
             .name("glint-send".into())
-            .spawn(move || {
-                let sent = send_to_webhook(&path);
-                if let Err(error) = &sent {
-                    tracing::warn!(%error, "not sent to the webhook");
-                }
-                let _ = proxy.send_event(UserEvent::Share(Msg::Sent(sent.is_ok())));
-            });
+            .spawn(move || upload.run());
     }
 
     #[cfg(not(windows))]
-    fn send(&mut self, _path: std::path::PathBuf) {
-        self.dispatch(Msg::Sent(false));
+    fn send(&mut self, clip: String, path: std::path::PathBuf) {
+        let sent = false;
+        self.dispatch(Msg::Sent { clip, path, sent });
     }
 
     /// Reads a small picture of each keyframe of `video` for the timeline, on a
@@ -968,12 +1137,17 @@ impl Shell {
         // The height decides; the width bound only keeps a strange file small.
         let fit = (height * 4, height);
         let from = video.clone();
+        let wanted = Arc::new(AtomicBool::new(true));
+        if let Some(before) = self.film.replace(Arc::clone(&wanted)) {
+            before.store(false, Ordering::Relaxed);
+        }
         self.read_strip(
             "glint-film",
             video,
             fit,
             usize::MAX,
             0x0F11,
+            wanted,
             move |at, picture| UserEvent::Film(from.clone(), at, picture),
         );
     }
@@ -985,20 +1159,30 @@ impl Shell {
         let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
         let px = |v: f64| (v * scale).round().max(1.0) as u32;
         let most = glint_app::scrub::MOMENTS;
+        let wanted = Arc::new(AtomicBool::new(true));
+        self.moments.push_back(Arc::clone(&wanted));
+        while self.moments.len() > glint_app::scrub::STRIPS {
+            if let Some(dropped) = self.moments.pop_front() {
+                dropped.store(false, Ordering::Relaxed);
+            }
+        }
         self.read_strip(
             "glint-moments",
             video,
             (px(fit.0), px(fit.1)),
             most,
             0x5C2B,
+            wanted,
             move |at, picture| UserEvent::Moment(id.clone(), at, picture),
         );
     }
 
     /// Reads up to `most` keyframes of `video` on a thread of its own with a device
     /// of its own, each fitted inside `fit` physical px and keyed apart by `salt`,
-    /// handing each to the app as `event` makes it; the file is only read.
+    /// handing each to the app as `event` makes it while `wanted` holds; the file
+    /// is only read.
     #[cfg(windows)]
+    #[expect(clippy::too_many_arguments, reason = "one strip's inputs")]
     fn read_strip(
         &self,
         name: &str,
@@ -1006,33 +1190,42 @@ impl Shell {
         fit: (u32, u32),
         most: usize,
         salt: u64,
+        wanted: Arc<AtomicBool>,
         event: impl Fn(u64, Picture) -> UserEvent + Send + 'static,
     ) {
         let proxy = self.proxy.clone();
+        let strips = Arc::clone(&self.strips);
         let _ = std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
-                let device = match glint_capture::d3d::create_device() {
-                    Ok(device) => device,
-                    Err(error) => {
-                        tracing::warn!(%error, "no device for a strip of pictures");
-                        return;
-                    }
-                };
+                // Its times, to lay beside the late frames in the log.
+                let began = Instant::now();
+                let (strip, _reading) = strips.begin();
+                tracing::debug!(strip, "a strip of pictures begins");
+                let (mut device_ms, mut pictures) = (0.0, 0);
                 let base = thumb_key(&video.to_string_lossy()) ^ (salt << 48);
-                let result =
-                    glint_editor::win::filmstrip(device, &video, fit, most, &mut |at, bgra| {
-                        let picture = Picture {
-                            key: base ^ at,
-                            width: bgra.width,
-                            height: bgra.height,
-                            bgra: bgra.data,
-                        };
-                        proxy.send_event(event(at, picture)).is_ok()
+                let read = glint_capture::d3d::create_device()
+                    .map_err(|e| e.to_string())
+                    .and_then(|device| {
+                        device_ms = ms(began.elapsed());
+                        glint_editor::win::filmstrip(device, &video, fit, most, &mut |at, bgra| {
+                            pictures += 1;
+                            let picture = Picture {
+                                key: base ^ at,
+                                width: bgra.width,
+                                height: bgra.height,
+                                bgra: bgra.data,
+                            };
+                            wanted.load(Ordering::Relaxed)
+                                && proxy.send_event(event(at, picture)).is_ok()
+                        })
+                        .map_err(|e| e.to_string())
                     });
-                if let Err(error) = result {
+                if let Err(error) = read {
                     tracing::warn!(%error, "strip of pictures not read");
                 }
+                let ms = ms(began.elapsed());
+                tracing::debug!(strip, pictures, device_ms, ms, "a strip of pictures ends");
             });
     }
 
@@ -1058,8 +1251,7 @@ impl Shell {
                 tracks,
                 pictures,
             } => {
-                self.player = None;
-                self.other = None;
+                self.close_player();
                 let Some(gfx) = self.gfx.as_ref() else {
                     return;
                 };
@@ -1079,8 +1271,11 @@ impl Shell {
                 }
             }
             Playing::Close => {
-                self.player = None;
-                self.other = None;
+                self.close_player();
+                // Its film is not needed either: what is left of it is not read.
+                if let Some(film) = self.film.take() {
+                    film.store(false, Ordering::Relaxed);
+                }
                 self.playing_files = None;
                 self.app.player_frame = None;
                 self.app.other_frame = None;
@@ -1126,9 +1321,12 @@ impl Shell {
                 }
             }
             Playing::Swap => {
-                // Without a second decoder, the first seeks as at any cut.
-                if self.other.is_some() {
-                    std::mem::swap(&mut self.player, &mut self.other);
+                // Without a second decoder, or while it still opens (its sound may
+                // play already), the first seeks as at any cut.
+                match self.other.as_mut() {
+                    Some(other) if !other.ready() => other.pause(),
+                    Some(_) => std::mem::swap(&mut self.player, &mut self.other),
+                    None => {}
                 }
             }
             Playing::Fade { this, other } => {
@@ -1160,6 +1358,17 @@ impl Shell {
         }
     }
 
+    /// Lets both decoders go, without waiting for them.
+    #[cfg(windows)]
+    fn close_player(&mut self) {
+        for engine in [self.player.take(), self.other.take()]
+            .into_iter()
+            .flatten()
+        {
+            engine.close();
+        }
+    }
+
     /// No player off Windows.
     #[cfg(not(windows))]
     fn play(&mut self, playing: glint_app::app::Playing) {
@@ -1171,6 +1380,15 @@ impl Shell {
     /// as it was, so the scene alone cannot tell.
     #[cfg(windows)]
     fn player_frame(&mut self, now: glint_core::clock::Timestamp) -> bool {
+        let across = self
+            .app
+            .other_position(now)
+            .filter(|_| self.player.is_some());
+        // Outside a dissolve nothing asks the second decoder for a picture, and its
+        // seek to where the next one starts must still get there.
+        if let (Some(other), Some(gfx), None) = (self.other.as_mut(), self.gfx.as_ref(), across) {
+            other.poll(&gfx.gpu);
+        }
         let (Some(engine), Some(gfx)) = (self.player.as_mut(), self.gfx.as_mut()) else {
             return false;
         };
@@ -1179,7 +1397,7 @@ impl Shell {
             self.other.as_ref().and_then(|o| o.handed()),
         );
         let position = self.app.source_position(now);
-        if let (Some(other), Some(at)) = (self.other.as_mut(), self.app.other_position(now))
+        if let (Some(other), Some(at)) = (self.other.as_mut(), across)
             && let Some((key, width, height)) = other.frame(&gfx.gpu, &mut gfx.renderer, at)
         {
             let same = self
@@ -1223,21 +1441,140 @@ impl Shell {
         false
     }
 
+    /// Whether a decoder's seek is still on its way to its picture. Nothing
+    /// else would ask for the picture when paused, so the window looks again each
+    /// refresh until it comes; a frame with nothing new stands, so this costs no
+    /// GPU work.
+    #[cfg(windows)]
+    fn player_settling(&self) -> bool {
+        self.player.as_ref().is_some_and(|e| e.settling())
+            || self.other.as_ref().is_some_and(|e| e.settling())
+    }
+
+    #[cfg(not(windows))]
+    fn player_settling(&self) -> bool {
+        false
+    }
+
+    /// Whether there is a GPU to draw with. One that went is let go, and opened again
+    /// when that is due; the open clip then plays on.
+    fn gpu_ready(&mut self) -> bool {
+        if self.gfx.as_ref().is_some_and(|g| g.gpu.failed().is_some()) {
+            self.let_gpu_go();
+        }
+        let Some(due) = self.reopen_tick else {
+            return self.gfx.is_some();
+        };
+        let Some(window) = self.window.clone().filter(|_| Instant::now() >= due) else {
+            return false;
+        };
+        let now = self.clock.now();
+        let first = self.retries.tried(now);
+        let opened = open_gfx(window, None, self.started).and_then(|gfx| {
+            let taken = self.retries.takes(gfx.gpu.software(), now);
+            taken.then_some(gfx).ok_or_else(|| "no GPU yet".into())
+        });
+        match opened {
+            Ok(gfx) => {
+                tracing::info!(gpu = gfx.gpu.describe(), "the GPU is open again");
+                self.gfx = Some(gfx);
+                self.reopen_tick = None;
+                self.dispatch(Msg::GpuBack);
+                true
+            }
+            Err(error) => {
+                if first {
+                    tracing::warn!(%error, "the GPU is not open yet");
+                }
+                self.reopen_tick = Some(Instant::now() + self.retries.wait(self.clock.now()));
+                false
+            }
+        }
+    }
+
+    /// Lets the GPU go, and first what was made on it: Windows gives a window one
+    /// swap chain at a time, and hands out a dead device while anything holds it.
+    fn let_gpu_go(&mut self) {
+        let why = self.gfx.as_ref().and_then(|g| g.gpu.failed());
+        tracing::warn!(why, "the window's GPU went; opening it again");
+        #[cfg(windows)]
+        {
+            self.player = None;
+            self.other = None;
+        }
+        self.gfx = None;
+        self.shown = None;
+        self.animated = None;
+        self.hidden_tick = None;
+        self.reopen_tick = Some(Instant::now() + self.retries.wait(self.clock.now()));
+        self.dispatch(Msg::GpuGone);
+    }
+
+    /// The surface gave no texture to draw into: does what `next` says, which leads
+    /// to another frame.
+    fn no_texture(&mut self, next: Next) {
+        match next {
+            Next::Configure => {
+                if let Some(gfx) = self.gfx.as_ref() {
+                    gfx.surface.configure(&gfx.gpu.device, &gfx.config);
+                }
+                self.shown = None;
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+            Next::Draw | Next::Later => self.pointer_tick = Some(Instant::now() + self.interval),
+            Next::Reopen => self.let_gpu_go(),
+        }
+    }
+
     fn draw(&mut self) {
         if let Some(fonts) = self.fonts_early.take().and_then(|h| h.join().ok()) {
             self.fonts = fonts;
             self.shown = None;
         }
         let size = self.logical_size();
-        if self.window.is_none() || self.gfx.is_none() {
+        // Closed, nothing of it shows.
+        if self.window.is_none() || self.closing.closed() || !self.gpu_ready() {
             return;
         }
+        let began = Instant::now();
+        self.drawn = Some(began);
+        self.pointer_tick = None;
+        // Where the frame's time goes, for the pacing log.
+        let between = self.presented.map_or(0.0, |at| ms(began - at));
+        let mut parts = self.pacing.begin(between, self.tail);
+        let mut lap = began;
+        let mut split = move || {
+            let now = Instant::now();
+            let took = ms(now - lap);
+            lap = now;
+            took
+        };
+        // The pointer's last place since the frame before, heard once.
+        if let Some(moved) = self.moves.take() {
+            self.hand([moved]);
+        }
         let now = self.clock.now();
-        let cmds = self.app.frame(now, &self.tokens);
+        let mut cmds = self.app.frame(now, &self.tokens);
+        cmds.extend(self.app.pan_held(now, &self.layout, &self.tokens));
         for cmd in cmds {
             self.perform(cmd);
         }
+        // The pointer goes with a full-screen clip's controls, on no message.
+        if self.app.bare() {
+            self.set_shape();
+        }
+        if self.app.scrolled_under_hand(now, size, &self.tokens) {
+            self.relayout();
+            self.set_shape();
+        }
+        parts.step = split();
         let new_video = self.player_frame(now);
+        if new_video && let Some(gfx) = self.gfx.as_mut() {
+            gfx.renderer.repainted();
+        }
+        parts.video = split();
         // Minimized, nothing is drawn or presented: a hidden window's present does
         // not wait for the display, so drawing on would spin (motion pauses
         // while hidden). The step above keeps running on a timer, at the display's
@@ -1256,6 +1593,8 @@ impl Shell {
                 .animating(&self.tokens, now)
                 .then(|| Instant::now() + std::time::Duration::from_secs_f64(1.0 / hz));
             self.shown = None;
+            // Time hidden is no frame's interval.
+            self.animated = None;
             return;
         }
         self.hidden_tick = None;
@@ -1306,20 +1645,21 @@ impl Shell {
         // GPU does nothing. A new video frame changed it under the same
         // picture key.
         if glint_app::present::stands(self.shown.as_ref(), &scene, animating, new_video) {
-            self.schedule(animating, now);
+            // Nothing moves: the wait until something does is no frame's interval.
+            self.animated = None;
+            self.schedule(animating, false, now);
             return;
         }
-        let texture = match gfx.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                gfx.surface.configure(&gfx.gpu.device, &gfx.config);
-                self.shown = None;
-                window.request_redraw();
-                return;
-            }
-            _ => return,
+        parts.scene = split();
+        let texture = gfx.surface.get_current_texture();
+        let next = after(&texture);
+        let (wgpu::CurrentSurfaceTexture::Success(texture)
+        | wgpu::CurrentSurfaceTexture::Suboptimal(texture)) = texture
+        else {
+            self.no_texture(next);
+            return;
         };
+        parts.acquire = split();
         let target = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -1338,8 +1678,11 @@ impl Shell {
             overlay: &[],
             sky,
             scale,
+            now,
         };
         mark("first surface texture");
+        // Only a frame of a motion is weighed for the log.
+        gfx.renderer.time(animating);
         gfx.renderer.render(
             &gfx.gpu,
             &target,
@@ -1350,15 +1693,45 @@ impl Shell {
             Some(&mut self.fonts),
         );
         mark("first render recorded");
+        parts.render = split();
         window.pre_present_notify();
         gfx.gpu.queue.present(texture);
+        parts.present = split();
+        if let Some(timer) = gfx.renderer.timer.as_mut().filter(|_| animating) {
+            parts.timed = timer.last();
+            for timing in timer.take() {
+                self.pacing.gpu(timing.frame, timing.ms);
+            }
+        }
+        parts.strips = self.pacing.strips(self.strips.counted());
+        let presented = Instant::now();
+        let interval = self
+            .animated
+            .filter(|_| animating)
+            .map(|at| ms(presented - at));
+        self.animated = animating.then_some(presented);
+        let since = self.presented.map_or(self.interval, |at| presented - at);
+        let unpaced = self.paced.presented(since, self.interval);
+        self.presented = Some(presented);
         let [(scene, _)] = scenes;
         self.shown = Some(scene);
+        // The present itself finds a GPU that went: the next draw opens it again.
+        if gfx.gpu.failed().is_some() {
+            window.request_redraw();
+        }
         let refresh = window
             .current_monitor()
             .and_then(|m| m.refresh_rate_millihertz())
             .map(|mhz| f64::from(mhz) / 1000.0);
-        self.pacing.frame(animating, refresh);
+        if let Some(hz) = refresh.filter(|hz| *hz >= 1.0) {
+            self.interval = std::time::Duration::from_secs_f64(1.0 / hz);
+        }
+        if let Some(run) = self.pacing.frame(interval, parts, new_video) {
+            let display_ms = refresh.map_or(0.0, |hz| 1000.0 / hz);
+            if self.pacing.tells(&run, display_ms) {
+                log_pacing(&run, refresh);
+            }
+        }
         if !self.painted {
             self.painted = true;
             tracing::info!(
@@ -1368,11 +1741,16 @@ impl Shell {
                 "first frame"
             );
         }
-        self.schedule(animating, now);
+        self.schedule(animating && !unpaced, !unpaced, now);
+        if unpaced {
+            self.pointer_tick = Some(presented + self.interval);
+        }
+        self.tail = ms(presented.elapsed());
     }
 
-    /// After a frame, presented or standing: when the next is drawn.
-    fn schedule(&mut self, animating: bool, now: glint_core::clock::Timestamp) {
+    /// After a frame, presented or standing: when the next is drawn. `paced`: its
+    /// present waited for the display.
+    fn schedule(&mut self, animating: bool, paced: bool, now: glint_core::clock::Timestamp) {
         // A slideshow changes on its own: drawn then, though nothing else moves.
         self.slide_tick = (!animating)
             .then(|| self.app.slides_due(now))
@@ -1382,12 +1760,22 @@ impl Shell {
             if let Some(window) = &self.window {
                 window.request_redraw();
             }
-            self.ambient_tick = None;
+            self.quiet_tick = None;
         } else {
-            self.ambient_tick = self.app.ambient_frames(now, &self.tokens).then(|| {
-                Instant::now()
-                    + std::time::Duration::from_secs_f64(1.0 / self.tokens.sky.ambient_fps)
-            });
+            // A frame that stands waits for no display, so looking again at once
+            // for a seek's picture would keep a core busy until it came.
+            if self.player_settling() {
+                self.pointer_tick = Some(Instant::now() + self.interval);
+            }
+            let quiet = self.app.quiet_rate(now, &self.tokens);
+            let at = Instant::now();
+            self.quiet_tick = quiet.and_then(|fps| self.beat.next(fps, self.interval, paced, at));
+            if quiet.is_some()
+                && self.quiet_tick.is_none()
+                && let Some(window) = &self.window
+            {
+                window.request_redraw();
+            }
         }
     }
 
@@ -1432,6 +1820,70 @@ fn hwnd_of(_window: &Window) -> isize {
     0
 }
 
+/// A display's work area, in the desktop's pixels; all of it where that is not
+/// known.
+fn work_area(monitor: &winit::monitor::MonitorHandle) -> glint_ui::scene::Rect {
+    #[cfg(windows)]
+    {
+        use winit::platform::windows::MonitorHandleExtWindows;
+        if let Some(area) = platform::work_area(monitor.hmonitor()) {
+            return area;
+        }
+    }
+    let (at, size) = (monitor.position(), monitor.size());
+    glint_ui::scene::Rect::new(
+        f64::from(at.x),
+        f64::from(at.y),
+        f64::from(size.width),
+        f64::from(size.height),
+    )
+}
+
+/// How the window, its top left `at`, stands. Windows is asked whether it is maximized:
+/// what winit knows of that is a message behind as Windows maximizes it.
+fn stands(window: &Window, at: PhysicalPosition<i32>) -> place::Stands {
+    let size = window.outer_size();
+    #[cfg(windows)]
+    let maximized = platform::zoomed(hwnd_of(window));
+    #[cfg(not(windows))]
+    let maximized = window.is_maximized();
+    place::Stands {
+        window: glint_ui::scene::Rect::new(
+            f64::from(at.x),
+            f64::from(at.y),
+            f64::from(size.width),
+            f64::from(size.height),
+        ),
+        scale: window.scale_factor(),
+        maximized,
+    }
+}
+
+/// Brings the window back onto a display when the one it was on is gone (it was
+/// minimized there, say), so it can always be taken hold of.
+fn keep_in_reach(window: &Window, tokens: &Tokens) {
+    let filling = window.is_maximized() || window.fullscreen().is_some();
+    let Ok(at) = window.outer_position() else {
+        return;
+    };
+    if filling || window.is_minimized() == Some(true) {
+        return;
+    }
+    let main = window.primary_monitor();
+    let displays: Vec<_> = main
+        .into_iter()
+        .chain(window.available_monitors())
+        .map(|m| (work_area(&m), m.scale_factor()))
+        .collect();
+    let now = stands(window, at);
+    if let Some(to) = place::back_in_reach(&now, tokens.layout.tab_bar, &displays) {
+        tracing::info!(?now, ?to, "the window was on no display");
+        window.set_outer_position(PhysicalPosition::new(to.at[0], to.at[1]));
+        // Once it is there, and has that display's scale.
+        let _ = window.request_inner_size(LogicalSize::new(to.size[0], to.size[1]));
+    }
+}
+
 /// A PNG as a picture, keyed by its path and size.
 fn read_png(path: &std::path::Path) -> Option<Picture> {
     let bytes = std::fs::read(path).ok()?;
@@ -1447,11 +1899,19 @@ type Early = std::thread::JoinHandle<Result<(Gpu, Renderer, f64), String>>;
 /// pipelines can be built before the window exists.
 const LIKELY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
 
+/// The GPU to draw on, watched: one that goes is opened again, never the end of the
+/// window.
+fn new_gpu() -> Result<Gpu, String> {
+    let gpu = Gpu::new(Gpu::instance(), None).map_err(|e| e.to_string())?;
+    gpu.watch();
+    Ok(gpu)
+}
+
 fn start_gpu(started: Instant) -> Option<Early> {
     std::thread::Builder::new()
         .name("glint-gpu".into())
         .spawn(move || {
-            let gpu = Gpu::new(Gpu::instance(), None).map_err(|e| e.to_string())?;
+            let gpu = new_gpu()?;
             let device_ms = started.elapsed().as_secs_f64() * 1000.0;
             let renderer = Renderer::new(&gpu, LIKELY_FORMAT);
             Ok((gpu, renderer, device_ms))
@@ -1459,26 +1919,15 @@ fn start_gpu(started: Instant) -> Option<Early> {
         .ok()
 }
 
-/// The system fonts, loaded and used once at every size and weight the window
-/// draws text in, on a thread of their own: the first use of each face reads it
-/// from disk, which held the first frame back by about 60 ms.
-fn start_fonts(tokens: &Tokens) -> Option<std::thread::JoinHandle<Fonts>> {
-    let t = tokens.type_;
+/// The system fonts, loaded and used once in every weight, on a thread of their own:
+/// the first use of each reads faces from disk, which held the first frame back by
+/// about 60 ms, and a later one the first time its weight showed.
+fn start_fonts() -> Option<std::thread::JoinHandle<Fonts>> {
     std::thread::Builder::new()
         .name("glint-fonts".into())
-        .spawn(move || {
+        .spawn(|| {
             let mut fonts = Fonts::with_system();
-            for size in [t.label, t.body, t.title] {
-                for weight in [Weight::Regular, Weight::SemiBold, Weight::SemiBold] {
-                    let _ = fonts.layout(
-                        "Roblox 0:30 2026-12-01 Ag",
-                        size as f32,
-                        weight,
-                        t.line as f32,
-                        1.0,
-                    );
-                }
-            }
+            fonts.warm();
             fonts
         })
         .ok()
@@ -1494,18 +1943,16 @@ fn open_gfx(window: Arc<Window>, early: Option<Early>, started: Instant) -> Resu
             );
             (gpu, Some(renderer))
         }
-        _ => (
-            Gpu::new(Gpu::instance(), None).map_err(|e| e.to_string())?,
-            None,
-        ),
+        _ => (new_gpu()?, None),
     };
     let surface = gpu
         .instance
         .create_surface(window.clone())
         .map_err(|e| e.to_string())?;
     let size = window.inner_size();
+    let (width, height) = gpu.surface_size(size.into());
     let mut config = surface
-        .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
+        .get_default_config(&gpu.adapter, width, height)
         .ok_or("the window surface is not supported by this GPU")?;
     let caps = surface.get_capabilities(&gpu.adapter);
     if let Some(format) = caps
@@ -1559,13 +2006,42 @@ impl ApplicationHandler<UserEvent> for Shell {
         if self.window.is_some() {
             return;
         }
-        let [min_w, min_h] = self.tokens.layout.window_min;
+        let l = &self.tokens.layout;
+        let [min_w, min_h] = l.window_min;
+        // Where it was left; else as large as it opens, or as the display has room
+        // for, in its middle.
+        let displays: Vec<_> = event_loop
+            .available_monitors()
+            .map(|m| (work_area(&m), m.scale_factor()))
+            .collect();
+        let again = self
+            .left
+            .and_then(|left| place::again(&left, &displays, l.tab_bar, l.window_min));
+        let maximized = again.is_some() && self.left.is_some_and(|left| left.maximized);
+        let first = again.or_else(|| {
+            event_loop.primary_monitor().map(|m| {
+                place::first(
+                    work_area(&m),
+                    m.scale_factor(),
+                    l.window_open,
+                    l.window_min,
+                    l.gutter,
+                )
+            })
+        });
         let attributes = Window::default_attributes()
             .with_title(glint_ui::strings::APP_NAME)
             .with_window_icon(window_icon(&self.tokens, ICON_SMALL))
             .with_decorations(false)
+            .with_visible(false)
             .with_min_inner_size(LogicalSize::new(min_w, min_h))
-            .with_inner_size(LogicalSize::new(min_w * 1.4, min_h * 1.4));
+            .with_inner_size(LogicalSize::new(l.window_open[0], l.window_open[1]));
+        let attributes = match first {
+            Some(to) => attributes
+                .with_inner_size(LogicalSize::new(to.size[0], to.size[1]))
+                .with_position(PhysicalPosition::new(to.at[0], to.at[1])),
+            None => attributes,
+        };
         // The taskbar and Alt+Tab show the large icon.
         #[cfg(windows)]
         let attributes = {
@@ -1592,6 +2068,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                 return;
             }
         };
+        // Shown, but not on screen until it holds its first frame: white before it.
+        #[cfg(windows)]
+        platform::cloak(hwnd_of(&window), true);
+        window.set_maximized(maximized);
+        window.set_visible(true);
         at("window");
         // Windows sizes it from its edges, as any window.
         #[cfg(windows)]
@@ -1634,6 +2115,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         match open_gfx(window.clone(), self.early.take(), self.started) {
             Ok(gfx) => {
                 at("gpu and renderer");
+                self.retries = Retries::drawing_on(gfx.gpu.software());
                 self.gfx = Some(gfx);
             }
             Err(error) => {
@@ -1645,22 +2127,230 @@ impl ApplicationHandler<UserEvent> for Shell {
         self.window = Some(window);
         // The first frame now, not after a trip through the event loop.
         self.draw();
+        #[cfg(windows)]
+        if let Some(window) = &self.window {
+            platform::cloak(hwnd_of(window), false);
+        }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        match event {
-            WindowEvent::CloseRequested => {
-                self.save_cache();
-                event_loop.exit();
+    fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // Timed for the pacing log; a draw times its own parts.
+        let name = match &event {
+            WindowEvent::RedrawRequested => None,
+            WindowEvent::CursorMoved { .. } => Some(std::borrow::Cow::Borrowed("CursorMoved")),
+            other => Some(std::borrow::Cow::Owned(variant(other))),
+        };
+        let moved = matches!(event, WindowEvent::CursorMoved { .. });
+        let started = Instant::now();
+        self.on_window(event);
+        if let Some(name) = name {
+            self.pacing.message(ms(started.elapsed()), &name);
+        }
+        if moved {
+            self.pointer_frame();
+        }
+    }
+
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+        // Timed for the pacing log, as window messages are.
+        let name = match &event {
+            UserEvent::News(news) => format!("News::{}", variant(news)),
+            other => variant(other),
+        };
+        let started = Instant::now();
+        self.on_user(event);
+        self.pacing.message(ms(started.elapsed()), &name);
+    }
+
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
+        // The minimized step's timer: run it (draw returns before drawing).
+        if matches!(cause, StartCause::ResumeTimeReached { .. }) && self.hidden_tick.is_some() {
+            self.draw();
+        }
+        // The GPU's next try is due: drawing starts with it, even while minimized.
+        if self.reopen_tick.is_some_and(|at| Instant::now() >= at) {
+            self.draw();
+        }
+        if self.answer_tick.is_some_and(|at| Instant::now() >= at) {
+            self.answer_tick = Some(Instant::now() + SECOND);
+            if self.answering.second() {
+                tracing::warn!("the service does not answer");
+                self.connected(false);
             }
+        }
+        // The sky's next frame is due, a slideshow's change, or the pointer's frame:
+        // draw it like any other.
+        let due = |tick: Option<Instant>| tick.is_some_and(|at| Instant::now() >= at);
+        if matches!(cause, StartCause::ResumeTimeReached { .. })
+            && (due(self.quiet_tick) || due(self.slide_tick) || due(self.pointer_tick))
+        {
+            self.quiet_tick = None;
+            self.slide_tick = None;
+            self.pointer_tick = None;
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if event_loop.exiting() {
+            return;
+        }
+        let waiting = closing::Waiting {
+            edits: self.app.edits_waiting(),
+            sends: self.app.sends_waiting(),
+        };
+        match self.closing.next(waiting, self.clock.now()) {
+            closing::Next::Open => {}
+            closing::Next::Wait(left) => {
+                // Only answers, and the service's seconds, still count.
+                let end = left.map(|left| Instant::now() + left);
+                let next = [end, self.answer_tick].into_iter().flatten().min();
+                event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+                return;
+            }
+            // At once: a driver that hangs as the window's GPU is let go would leave a
+            // process that no window shows, and Glint could not be started again.
+            closing::Next::End => {
+                self.finish();
+                std::process::exit(0);
+            }
+            // With the log written to its end.
+            closing::Next::GiveUp => {
+                tracing::warn!("the last edits could not be written before Glint ended");
+                self.finish();
+                event_loop.exit();
+                return;
+            }
+        }
+        let soonest = [
+            self.quiet_tick,
+            self.slide_tick,
+            self.pointer_tick,
+            self.reopen_tick,
+            self.answer_tick,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        event_loop.set_control_flow(match self.hidden_tick.or(soonest) {
+            Some(at) => ControlFlow::WaitUntil(at),
+            None => ControlFlow::Wait,
+        });
+    }
+}
+
+impl Shell {
+    /// The service is there, or not, when that changed.
+    fn connected(&mut self, up: bool) {
+        if up != self.app.connected {
+            self.answering.heard();
+            self.answer_tick = up.then(|| Instant::now() + SECOND);
+            self.dispatch(Msg::Connected(up));
+        }
+    }
+
+    /// News from the service link and the app's own threads.
+    fn on_user(&mut self, event: UserEvent) {
+        if let UserEvent::News(News::Answer(_, answer, _)) = &event {
+            self.answering.heard();
+            // There with its first answer, not with the line to it: what it said
+            // before is old until then.
+            if link::from_the_service(answer) {
+                self.connected(true);
+            }
+        }
+        let msg = match event {
+            UserEvent::News(News::Connected(up)) => {
+                if !up {
+                    self.connected(false);
+                }
+                return;
+            }
+            UserEvent::News(News::Slow) => return self.answering.slow(),
+            UserEvent::News(News::Answer(request, response, _untaken)) => match (request, response)
+            {
+                (_, Response::Status(status)) => {
+                    let today = dates();
+                    if today != self.app.clips.today {
+                        self.dispatch(Msg::Today(today.0, today.1));
+                    }
+                    Msg::Status(status)
+                }
+                (_, Response::Library(index)) => Msg::Library(index),
+                (_, Response::Profiles(profiles)) => Msg::Profiles(profiles),
+                (_, Response::Preview(preview)) => Msg::Preview(preview),
+                (_, Response::Levels(levels)) => {
+                    let msgs = self.moves.then(Msg::Levels(levels));
+                    self.hand(msgs);
+                    // The meters' next frame shows them, where one is on its way.
+                    if let Some(window) = &self.window
+                        && !on_its_way(self.quiet_tick, Instant::now())
+                    {
+                        window.request_redraw();
+                    }
+                    return;
+                }
+                // A game put on a list or taken off it has had its cue: only that it could
+                // not be is news.
+                (Request::SetProfile(_), answer)
+                | (
+                    Request::CaptureByDisplay { .. } | Request::ForgetGame(_),
+                    answer @ Response::Failed(_),
+                ) => Msg::Answer(answer),
+                (Request::Export { id, .. } | Request::Share { id, .. }, answer) => {
+                    Msg::ExportAnswer(id, answer)
+                }
+                (Request::SaveEdits { id, .. }, answer) => {
+                    if let Response::Failed(failure) = &answer {
+                        tracing::warn!(clip = %id, ?failure, "edit list not saved");
+                    }
+                    let saved = !matches!(answer, Response::Failed(_));
+                    Msg::EditsSaved { id, saved }
+                }
+                _ => return,
+            },
+            UserEvent::Reference(exe, picture) => Msg::Reference(exe, picture),
+            UserEvent::Image(path, picture) => Msg::Image(path, picture),
+            UserEvent::Thumb(key, picture) => Msg::Thumb(key, picture),
+            UserEvent::Editor(loaded) => Msg::EditorLoaded(loaded),
+            UserEvent::Film(from, at, picture) => Msg::Film(from, at, picture),
+            UserEvent::Moment(id, at, picture) => Msg::Moment(id, at, picture),
+            UserEvent::Share(msg) => msg,
+            UserEvent::Settings => {
+                self.app.double_click = platform::double_click();
+                Msg::Reduced(platform::reduced_motion())
+            }
+            UserEvent::Show(show) => {
+                self.open_again();
+                match show {
+                    glint_core::ipc::Show::Clips => Msg::Show(Tab::Clips),
+                    // In front, as it was.
+                    glint_core::ipc::Show::AsItWas => return,
+                }
+            }
+        };
+        let unwritten = matches!(msg, Msg::Unwritten(..));
+        self.dispatch(msg);
+        // The cues are as loud as the settings say, those put back too.
+        if unwritten && let Some(cues) = &self.cues {
+            (cues.volume)(self.app.config.sound.master_volume.get());
+        }
+    }
+
+    /// A window message, as winit gives it.
+    fn on_window(&mut self, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => self.close(),
             WindowEvent::Resized(size) => {
                 if let Some(gfx) = self.gfx.as_mut() {
-                    gfx.config.width = size.width.max(1);
-                    gfx.config.height = size.height.max(1);
+                    (gfx.config.width, gfx.config.height) = gfx.gpu.surface_size(size.into());
                     gfx.surface.configure(&gfx.gpu.device, &gfx.config);
                 }
                 self.shown = None;
                 self.relayout();
+                self.note_place();
                 self.ask();
                 // Maximized or full screen, however it came about: the app is told,
                 // for the maximize glyph and so a full screen left by Windows' own
@@ -1673,14 +2363,20 @@ impl ApplicationHandler<UserEvent> for Shell {
                         self.dispatch(Msg::Shape { maximized, full });
                     }
                 }
-                if let Some(w) = &self.window {
-                    w.request_redraw();
-                }
+                // Now, not when Windows next hands out a paint: it does only when no
+                // input waits, and with an edge dragged by a fast mouse some always
+                // does. The present paces the sizing.
+                self.draw();
+            }
+            WindowEvent::Moved(_) => {
+                self.app.window_moved();
+                self.note_place();
             }
             WindowEvent::Focused(focused) => {
                 self.dispatch(Msg::Focused(focused));
                 // Gaining focus starts the sky again; losing it, the last frame stays.
                 if focused && let Some(w) = &self.window {
+                    keep_in_reach(w, &self.tokens);
                     w.request_redraw();
                 }
             }
@@ -1702,9 +2398,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                     win: m.super_key(),
                 }));
             }
+            // Held for the next frame: a fast mouse moves many times between two.
             WindowEvent::CursorMoved { position, .. } => {
                 let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
-                self.dispatch(Msg::Pointer(position.x / scale, position.y / scale));
+                self.moves.moved(position.x / scale, position.y / scale);
+                self.pacing.moved();
             }
             WindowEvent::CursorLeft { .. } => self.dispatch(Msg::PointerLeft),
             WindowEvent::MouseInput {
@@ -1715,6 +2413,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                 ElementState::Pressed => {
                     #[cfg(not(windows))]
                     {
+                        if let Some(moved) = self.moves.take() {
+                            self.hand([moved]);
+                        }
                         let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
                         let (x, y) = self.app.pointer;
                         let at = winit::dpi::PhysicalPosition::new(x * scale, y * scale);
@@ -1734,15 +2435,21 @@ impl ApplicationHandler<UserEvent> for Shell {
                 ..
             } => self.dispatch(Msg::Context),
             WindowEvent::MouseWheel { delta, .. } => {
-                let dy = match delta {
-                    MouseScrollDelta::LineDelta(_, lines) => {
-                        -f64::from(lines) * self.tokens.layout.row * glint_app::app::WHEEL_ROWS
+                let notch = self.tokens.layout.row * glint_app::app::WHEEL_ROWS;
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => {
+                        (-f64::from(x) * notch, -f64::from(y) * notch)
                     }
                     MouseScrollDelta::PixelDelta(p) => {
                         let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
-                        -p.y / scale
+                        (-p.x / scale, -p.y / scale)
                     }
                 };
+                // Mostly sideways is sideways: a finger never goes quite straight.
+                if dx.abs() > dy.abs() {
+                    self.dispatch(Msg::Sideways(dx));
+                    return;
+                }
                 // A wheel's notches glide; a touchpad's fine steps follow the
                 // fingers.
                 match delta {
@@ -1766,7 +2473,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
-                if let Some(key) = key_of(code) {
+                if let Some(key) = labelled(&event, key_of(code)) {
                     let m = self.mods;
                     let mods = Mods {
                         ctrl: m.control_key(),
@@ -1774,85 +2481,14 @@ impl ApplicationHandler<UserEvent> for Shell {
                         shift: m.shift_key(),
                         win: m.super_key(),
                     };
+                    if event.repeat && !repeats(key, mods) {
+                        return;
+                    }
                     self.dispatch(Msg::Key(key, mods));
                 }
             }
             _ => {}
         }
-    }
-
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
-        let msg = match event {
-            UserEvent::News(News::Connected(up)) => {
-                if up == self.app.connected {
-                    return;
-                }
-                Msg::Connected(up)
-            }
-            UserEvent::News(News::Answer(request, response)) => match (request, response) {
-                (_, Response::Status(status)) => {
-                    let today = dates();
-                    if today != self.app.clips.today {
-                        self.dispatch(Msg::Today(today.0, today.1));
-                    }
-                    Msg::Status(status)
-                }
-                (_, Response::Library(index)) => Msg::Library(index),
-                (_, Response::Profiles(profiles)) => Msg::Profiles(profiles),
-                (_, Response::Preview(preview)) => Msg::Preview(preview),
-                (_, Response::Levels(levels)) => Msg::Levels(levels),
-                (Request::SetProfile(_), answer) => Msg::Answer(answer),
-                (Request::Export { .. } | Request::Share { .. }, answer) => {
-                    Msg::ExportAnswer(answer)
-                }
-                (Request::SaveEdits { id, .. }, Response::Failed(failure)) => {
-                    tracing::warn!(clip = %id, ?failure, "edit list not saved");
-                    return;
-                }
-                _ => return,
-            },
-            UserEvent::Reference(exe, picture) => Msg::Reference(exe, picture),
-            UserEvent::Image(path, picture) => Msg::Image(path, picture),
-            UserEvent::Thumb(key, picture) => Msg::Thumb(key, picture),
-            UserEvent::Editor(loaded) => Msg::EditorLoaded(loaded),
-            UserEvent::Film(from, at, picture) => Msg::Film(from, at, picture),
-            UserEvent::Moment(id, at, picture) => Msg::Moment(id, at, picture),
-            UserEvent::Share(msg) => msg,
-            UserEvent::Settings => Msg::Reduced(platform::reduced_motion()),
-            UserEvent::Show(glint_core::ipc::Show::Clips) => Msg::Show(Tab::Clips),
-            // Already in front, as it was.
-            UserEvent::Show(glint_core::ipc::Show::AsItWas) => return,
-        };
-        self.dispatch(msg);
-    }
-
-    fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
-        // The minimized step's timer: run it (draw returns before drawing).
-        if matches!(cause, StartCause::ResumeTimeReached { .. }) && self.hidden_tick.is_some() {
-            self.draw();
-        }
-        // The sky's next frame is due, or a slideshow's change: draw it like any other.
-        let due = |tick: Option<Instant>| tick.is_some_and(|at| Instant::now() >= at);
-        if matches!(cause, StartCause::ResumeTimeReached { .. })
-            && (due(self.ambient_tick) || due(self.slide_tick))
-        {
-            self.ambient_tick = None;
-            self.slide_tick = None;
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
-        }
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let soonest = [self.ambient_tick, self.slide_tick]
-            .into_iter()
-            .flatten()
-            .min();
-        event_loop.set_control_flow(match self.hidden_tick.or(soonest) {
-            Some(at) => ControlFlow::WaitUntil(at),
-            None => ControlFlow::Wait,
-        });
     }
 }
 
@@ -1864,19 +2500,7 @@ fn cue_player(clock: Arc<dyn Clock>, tokens: &Tokens, volume: f32) -> Option<Cue
     let player = WasapiPlayer::start(
         clock,
         volume,
-        Box::new(move |rate| {
-            let mut tokens = tokens.clone();
-            tokens.sfx.sample_rate = rate;
-            tokens
-                .sfx
-                .cue
-                .iter()
-                .map(|(name, cue)| {
-                    let rendered = glint_ui::sfx::render(&tokens, cue);
-                    (name.clone(), Arc::from(rendered.samples))
-                })
-                .collect()
-        }),
+        Box::new(move |rate| glint_ui::sfx::render_all(&tokens, rate)),
     );
     let player = Arc::new(player);
     let volume = Arc::clone(&player);
@@ -1913,30 +2537,31 @@ fn main() {
             return;
         }
     };
+    // Glint reads the pointer and keys from its window alone. A mouse's raw reports,
+    // thousands a second from a fast one, would each wake the window for nothing.
+    event_loop.listen_device_events(winit::event_loop::DeviceEvents::Never);
     let clock = SystemClock::new();
     let tokens = Tokens::builtin();
-    let fonts_early = start_fonts(&tokens);
+    let fonts_early = start_fonts();
     let config = std::fs::read_to_string(glint_core::paths::config_file())
         .ok()
         .and_then(|text| glint_core::schema::load::<glint_core::config::Config>(&text).ok())
         .map(|loaded| loaded.value)
         .unwrap_or_default();
-    let cached = cache::read(&cache::path()).unwrap_or_default();
-    // A config file means first run was done (or set up by hand), even when the
-    // cache is gone or from an older Glint.
+    let cached = cache::read(&cache::path());
     let configured = glint_core::paths::config_file().exists();
-    let mut app = App::new(
-        cached.status,
-        cached.profiles,
-        !(cached.first_run_done || configured),
-        clock.now(),
-    );
+    let step = cache::Welcome::step(cached.as_ref().map(|c| c.welcome), configured);
+    let cached = cached.unwrap_or_default();
+    let mut app = App::new(cached.status, cached.profiles, step.is_some(), clock.now());
+    app.first_run = step;
     app.tab = if show == glint_core::ipc::Show::Clips {
         Tab::Clips
     } else {
         cached.tab
     };
+    let left = cached.left;
     app.reduced = platform::reduced_motion();
+    app.double_click = platform::double_click();
     // Every launch opens on the intro; it starts on the first frame drawn.
     app.begin_intro();
     app.hotkey.clone_from(&config.hotkeys.save);
@@ -1967,6 +2592,7 @@ fn main() {
     let proxy = event_loop.create_proxy();
     let (asks, asked) = mpsc::channel();
     let news_proxy = proxy.clone();
+    let told_proxy = proxy.clone();
     #[cfg(windows)]
     let pipe = link::NamedPipe::new();
     #[cfg(not(windows))]
@@ -1980,6 +2606,9 @@ fn main() {
         });
 
     let shared_clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+    // To write only what changes of the settings, and leave what was edited by hand.
+    let known = Arc::new(std::sync::Mutex::new(settings::Known::of(&app.config)));
+    let had = Arc::clone(&known);
     let mut shell = Shell {
         app,
         cues: cue_player(shared_clock, &tokens, config.sound.master_volume.get()),
@@ -1989,18 +2618,43 @@ fn main() {
         fonts_early,
         prebuilt: None,
         shape: glint_app::pointer::Shape::Arrow,
-        caps: None,
+        writer: Writer::new(
+            move |change| change.write(&Files::of_user(), &known),
+            move |told| {
+                let msg = match told {
+                    // The caps as the file has them now, which the app shows.
+                    Told::Kept(Change::Cap { .. }) => {
+                        let presets = read_presets(&glint_core::paths::presets_file());
+                        Msg::Presets(Box::new(presets))
+                    }
+                    Told::Kept(_) => return,
+                    Told::Refused(changes) => {
+                        let had = had.lock().unwrap_or_else(PoisonError::into_inner);
+                        Msg::Unwritten(changes, Box::new(had.config()))
+                    }
+                };
+                let _ = told_proxy.send_event(UserEvent::Share(msg));
+            },
+        ),
         clock,
         window: None,
+        left,
         gfx: None,
         layout: Layout::default(),
         asks,
         proxy,
+        #[cfg(windows)]
+        moments: std::collections::VecDeque::new(),
+        #[cfg(windows)]
+        film: None,
+        strips: Arc::default(),
         mods: ModifiersState::empty(),
-        previews: None,
-        levels: false,
-        sources: false,
-        pacing: Pacing::default(),
+        wishes: glint_app::app::Wishes::default(),
+        update_check: false,
+        pacing: glint_app::pacing::Pacing::default(),
+        presented: None,
+        animated: None,
+        tail: 0.0,
         #[cfg(windows)]
         player: None,
         #[cfg(windows)]
@@ -2013,11 +2667,28 @@ fn main() {
         shown: None,
         hidden_tick: None,
         slide_tick: None,
-        ambient_tick: None,
+        quiet_tick: None,
+        beat: Beat::default(),
+        moves: glint_app::pointer::Moves::default(),
+        pointer_tick: None,
+        drawn: None,
+        interval: std::time::Duration::from_secs(1) / 60,
         early,
+        paced: Paced::default(),
+        retries: Retries::default(),
+        reopen_tick: None,
+        answering: Answering::default(),
+        closing: Closing::default(),
+        answer_tick: None,
     };
     let check = shell.app.config.system.update_check;
     shell.check_for_update(check);
+    shell.update_check = check;
+    // Written before anything can end the app: the config the service writes meanwhile
+    // would say that the welcome was finished.
+    if shell.app.first_run.is_some() {
+        shell.save_cache();
+    }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!(%error, "event loop ended");
     }

@@ -66,6 +66,24 @@ pub fn edge(x: f64, y: f64, w: f64, h: f64, grip: f64) -> Option<Edge> {
     })
 }
 
+/// What a maximized window leaves of a side a hidden taskbar slides in from, px.
+/// Windows takes a window that covers the whole display for a full screen one, and
+/// the pointer at that side no longer brings the taskbar.
+const LEFT_TO_A_TASKBAR: i32 = 2;
+
+/// A maximized window's `[left, top, right, bottom]`, px, clear of the sides a
+/// taskbar hides at (`hidden`, in the same order).
+pub fn clear_of_taskbars(rect: [i32; 4], hidden: [bool; 4]) -> [i32; 4] {
+    let give = |side: usize| i32::from(hidden[side]) * LEFT_TO_A_TASKBAR;
+    let [left, top, right, bottom] = rect;
+    [
+        left + give(0),
+        top + give(1),
+        right - give(2),
+        bottom - give(3),
+    ]
+}
+
 /// Where the chrome puts everything, in logical px.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Chrome {
@@ -495,7 +513,7 @@ fn kept(p: &mut Painter<'_>, query: &str, r: Rect, alpha: f64) {
     let (glyph, x, room) = kept_at(p, query, r);
     let whole = p.alpha;
     p.alpha = whole * alpha;
-    crate::palette_view::line(p, (glyph, x, r.y + r.h / 2.0), room, query, false);
+    crate::palette_view::line(p, (glyph, x, r.y + r.h / 2.0), room, query, None);
     p.alpha = whole;
 }
 
@@ -569,7 +587,7 @@ fn update_dot(p: &mut Painter<'_>, icon_at: (f64, f64), opacity: f64) {
             s.sm,
             s.sm,
         ),
-        s.xs / 2.0,
+        s.sm / 2.0,
         Ink::Accent,
         opacity,
     );
@@ -577,6 +595,7 @@ fn update_dot(p: &mut Painter<'_>, icon_at: (f64, f64), opacity: f64) {
 
 /// What the replay buffer holds now, as a ring with its seconds inside. A cold
 /// change empties it, visibly, and it refills; a click saves it (as the hotkey).
+/// With the service gone it holds nothing: the last status is not a promise.
 fn ring(p: &mut Painter<'_>, app: &App, r: Rect, dim: f64) {
     let tokens = p.tokens;
     let (t, s) = (&tokens.layout, &tokens.space);
@@ -594,7 +613,7 @@ fn ring(p: &mut Painter<'_>, app: &App, r: Rect, dim: f64) {
         1.0,
         tokens.look.ring_rest * dim,
     );
-    let Some(status) = &app.status else {
+    let Some(status) = app.status.as_ref().filter(|_| app.connected) else {
         return;
     };
     let max = f64::from(status.buffer.max_seconds.max(1)) * 1000.0;
@@ -652,7 +671,20 @@ fn seconds_size(p: &mut Painter<'_>, secs: &str, max_seconds: u32, radius: f64) 
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, edge};
+    use super::{Edge, clear_of_taskbars, edge};
+
+    /// A display with a taskbar hidden at its bottom, and one with one on its left.
+    #[test]
+    fn a_maximized_window_leaves_a_hidden_taskbar_its_side() {
+        let first = [0, 0, 1920, 1080];
+        let second = [-2560, 0, 0, 1440];
+        let none = [false; 4];
+        assert_eq!(clear_of_taskbars(first, none), first);
+        let bottom = [false, false, false, true];
+        assert_eq!(clear_of_taskbars(first, bottom), [0, 0, 1920, 1078]);
+        let left = [true, false, false, false];
+        assert_eq!(clear_of_taskbars(second, left), [-2558, 0, 0, 1440]);
+    }
 
     #[test]
     fn the_window_is_sized_from_its_outermost_pixels() {

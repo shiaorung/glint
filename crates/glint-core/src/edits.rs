@@ -454,7 +454,8 @@ impl CropKey {
     /// it), inside the frame and at least [`CROP_MIN_PX`] a side where the frame
     /// allows.
     pub fn pixels(&self, frame: (u32, u32)) -> (u32, u32, u32, u32) {
-        let even = |v: f64| ((v / 2.0).round() as u32) * 2;
+        // A share far out of the picture (a damaged file) stops at the largest.
+        let even = |v: f64| ((v / 2.0).round() as u32).saturating_mul(2);
         let (fw, fh) = (frame.0 & !1, frame.1 & !1);
         let w = even(self.w * f64::from(frame.0)).clamp(CROP_MIN_PX.min(fw), fw);
         let h = even(self.h * f64::from(frame.1)).clamp(CROP_MIN_PX.min(fh), fh);
@@ -485,6 +486,12 @@ impl Grid {
     pub fn time_of(&self, frame: u64) -> u64 {
         ((u128::from(frame) * u128::from(US) + u128::from(self.fps) / 2) / u128::from(self.fps))
             as u64
+    }
+
+    /// The frame showing at `us`. A frame's own time ([`Self::time_of`]) is rounded,
+    /// so one a microsecond early is that frame's still.
+    pub fn frame_at(&self, us: u64) -> u64 {
+        ((u128::from(us) + 1) * u128::from(self.fps) / u128::from(US)) as u64
     }
 
     /// The frame boundary nearest `us`.
@@ -836,7 +843,13 @@ impl EditList {
                 .max(p.from_us.saturating_sub(p.source_len(p.gap_us)))
         };
         let hi = p.to_us.saturating_sub(grid.frame_us()).max(lo);
-        let from = grid.snap(from_us).clamp(lo, hi);
+        let mut from = grid.snap(from_us).clamp(lo, hi);
+        // Slowed, a source µs is several of the timeline's: back one or two where
+        // rounding took more than the gap has.
+        let fits = p.gap_us + p.span_len();
+        while i > 0 && from < hi && (Piece { from_us: from, ..p }).span_len() > fits {
+            from += 1;
+        }
         if from == p.from_us {
             return false;
         }
@@ -864,7 +877,13 @@ impl EditList {
             .map_or(u64::MAX, |n| p.source_len(n.gap_us));
         let lo = p.from_us + grid.frame_us();
         let hi = p.to_us.saturating_add(room).min(source_us).max(lo);
-        let to = grid.snap(to_us).clamp(lo, hi);
+        let mut to = grid.snap(to_us).clamp(lo, hi);
+        // As at the head: no more than the gap after it has.
+        let gap = self.pieces.get(i + 1).map_or(u64::MAX, |n| n.gap_us);
+        let fits = p.span_len().saturating_add(gap);
+        while to > lo && (Piece { to_us: to, ..p }).span_len() > fits {
+            to -= 1;
+        }
         if to == p.to_us {
             return false;
         }
@@ -1028,13 +1047,46 @@ impl EditList {
         true
     }
 
+    /// This list with every number finite: a title's or a track's that is not
+    /// takes its default, and a crop with one is dropped, so the file it is saved
+    /// in loads again.
+    pub fn finite(mut self) -> EditList {
+        let title = Title::default();
+        for t in &mut self.titles {
+            for (v, default) in [
+                (&mut t.x, title.x),
+                (&mut t.y, title.y),
+                (&mut t.size, title.size),
+            ] {
+                if !v.is_finite() {
+                    *v = default;
+                }
+            }
+        }
+        let volume = TrackEdit::default().volume;
+        for t in &mut self.tracks {
+            if !t.volume.is_finite() {
+                t.volume = volume;
+            }
+        }
+        self.crop
+            .retain(|k| [k.x, k.y, k.w, k.h].iter().all(|v| v.is_finite()));
+        self
+    }
+
     /// Keeps the rules: no empty pieces, no gap before the first piece, every
-    /// piece inside a source of `duration_us` (when given), markers sorted.
+    /// piece inside a source of `duration_us` (when given) and no gap longer than
+    /// that source at its slowest, markers sorted.
     pub fn tidy_to(&mut self, duration_us: Option<u64>) {
         if let Some(d) = duration_us {
+            // A gap is what removed pieces of this clip left: at most the whole
+            // clip at its slowest. A longer one (a damaged file) would ask an
+            // export for that much black and silence.
+            let longest_gap = d.saturating_mul(100) / u64::from(SPEED_MIN);
             for p in &mut self.pieces {
                 p.to_us = p.to_us.min(d);
                 p.from_us = p.from_us.min(p.to_us);
+                p.gap_us = p.gap_us.min(longest_gap);
             }
         }
         for p in &mut self.pieces {
@@ -1174,6 +1226,17 @@ impl<T: Clone + PartialEq> History<T> {
         }
     }
 
+    /// Takes the last step back as if it was never made: a drag called off, which
+    /// redo must not bring back.
+    pub fn forget(&mut self) -> bool {
+        let before = self.past.pop();
+        let back = before.is_some();
+        if let Some(before) = before {
+            self.now = before;
+        }
+        back
+    }
+
     /// Back one step.
     pub fn undo(&mut self) -> bool {
         match self.past.pop() {
@@ -1211,15 +1274,6 @@ impl<T: Clone + PartialEq> History<T> {
 mod tests {
     use super::*;
     use crate::schema::{load, to_text};
-
-    impl Grid {
-        /// The frame showing at `us`.
-        fn frame_at(self, us: u64) -> u64 {
-            // A hair of tolerance: a time written as a frame's start is that frame.
-            ((u128::from(us) * u128::from(self.fps) + u128::from(US) / 1000) / u128::from(US))
-                as u64
-        }
-    }
 
     impl EditList {
         /// Nothing changed from [`EditList::new`] for a clip this long.
@@ -1810,6 +1864,33 @@ mod tests {
         assert!(w >= CROP_MIN_PX && h >= CROP_MIN_PX, "{w}x{h}");
         let wide = CropKey::framed(Aspect::Wide, frame, 1.0, (0.3, 0.9));
         assert_eq!(wide.pixels(frame), (0, 0, 2560, 1440));
+    }
+
+    #[test]
+    fn a_gap_is_never_longer_than_the_clip_at_its_slowest() {
+        // A damaged or hand-edited list: a day of black in a 10 s clip.
+        let day = 86_400 * S;
+        let piece = |gap_us, from_us, to_us| Piece {
+            gap_us,
+            from_us,
+            to_us,
+            ..Default::default()
+        };
+        let mut e = EditList {
+            pieces: vec![piece(0, 0, 2 * S), piece(day, 4 * S, 6 * S)],
+            ..EditList::default()
+        };
+        e.tidy_to(Some(10 * S));
+        // Every piece removed, at a quarter speed, leaves 40 s at most.
+        let slowest = 10 * S * 100 / u64::from(SPEED_MIN);
+        assert_eq!(e.pieces[1].gap_us, slowest);
+        // One the editor could make stays as it is.
+        let mut kept = EditList {
+            pieces: vec![piece(0, 0, 2 * S), piece(3 * S, 4 * S, 6 * S)],
+            ..EditList::default()
+        };
+        kept.tidy_to(Some(10 * S));
+        assert_eq!(kept.pieces[1].gap_us, 3 * S);
     }
 
     #[test]

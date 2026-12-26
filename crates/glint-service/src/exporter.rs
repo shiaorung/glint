@@ -23,7 +23,7 @@ use glint_core::share::{self, Next, Picture, Refused};
 use glint_core::sidecar::{Game, Sidecar};
 use glint_editor::output::{Made, output_id, share_tag, sidecar};
 use glint_editor::plan::remix;
-use glint_editor::{Backend, ExportError, Exported, Render, Source, export, plan, render};
+use glint_editor::{Backend, ExportError, Exported, Render, Source, export_to, plan, render};
 use glint_mux::mp4::{File, index};
 use glint_ui::text::{Caption, Fonts};
 
@@ -139,12 +139,15 @@ fn written(e: std::io::Error) -> ExportError {
     ExportError::from(e)
 }
 
-/// The clip being exported: read only.
+/// The clip being exported: read only. It may be deleted while the export runs, so
+/// what lies beside its video is read before.
 struct Opened {
     /// The clip's video.
     video: PathBuf,
-    /// Its companions.
-    paths: ClipPaths,
+    /// Its sidecar, or what its name says.
+    source: Sidecar,
+    /// Its waveform, if it has one that reads.
+    peaks: Option<peaks::Peaks>,
     /// Its index (the sound comes from here).
     clip: File,
     /// The pictures' file: the clip, or its webcam file.
@@ -172,13 +175,18 @@ fn open_clip(order: &ExportOrder) -> Result<Opened, ExportError> {
     };
     // Indexes the file does not have (a sidecar out of step with it) mix nothing.
     let tracks = clip.audio.len();
-    let mixes = glint_core::sidecar::mixes(&source_sidecar(&order.id, &paths).audio)
+    let source = source_sidecar(&order.id, &paths);
+    let mixes = glint_core::sidecar::mixes(&source.audio)
         .into_iter()
         .filter(|(d, from)| *d < tracks && from.iter().all(|j| *j < tracks))
         .collect();
+    let peaks = std::fs::read(&paths.peaks)
+        .ok()
+        .and_then(|bytes| peaks::decode(&bytes).ok());
     Ok(Opened {
         video,
-        paths,
+        source,
+        peaks,
         clip,
         picture_path,
         picture,
@@ -198,19 +206,16 @@ fn write<B: Backend>(
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(written)?;
     }
-    let out = NewFile::create(target).map_err(written)?;
-    export(
-        plan,
-        Source {
+    let begin = || {
+        let source = Source {
             video: &opened.picture,
             video_data: open(&opened.picture_path)?,
             audio: &opened.clip.audio,
             audio_data: open(&opened.video)?,
-        },
-        backend,
-        out,
-        progress,
-    )
+        };
+        Ok((source, NewFile::create(target).map_err(written)?))
+    };
+    export_to(plan, begin, backend, progress)
 }
 
 fn attempt<B: Backend>(
@@ -328,7 +333,6 @@ fn companions(
     done: &Exported,
     target: &Path,
 ) {
-    let paths = &opened.paths;
     let made_paths = ClipPaths::for_video(target);
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
     let thumbnail = done
@@ -342,10 +346,10 @@ fn companions(
                 None
             }
         });
-    let peaks = std::fs::read(&paths.peaks)
-        .ok()
-        .and_then(|bytes| peaks::decode(&bytes).ok())
-        .map(|source| glint_editor::plan::peaks(&source, plan))
+    let peaks = opened
+        .peaks
+        .as_ref()
+        .map(|source| glint_editor::plan::peaks(source, plan))
         .and_then(
             |p| match atomic_write(&made_paths.peaks, &peaks::encode(&p)) {
                 Ok(()) => name(&made_paths.peaks),
@@ -355,7 +359,6 @@ fn companions(
                 }
             },
         );
-    let source = source_sidecar(&order.id, paths);
     let made = Made {
         source_id: order.id.clone(),
         file: name(target).unwrap_or_default(),
@@ -363,7 +366,7 @@ fn companions(
         peaks,
         written_by: format!("glint {}", env!("CARGO_PKG_VERSION")),
     };
-    let side = sidecar(&source, plan, edits, done, made);
+    let side = sidecar(&opened.source, plan, edits, done, made);
     match to_text(&side) {
         Ok(text) => {
             if let Err(error) = atomic_write(&made_paths.sidecar, text.as_bytes()) {

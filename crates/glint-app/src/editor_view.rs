@@ -75,11 +75,9 @@ pub(crate) fn timeline(
 ) {
     let tokens = p.tokens;
     let (s, t, look) = (&tokens.space, &tokens.layout, &tokens.look);
-    let (grown, opacity) = if opened.closing.is_some() {
-        (1.0, 1.0)
-    } else {
-        timeline_growth(tokens, via(app, opened), now.saturating_since(opened.at))
-    };
+    // Closed as it grew, it goes from there.
+    let grew = opened.closing.unwrap_or(now).saturating_since(opened.at);
+    let (grown, opacity) = timeline_growth(tokens, via(app, opened), grew);
     let whole = p.alpha;
     p.alpha = whole * opacity;
     // The handle grows down from its top edge, under the stage.
@@ -888,8 +886,10 @@ fn knobs(
             continue;
         }
         p.glass_item("knob", r, r.h / 2.0, glint_ui::scene::Surface::Popover);
-        if open || hovered {
+        if open {
             p.fill("knob lit", r, r.h / 2.0, Ink::Fill, 1.0);
+        } else if hovered {
+            p.fill("knob hover", r, r.h / 2.0, Ink::Fill, 1.0);
         }
         if open {
             p.outline("knob open", r, r.h / 2.0, Ink::Accent, 1.0, edge / 2.0);
@@ -1030,8 +1030,11 @@ pub(crate) fn export_button(p: &mut Painter<'_>, app: &App, e: &Editor, r: Rect,
     let (t, s, look) = (&tokens.layout, &tokens.space, &tokens.look);
     let radius = r.h / 2.0;
     let hover = app.hover == Target::ExportPage;
-    let lit = if hover { look.hover } else { 1.0 };
-    p.fill("export button", r, radius, Ink::Accent, look.chosen * lit);
+    p.fill("export button", r, radius, Ink::Accent, look.chosen);
+    if hover {
+        let more = look.chosen * (look.hover - 1.0);
+        p.fill("export button hover", r, radius, Ink::Accent, more);
+    }
     let edge = if e.page { 1.0 } else { look.chosen_edge };
     p.outline(
         "export button edge",
@@ -1041,10 +1044,15 @@ pub(crate) fn export_button(p: &mut Painter<'_>, app: &App, e: &Editor, r: Rect,
         edge,
         t.hairline,
     );
-    if let Some(at) = e.ember {
-        let em =
-            glint_ui::motions::export_opening::ember(tokens, now.saturating_since(at), app.reduced);
-        p.ember("export button ember", r, radius, em.edge, em.glow);
+    if let Some(at) = e.ember.or(e.unsaved) {
+        ember(
+            p,
+            app,
+            "export button ember",
+            r,
+            radius,
+            now.saturating_since(at),
+        );
     }
     let mut glyph = (Icon::Export, 1.0);
     match e.export {
@@ -1069,8 +1077,11 @@ pub(crate) fn export_button(p: &mut Painter<'_>, app: &App, e: &Editor, r: Rect,
         }
         _ => {}
     }
+    // The glyph and the word in the pill's middle, as on the buttons it opens.
+    let word = p.text_width(strings::EXPORT, tokens.type_.body, Weight::Medium);
+    let pair = t.icon + s.sm + word;
     let cy = r.y + r.h / 2.0;
-    let cx = r.x + s.md + t.icon / 2.0;
+    let cx = r.x + (r.w - pair + t.icon) / 2.0;
     p.icon_sized(
         "export button glyph",
         glyph.0,
@@ -1100,9 +1111,8 @@ pub(crate) fn share_button(p: &mut Painter<'_>, app: &App, e: &Editor, r: Rect) 
 }
 
 /// The export page, as far as it has come in over the editor: back and
-/// the clip's title; the destinations' column from the left and the settings'
-/// from the right, as the editor's chrome leaves; play and the shapes under the
-/// picture, which the player carries to the page's stage.
+/// the clip's title; its panel from the right, as the editor's chrome leaves; and
+/// play under the picture, which the player carries to the page's stage.
 pub(crate) fn export_page(
     p: &mut Painter<'_>,
     app: &App,
@@ -1132,36 +1142,65 @@ pub(crate) fn export_page(
         Ink::Primary,
         1.0,
     );
-    let radius = tokens.shape.radius_lg;
     let m = &g.panel;
-    p.dx -= shift;
-    p.glass_item("page dests", g.dests, radius, Surface::Card);
-    dest_rows(p, app, m);
-    p.dx += 2.0 * shift;
-    p.glass_item("page settings", g.settings, radius, Surface::Card);
+    // The settings that matter came or went: the panel's glass grows or shrinks to
+    // them, and what is under them slides with its foot.
+    let (rows, made_share) = (
+        app.grows.outs(m.outs_shown, now),
+        growth(app, m, now, tokens).made.clamp(0.0, 1.0),
+    );
+    let pitch = match m.outs.as_slice() {
+        [a, b, ..] => b.1.y - a.1.y,
+        _ => 0.0,
+    };
+    let below = (rows - m.outs_shown as f64) * pitch;
+    let made_room = tokens.space.sm + tokens.layout.row;
+    let made_glass = if m.copy.is_some() {
+        (made_share - 1.0) * made_room
+    } else {
+        made_share * made_room
+    };
+    p.dx += shift;
+    let glass = Rect::new(m.rect.x, m.rect.y, m.rect.w, m.rect.h + below + made_glass);
+    p.shadow("page panel shadow", glass, tokens.shape.radius_lg);
+    p.glass_item("page panel", glass, tokens.shape.radius_lg, Surface::Card);
+    tiles(p, app, m);
     for (name, r) in &m.labels {
-        p.text(
-            "page setting",
-            name,
-            tokens.type_.label,
-            Weight::Medium,
-            r.x,
-            r.y + r.h / 2.0,
-            Ink::Secondary,
-            1.0,
-        );
+        setting_name(p, name, *r);
     }
-    out_rows(p, app, e, m, now);
-    caps(p, app, e, m);
+    format_row(p, app, m);
+    shapes(p, app, e, m);
     if let Some(r) = m.webcam {
         webcam_row(p, app, e, r, now);
     }
-    makes(p, app, m);
+    // Each comes in only once what is under it has slid clear of it.
+    let content = p.alpha;
+    let clear = tokens.layout.row / pitch.max(1.0);
+    for (i, (name, r)) in m.outs.iter().enumerate() {
+        let k = ((rows - i as f64 - clear) / (1.0 - clear).max(1e-6)).clamp(0.0, 1.0);
+        if k > 0.0 {
+            p.alpha = content * k;
+            setting_name(p, name, *r);
+            match i {
+                0 => size_row(p, app, e, m),
+                1 => rate_row(p, app, e, m),
+                _ => {
+                    quality_row(p, app, m, now);
+                    caps(p, app, e, m);
+                }
+            }
+        }
+    }
+    p.alpha = content;
+    p.dy += below;
+    makes(p, app, e, m);
     action(p, app, e, m.export, now);
-    made(p, app, e, m);
+    p.alpha = content * made_share;
+    made(p, app, e, m, now);
+    p.alpha = content;
+    p.dy -= below;
     p.dx -= shift;
     page_transport(p, app, g, now);
-    shapes(p, app, e, m);
     // The keyboard's ring, on the page's control it is on.
     if let Some(focus) = app.focus.filter(|_| app.clips.field.is_none())
         && let Some((r, target)) = g.targets().into_iter().find(|(_, t)| t.same(focus))
@@ -1171,142 +1210,88 @@ pub(crate) fn export_page(
     p.alpha = whole;
 }
 
-/// The page's destinations: a row each, its glyph and its name,
-/// and a place's cap at its right; the chosen one in the accent, one that cannot
-/// take the edits dimmed.
-fn dest_rows(p: &mut Painter<'_>, app: &App, m: &ExportPanel) {
-    let tokens = p.tokens;
-    let (t, s, look) = (&tokens.layout, &tokens.space, &tokens.look);
-    let whole = p.alpha;
-    for spot in spots(app, m) {
-        let (n, r, on) = (spot.n, spot.r, spot.on);
-        p.alpha = whole * if spot.can { 1.0 } else { look.disabled };
-        let radius = tokens.shape.radius_md;
-        if on {
-            p.chosen("destination on", r, radius, 1.0);
-        } else if app.hover == Target::RenderTo(n) {
-            p.fill("page dest hover", r, radius, Ink::Fill, 1.0);
-        }
-        let cy = r.y + r.h / 2.0;
-        let ink = if on { Ink::Accent } else { Ink::Primary };
-        p.icon(
-            "page dest glyph",
-            spot.icon,
-            (r.x + s.md + t.icon / 2.0, cy),
-            ink,
-            1.0,
-        );
-        let x = r.x + s.md + t.icon + s.md;
-        let cap = n
-            .checked_sub(1)
-            .and_then(|i| app.presets.presets.get(i))
-            .map(|p| p.size_mb)
-            .filter(|c| *c > 0.0)
-            .map(|c| format!("{c} {}", strings::MEGABYTES));
-        let size = tokens.type_.label;
-        let cap_w = cap
-            .as_deref()
-            .map_or(0.0, |c| p.text_width(c, size, Weight::Mono) + s.sm);
-        p.text_within(
-            "page dest name",
-            spot.name,
-            tokens.type_.body,
-            Weight::Medium,
-            x,
-            cy,
-            (r.x + r.w - s.md - cap_w - x).max(0.0),
-            Ink::Primary,
-            1.0,
-        );
-        if let Some(cap) = cap {
-            let w = p.text_width(&cap, size, Weight::Mono);
-            let right = r.x + r.w - s.md - w;
-            p.text(
-                "page dest cap",
-                &cap,
-                size,
-                Weight::Mono,
-                right,
-                cy,
-                Ink::Secondary,
-                1.0,
-            );
-        }
-    }
-    p.alpha = whole;
+/// A setting's name at the head of its row on the page.
+fn setting_name(p: &mut Painter<'_>, name: &str, r: Rect) {
+    p.text(
+        "page setting",
+        name,
+        p.tokens.type_.label,
+        Weight::Medium,
+        r.x,
+        r.y + r.h / 2.0,
+        Ink::Secondary,
+        1.0,
+    );
 }
 
-/// The page's settings rows: the formats, the sizes and the frame
-/// rates, each a segmented row with the one chosen in the accent; then the
-/// quality slider with its bitrate. In the clip's own format the size, rate and
-/// quality are its own: shown, inactive.
-fn out_rows(p: &mut Painter<'_>, app: &App, e: &Editor, m: &ExportPanel, now: Timestamp) {
-    let tokens = p.tokens;
-    let o = app.output;
-    let formats: Vec<_> = m
-        .formats
-        .iter()
-        .map(|(c, r)| {
-            (
-                Target::OutFormat(*c),
-                format_name(*c).to_owned(),
-                o.codec == *c,
-                *r,
-            )
-        })
-        .collect();
+/// The page's formats, the one chosen in the accent.
+fn format_row(p: &mut Painter<'_>, app: &App, m: &ExportPanel) {
+    let slot = |(c, r): &(Option<Codec>, Rect)| {
+        let on = app.output.codec == *c;
+        (Target::OutFormat(*c), format_name(*c).to_owned(), on, *r)
+    };
+    let formats: Vec<_> = m.formats.iter().map(slot).collect();
     out_segments(p, app, ("formats", "formats edge"), &formats);
-    // A cap at or past the clip's own is its own: the first slot.
-    let own = |cap: u32, of: u32| if cap >= of { 0 } else { cap };
+}
+
+/// A cap at or past the clip's own is its own: the first slot.
+fn own(cap: u32, of: u32) -> u32 {
+    if cap >= of { 0 } else { cap }
+}
+
+/// The page's picture sizes, by their shorter side.
+fn size_row(p: &mut Painter<'_>, app: &App, e: &Editor, m: &ExportPanel) {
     let short = e
         .makes(None, &app.presets.ladder)
         .map_or(0, |(w, h, _)| w.min(h));
-    let sizes: Vec<_> = m
-        .sizes
-        .iter()
-        .map(|(v, r)| {
-            let shown = if *v == 0 { short } else { *v };
-            let label = format!("{shown}{}", strings::LINES);
-            let on = own(o.max_size, short) == *v;
-            (Target::OutSize(*v), label, on, *r)
-        })
-        .collect();
+    let slot = |(v, r): &(u32, Rect)| {
+        let shown = if *v == 0 { short } else { *v };
+        let label = format!("{shown}{}", strings::LINES);
+        let on = own(app.output.max_size, short) == *v;
+        (Target::OutSize(*v), label, on, *r)
+    };
+    let sizes: Vec<_> = m.sizes.iter().map(slot).collect();
     out_segments(p, app, ("sizes", "sizes edge"), &sizes);
+}
+
+/// The page's frame rates.
+fn rate_row(p: &mut Painter<'_>, app: &App, e: &Editor, m: &ExportPanel) {
     let fps = e.grid.fps();
-    let rates: Vec<_> = m
-        .rates
-        .iter()
-        .map(|(v, r)| {
-            let shown = if *v == 0 { fps } else { *v };
-            let on = own(o.max_fps, fps) == *v;
-            (Target::OutRate(*v), shown.to_string(), on, *r)
-        })
-        .collect();
+    let slot = |(v, r): &(u32, Rect)| {
+        let shown = if *v == 0 { fps } else { *v };
+        let on = own(app.output.max_fps, fps) == *v;
+        (Target::OutRate(*v), shown.to_string(), on, *r)
+    };
+    let rates: Vec<_> = m.rates.iter().map(slot).collect();
     out_segments(p, app, ("rates", "rates edge"), &rates);
-    if let Some(r) = m.quality {
-        let can = crate::able::can(app, Target::OutQuality(0.0));
-        p.slider(
-            r,
-            Output::place_of(o.bitrate_kbps),
-            Reads::unless(can, Reads::Inactive),
-            crate::view::Grip::of(app, Target::OutQuality(0.0), now),
-        );
-        let words = format!("{} {}", mbps(o.bitrate_kbps), strings::MBPS);
-        let size = tokens.type_.label;
-        let w = p.text_width(&words, size, Weight::Mono);
-        let right = m.labels.first().map_or(r.x + r.w, |(_, l)| l.x + l.w);
-        let ink = if can { Ink::Primary } else { Ink::Secondary };
-        p.text(
-            "quality",
-            &words,
-            size,
-            Weight::Mono,
-            right - w,
-            r.y + r.h / 2.0,
-            ink,
-            1.0,
-        );
-    }
+}
+
+/// The page's quality slider with its bitrate, where no cap sets it.
+fn quality_row(p: &mut Painter<'_>, app: &App, m: &ExportPanel, now: Timestamp) {
+    let Some(r) = m.quality else {
+        return;
+    };
+    let can = crate::able::can(app, Target::OutQuality(0.0));
+    let kbps = app.output.bitrate_kbps;
+    p.slider(
+        r,
+        Output::place_of(kbps),
+        Reads::unless(can, Reads::Inactive),
+        crate::view::Grip::of(app, Target::OutQuality(0.0), now),
+    );
+    let words = format!("{} {}", mbps(kbps), strings::MBPS);
+    let size = p.tokens.type_.label;
+    let w = p.text_width(&words, size, Weight::Mono);
+    p.text(
+        "quality",
+        &words,
+        size,
+        Weight::Mono,
+        m.makes.x + m.makes.w - w,
+        r.y + r.h / 2.0,
+        if can { Ink::Primary } else { Ink::Secondary },
+        1.0,
+    );
 }
 
 /// A segmented row of the page's: each slot's target, its words, whether it is
@@ -1446,7 +1431,7 @@ pub(crate) fn export_panel(
         ring(p, Holder::Caps);
         p.alpha = content;
         p.dy += g.below;
-        makes(p, app, m);
+        makes(p, app, e, m);
         shapes(p, app, e, m);
         if let Some(r) = m.webcam {
             webcam_row(p, app, e, r, now);
@@ -1454,7 +1439,7 @@ pub(crate) fn export_panel(
         action(p, app, e, m.export, now);
         ring(p, Holder::Below);
         p.alpha = content * g.made.clamp(0.0, 1.0);
-        made(p, app, e, m);
+        made(p, app, e, m, now);
         ring(p, Holder::Made);
         p.alpha = content;
         p.dy -= g.below;
@@ -1645,7 +1630,7 @@ fn cap_row(
 /// What the chosen place makes of the edits, centered on its line:
 /// `1080 × 1920 · 60 fps`, and the cap it is held to when it offers no choice of
 /// caps (a row of caps shows the one chosen). Nothing when it cannot take them.
-fn makes(p: &mut Painter<'_>, app: &App, m: &ExportPanel) {
+fn makes(p: &mut Painter<'_>, app: &App, e: &Editor, m: &ExportPanel) {
     let tokens = p.tokens;
     let Some(((w, h, fps), cap)) = app.destination_makes() else {
         return;
@@ -1658,6 +1643,12 @@ fn makes(p: &mut Painter<'_>, app: &App, m: &ExportPanel) {
     );
     if cap > 0.0 && m.caps.is_empty() {
         words.push_str(&format!("  {dot}  {cap} {}", strings::MEGABYTES));
+    } else if cap <= 0.0 && m.outs_shown > 0 {
+        // About how big: its bitrate over its length.
+        let seconds = e.edits().duration() as f64 / 1e6;
+        let bytes = f64::from(app.output.bitrate_kbps) * 125.0 * seconds;
+        let size = crate::clips_view::size_text(bytes as u64);
+        words.push_str(&format!("  {dot}  {}{size}", strings::ABOUT));
     }
     let size = tokens.type_.label;
     let r = m.makes;
@@ -1859,16 +1850,30 @@ fn action(p: &mut Painter<'_>, app: &App, e: &Editor, r: Rect, now: Timestamp) {
                 p.fill("export hover", r, radius, Ink::Primary, look.chosen);
             }
             if let Some(at) = e.ember {
-                let em = glint_ui::motions::export_opening::ember(
-                    tokens,
-                    now.saturating_since(at),
-                    app.reduced,
-                );
-                p.ember("export ember", r, radius, em.edge, em.glow);
+                ember(p, app, "export ember", r, radius, now.saturating_since(at));
             }
-            glyph_word(p, r, Icon::Export, strings::EXPORT, Ink::OnAccent, strength);
+            // What to see to before it is tried again, where it is.
+            let word = if e.ember.is_some() && e.disk_full {
+                strings::DISK_FULL
+            } else {
+                strings::EXPORT
+            };
+            glyph_word(p, r, Icon::Export, word, Ink::OnAccent, strength);
         }
     }
+}
+
+/// Something failed `since` ago: the warm ember on the control it began from.
+fn ember(
+    p: &mut Painter<'_>,
+    app: &App,
+    id: &'static str,
+    r: Rect,
+    radius: f64,
+    since: std::time::Duration,
+) {
+    let em = glint_ui::motions::export_opening::ember(p.tokens, since, app.reduced);
+    p.ember(id, r, radius, em.edge, em.glow);
 }
 
 /// A glyph and its word, the two centered in `r`.
@@ -1894,7 +1899,7 @@ fn glyph_word(p: &mut Painter<'_>, r: Rect, icon: Icon, word: &str, ink: Ink, st
 
 /// Copy, reveal and send for the last render, each its glyph and
 /// its word, under export once a render is made.
-fn made(p: &mut Painter<'_>, app: &App, e: &Editor, m: &ExportPanel) {
+fn made(p: &mut Painter<'_>, app: &App, e: &Editor, m: &ExportPanel, now: Timestamp) {
     let tokens = p.tokens;
     let look = &tokens.look;
     let radius = tokens.shape.radius_sm;
@@ -1905,18 +1910,27 @@ fn made(p: &mut Painter<'_>, app: &App, e: &Editor, m: &ExportPanel) {
             p.ground("made", r, radius, hover);
         }
     };
-    for (r, target, icon, word) in [
-        (m.copy, Target::Copy, Icon::Copy, strings::COPY),
-        (m.reveal, Target::Reveal, Icon::Folder, strings::REVEAL),
+    let copied = if e.copied { Icon::Check } else { Icon::Copy };
+    for (r, target, icon, word, on) in [
+        (m.copy, Target::Copy, copied, strings::COPY, e.copied),
+        (
+            m.reveal,
+            Target::Reveal,
+            Icon::Folder,
+            strings::REVEAL,
+            false,
+        ),
     ] {
         if let Some(r) = r {
-            ground(p, r, false, app.hover == target);
-            glyph_word(p, r, icon, word, Ink::Primary, 1.0);
+            ground(p, r, on, app.hover == target);
+            let ink = if on { Ink::Accent } else { Ink::Primary };
+            glyph_word(p, r, icon, word, ink, 1.0);
         }
     }
     if let Some(r) = m.send {
         let hover = app.hover == Target::Send;
-        match e.sending {
+        let sending = app.sending();
+        match sending {
             Some(Sending::Sent(_)) => {
                 ground(p, r, true, hover);
                 glyph_word(p, r, Icon::Check, strings::SHARE, Ink::Accent, 1.0);
@@ -1932,8 +1946,11 @@ fn made(p: &mut Painter<'_>, app: &App, e: &Editor, m: &ExportPanel) {
                     look.disabled,
                 );
             }
-            None => {
+            None | Some(Sending::Failed(_)) => {
                 ground(p, r, false, hover);
+                if let Some(Sending::Failed(at)) = sending {
+                    ember(p, app, "share ember", r, radius, now.saturating_since(at));
+                }
                 glyph_word(p, r, Icon::Send, strings::SHARE, Ink::Primary, 1.0);
             }
         }
