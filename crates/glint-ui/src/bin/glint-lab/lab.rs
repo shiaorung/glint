@@ -763,6 +763,7 @@ impl Demo {
         Scene {
             pointer: None,
             backdrop: Vec::new(),
+            insets: Vec::new(),
             fades: Vec::new(),
             sky: glint_ui::sky::Sky::default(),
             width: w,

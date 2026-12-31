@@ -12,13 +12,12 @@ use glint_capture::wgc::{Target, Wgc};
 use glint_compose::d3d11::D3d11Compositor;
 use glint_compose::{Composed, Stage};
 use glint_core::clock::Clock;
-use glint_core::config::{CaptureMode, Config, Overlay as OverlaySettings, Priority};
+use glint_core::config::{CaptureMode, Config, Look, Overlay as OverlaySettings, Priority};
 use glint_core::events::{Hud, OverlayEvent};
 use glint_core::hotkey::Hotkey;
 use glint_core::ipc::{EncoderOffer, HotkeyAction, Show};
 use glint_core::profiles::Profile;
 use glint_core::ring::RingBuffer;
-use glint_core::tokens::Tokens;
 use glint_editor::ExportError;
 use glint_editor::win::WinBackend;
 use glint_encode::Settings;
@@ -28,13 +27,11 @@ use glint_overlay::window::{Command, OverlayHandle, system_reduced_motion};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
-use windows::Win32::UI::Shell::{
-    FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW,
-};
+use windows::Win32::UI::Shell::{FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, FindWindowExW, PostMessageW, SW_SHOWNORMAL, SendMessageW, WM_CLOSE,
+    AllowSetForegroundWindow, FindWindowExW, PostMessageW, SendMessageW, WM_CLOSE,
 };
-use windows::core::{HSTRING, w};
+use windows::core::HSTRING;
 
 use glint_audio::capture::Capture;
 use glint_capture::CaptureSource;
@@ -67,6 +64,8 @@ pub struct WindowsPlatform {
     overlay: Option<OverlayHandle>,
     /// The captured game's monitor, for an overlay started later.
     monitor: isize,
+    /// The theme and the font, for the same.
+    look: Look,
     /// The GPU counters for the encoder's load: opened on the first reading;
     /// `Some(None)` when they cannot be.
     encoder_load: Option<Option<EncoderLoad>>,
@@ -179,6 +178,7 @@ impl WindowsPlatform {
             clock,
             overlay: None,
             monitor: 0,
+            look: Look::default(),
             encoder_load: None,
             app_windows: Mutex::default(),
             devices: Arc::default(),
@@ -258,18 +258,7 @@ impl WindowsPlatform {
 
 /// Shows `clip` selected in Explorer (the overlay's card, clicked).
 fn reveal(clip: &str) {
-    let args = HSTRING::from(format!("/select,\"{clip}\""));
-    // SAFETY: starts Explorer; every string outlives the call.
-    unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            w!("explorer.exe"),
-            &args,
-            None,
-            SW_SHOWNORMAL,
-        );
-    }
+    super::open::open("explorer.exe", &format!("/select,\"{clip}\""));
 }
 
 /// The user's Videos folder joined with `Glint`, the default clip root.
@@ -521,11 +510,20 @@ impl Platform for WindowsPlatform {
     }
 
     fn open_folder(&mut self, path: &Path) {
-        let path = HSTRING::from(path.as_os_str());
-        // SAFETY: opens a folder in Explorer; all strings outlive the call.
-        unsafe {
-            ShellExecuteW(None, w!("open"), &path, None, None, SW_SHOWNORMAL);
-        }
+        super::open::open(path, "");
+    }
+
+    fn copy_file(&mut self, path: PathBuf) {
+        let owner = self.hwnd;
+        // On a thread of its own: a program that hung after it copied something holds
+        // whoever asks for the clipboard.
+        let _ = std::thread::Builder::new()
+            .name("glint-clipboard".into())
+            .spawn(move || {
+                if let Err(error) = glint_share::win::copy_files(owner, &[path]) {
+                    tracing::warn!(%error, "the clip is not on the clipboard");
+                }
+            });
     }
 
     fn open_app(&mut self, show: Show) {
@@ -558,6 +556,10 @@ impl Platform for WindowsPlatform {
         videos_root()
     }
 
+    fn last_clips_root(&self) -> PathBuf {
+        glint_core::paths::data_dir()
+    }
+
     fn profiles_path(&self) -> PathBuf {
         glint_core::paths::profiles_file()
     }
@@ -573,6 +575,14 @@ impl Platform for WindowsPlatform {
     fn overlay(&mut self, event: OverlayEvent) {
         if let Some(overlay) = &self.overlay {
             overlay.send(Command::Event(event));
+        }
+    }
+
+    fn look(&mut self, look: &Look) {
+        self.look = look.clone();
+        glint_overlay::tray_window::wear(look);
+        if let Some(overlay) = &self.overlay {
+            overlay.send(Command::Look(Box::new(look.clone())));
         }
     }
 
@@ -605,7 +615,7 @@ impl Platform for WindowsPlatform {
                 Action::Reveal(clip) => reveal(&clip),
             });
             self.overlay = OverlayHandle::start(
-                Tokens::builtin(),
+                self.look.clone(),
                 Arc::clone(&self.clock),
                 settings.clone(),
                 reduced,

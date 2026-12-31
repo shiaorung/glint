@@ -1,4 +1,4 @@
-//! The service's hidden window. It owns the tray icon and the global hotkeys
+//! The service's hidden window. It hears the tray icon and the global hotkeys
 //! (`RegisterHotKey`, no keyboard hooks), opens the tray's menu, and once
 //! a second reads the foreground window and the config file's timestamp. Everything
 //! it learns goes to the control loop as events.
@@ -10,9 +10,9 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use glint_core::clock::Clock;
+use glint_core::clock::{Clock, Timestamp};
 use glint_core::config::Config;
 use glint_core::hotkey::Hotkey;
 use glint_core::ipc::HotkeyAction;
@@ -21,17 +21,14 @@ use glint_core::schema::load;
 use glint_core::tokens::Tokens;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
     UnregisterHotKey,
 };
-use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
-    NOTIFY_ICON_MESSAGE, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
-};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, GetMessageW,
-    HICON, KillTimer, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageTime, GetMessageW,
+    KillTimer, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
     SetTimer, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY,
     WM_ENDSESSION, WM_HOTKEY, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
@@ -44,7 +41,8 @@ use glint_overlay::window::system_reduced_motion;
 
 use crate::logic::watch::Watch;
 use crate::service::{Event, TrayCommand, TrayState};
-use crate::win::{detect, icon};
+use crate::win::detect;
+use crate::win::tray::Tray;
 
 /// Tray icon callbacks.
 const WM_TRAY: u32 = WM_APP + 1;
@@ -59,7 +57,6 @@ pub const WM_OVERLAY_RETARGET: u32 = WM_APP + 5;
 
 const TIMER_POLL: usize = 1;
 const POLL_MS: u32 = 1000;
-const TRAY_ID: u32 = 1;
 /// `NIN_SELECT` and `NIN_KEYSELECT` (`WM_USER` and `WM_USER + 1`).
 const NIN_SELECT: u32 = 0x400;
 const NIN_KEYSELECT: u32 = 0x401;
@@ -87,7 +84,7 @@ impl Shared {
     }
 
     /// Waits up to `timeout` for the control loop to finish.
-    fn wait_stopped(&self, timeout: std::time::Duration) {
+    fn wait_stopped(&self, timeout: Duration) {
         if let Ok(guard) = self.stopped.0.lock() {
             let _ = self
                 .stopped
@@ -102,13 +99,9 @@ struct State {
     events: Sender<Event>,
     clock: Arc<dyn Clock>,
     shared: Arc<Shared>,
-    tokens: Tokens,
-    icon: Option<HICON>,
-    /// Whether the icon was drawn for a light taskbar.
-    light: bool,
+    tray: Tray,
     /// Whether Windows' animation effects were off when last looked at.
     reduced: bool,
-    placed: Placed,
     tray_state: TrayState,
     taskbar_created: u32,
     detector: detect::Detector,
@@ -188,11 +181,8 @@ pub fn create(
             events,
             clock,
             shared,
-            tokens: Tokens::builtin(),
-            icon: None,
-            light: false,
+            tray: Tray::start(hwnd, WM_TRAY, Tokens::builtin()),
             reduced: system_reduced_motion(),
-            placed: Placed::default(),
             tray_state: TrayState::Idle,
             taskbar_created,
             detector: detect::Detector::default(),
@@ -201,7 +191,6 @@ pub fn create(
             profiles,
         });
     });
-    with_state(|s| s.add_tray());
     // SAFETY: a timer on our own window.
     unsafe { SetTimer(Some(hwnd), TIMER_POLL, POLL_MS, None) };
     Ok(hwnd)
@@ -261,73 +250,6 @@ impl State {
         let _ = self.events.send(event);
     }
 
-    fn notify_data(&self) -> NOTIFYICONDATAW {
-        let mut data = NOTIFYICONDATAW {
-            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-            hWnd: self.hwnd,
-            uID: TRAY_ID,
-            uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP,
-            uCallbackMessage: WM_TRAY,
-            hIcon: self.icon.unwrap_or_default(),
-            ..Default::default()
-        };
-        for (dst, src) in data
-            .szTip
-            .iter_mut()
-            .zip(glint_ui::strings::APP_NAME.encode_utf16())
-        {
-            *dst = src;
-        }
-        data
-    }
-
-    fn refresh_icon(&mut self) {
-        self.light = icon::light_taskbar();
-        let fresh = icon::create(&self.tokens, self.tray_state, self.light);
-        if let Some(old) = std::mem::replace(&mut self.icon, fresh) {
-            // SAFETY: the old icon is ours and no longer shown after the modify below.
-            let _ = unsafe { DestroyIcon(old) };
-        }
-    }
-
-    fn add_tray(&mut self) {
-        self.refresh_icon();
-        let mut data = self.notify_data();
-        let there = place(|message| {
-            if message == NIM_SETVERSION {
-                data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-            }
-            // SAFETY: `data` describes our window and icon.
-            unsafe { Shell_NotifyIconW(message, &data) }.as_bool()
-        });
-        self.placed.tried(there);
-        if !there {
-            tracing::warn!("the taskbar did not take the tray icon");
-        }
-    }
-
-    fn set_tray(&mut self, state: TrayState) {
-        self.tray_state = state;
-        self.refresh_icon();
-        if self.placed.there() {
-            let data = self.notify_data();
-            // SAFETY: as in `add_tray`.
-            let there = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) }.as_bool();
-            self.placed.tried(there);
-        }
-    }
-
-    fn remove_tray(&mut self) {
-        let data = self.notify_data();
-        // SAFETY: removes our icon; then frees it.
-        unsafe {
-            let _ = Shell_NotifyIconW(NIM_DELETE, &data);
-            if let Some(icon) = self.icon.take() {
-                let _ = DestroyIcon(icon);
-            }
-        }
-    }
-
     fn register_hotkeys(&mut self) {
         let wanted = self
             .shared
@@ -357,9 +279,6 @@ impl State {
     }
 
     fn poll(&mut self) {
-        if self.placed.due() {
-            self.add_tray();
-        }
         // Sent every tick, changed or not: the control loop also uses it to notice a
         // captured window that is gone while the user stays in another app.
         let window = self.detector.foreground();
@@ -384,13 +303,15 @@ impl State {
     fn hotkey(&mut self, id: usize) {
         let key = self.hotkeys.iter().find(|(a, _)| *a as usize == id);
         if let Some((action, _)) = key.copied() {
-            self.act(action);
+            // SAFETY: plain reads of this thread's message time and of Windows' clock,
+            // both ms since the start.
+            let (sent, now) = unsafe { (GetMessageTime(), GetTickCount()) };
+            self.act(action, pressed(self.clock.now(), now, sent as u32));
         }
     }
 
-    /// `action` now, with the window focused at this moment, as a hotkey press.
-    fn act(&mut self, action: HotkeyAction) {
-        let at = self.clock.now();
+    /// `action` as pressed `at`, with the window focused at this moment.
+    fn act(&mut self, action: HotkeyAction, at: Timestamp) {
         let focused = self.detector.foreground();
         let _ = self.events.send(Event::Hotkey {
             action,
@@ -400,47 +321,13 @@ impl State {
     }
 }
 
-/// Whether the tray holds the icon, and when to try again while it does not. At
-/// sign-in a busy taskbar takes no icon, and nothing says when it would.
-#[derive(Debug, Default)]
-struct Placed {
-    /// Polls left until the next try, and how many that wait has in all.
-    waits: Option<(u32, u32)>,
-}
-
-impl Placed {
-    /// The longest wait between two tries, in polls: each may hold this thread, and the
-    /// hotkeys with it, for as long as the taskbar does not answer.
-    const LONGEST: u32 = 60;
-
-    fn there(&self) -> bool {
-        self.waits.is_none()
-    }
-
-    /// After a try: `there` when the tray took it. Each one that fails doubles the
-    /// wait.
-    fn tried(&mut self, there: bool) {
-        let before = self.waits.map_or(0, |(_, before)| before);
-        let next = (before * 2).clamp(1, Self::LONGEST);
-        self.waits = (!there).then_some((next, next));
-    }
-
-    /// One poll: whether to try now.
-    fn due(&mut self) -> bool {
-        let Some((left, _)) = &mut self.waits else {
-            return false;
-        };
-        *left = left.saturating_sub(1);
-        *left == 0
-    }
-}
-
-/// Puts the icon in the tray; `call` is one message about it and whether the taskbar
-/// took it. An add it was too slow to answer may have gone through all the same: the
-/// icon then takes a change, and no second add. Without the version its clicks come in
-/// a form this window does not read.
-fn place(mut call: impl FnMut(NOTIFY_ICON_MESSAGE) -> bool) -> bool {
-    (call(NIM_MODIFY) || call(NIM_ADD)) && call(NIM_SETVERSION)
+/// When a message `sent` at one of Windows' ticks was, if it is `tick` and `now` now: a
+/// press waits while this thread is busy, and a save ends at the press.
+fn pressed(now: Timestamp, tick: u32, sent: u32) -> Timestamp {
+    // The two may be read a tick apart: never one of the future.
+    let waited = u64::try_from(tick.wrapping_sub(sent) as i32).unwrap_or(0);
+    let waited = Duration::from_millis(waited);
+    Timestamp::ZERO + now.saturating_since(Timestamp::ZERO).saturating_sub(waited)
 }
 
 /// What the tray's menu said, as the control loop hears it.
@@ -512,7 +399,7 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             LRESULT(0)
         }
         WM_OVERLAY_RETARGET => {
-            with_state(|s| s.act(HotkeyAction::Retarget));
+            with_state(|s| s.act(HotkeyAction::Retarget, s.clock.now()));
             LRESULT(0)
         }
         WM_TRAY => {
@@ -529,18 +416,13 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     let menu = with_state(|s| {
                         s.send(Event::Tray(TrayCommand::Opened));
                         let paused = s.tray_state == TrayState::Paused;
-                        (
-                            paused,
-                            s.tokens.clone(),
-                            Arc::clone(&s.clock),
-                            s.events.clone(),
-                        )
+                        (paused, Arc::clone(&s.clock), s.events.clone())
                     });
-                    if let Some((paused, tokens, clock, events)) = menu {
+                    if let Some((paused, clock, events)) = menu {
                         let heard = move |out: Out| {
                             let _ = events.send(Event::Tray(command(out)));
                         };
-                        tray_window::open(anchor, paused, tokens, clock, Box::new(heard));
+                        tray_window::open(anchor, paused, clock, Box::new(heard));
                     }
                 }
                 // NIN_SELECT and NIN_KEYSELECT: a click or Enter on the icon opens
@@ -556,7 +438,8 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             with_state(|s| {
                 let state = s.shared.tray.lock().ok().and_then(|t| *t);
                 if let Some(state) = state {
-                    s.set_tray(state);
+                    s.tray_state = state;
+                    s.tray.show(state);
                 }
             });
             LRESULT(0)
@@ -573,7 +456,7 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                 Arc::clone(&s.shared)
             });
             if let Some(shared) = shared {
-                shared.wait_stopped(std::time::Duration::from_secs(5));
+                shared.wait_stopped(Duration::from_secs(5));
             }
             LRESULT(0)
         }
@@ -585,7 +468,7 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         }
         WM_QUIT_SHELL => {
             with_state(|s| {
-                s.remove_tray();
+                s.tray.close();
                 // SAFETY: our own timer.
                 let _ = unsafe { KillTimer(Some(s.hwnd), TIMER_POLL) };
             });
@@ -606,13 +489,9 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
 fn told_all(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     with_state(|s| {
         if s.taskbar_created != 0 && msg == s.taskbar_created {
-            // Explorer restarted: the tray is empty again.
-            s.add_tray();
+            s.tray.again();
         } else if msg == WM_SETTINGCHANGE {
-            // The taskbar went light or dark: the icon would be lost on it.
-            if s.light != icon::light_taskbar() {
-                s.set_tray(s.tray_state);
-            }
+            s.tray.themed();
             let reduced = system_reduced_motion();
             if s.reduced != reduced {
                 s.reduced = reduced;
@@ -626,7 +505,8 @@ fn told_all(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
 
 #[cfg(test)]
 mod tests {
-    use super::{NIM_ADD, NIM_MODIFY, NIM_SETVERSION, Placed, place, regrant};
+    use super::{pressed, regrant};
+    use glint_core::clock::Timestamp;
     use glint_core::hotkey::Hotkey;
     use glint_core::ipc::HotkeyAction::{self, Marker, Retarget, Save};
     use std::cell::RefCell;
@@ -671,73 +551,15 @@ mod tests {
         Hotkey::parse(text).expect("a hotkey")
     }
 
-    /// A taskbar that answers `slow` messages too late, though it does as they say, and
-    /// what it holds: the icon, and whether it knows the version.
-    #[derive(Default)]
-    struct Tray {
-        slow: u32,
-        icon: bool,
-        version: bool,
-    }
-
-    impl Tray {
-        fn try_place(&mut self) -> bool {
-            place(|message| {
-                let took = match message {
-                    NIM_ADD if !self.icon => {
-                        self.icon = true;
-                        true
-                    }
-                    NIM_MODIFY => self.icon,
-                    NIM_SETVERSION => {
-                        self.version = self.icon;
-                        self.icon
-                    }
-                    _ => false,
-                };
-                let late = self.slow > 0;
-                self.slow = self.slow.saturating_sub(1);
-                took && !late
-            })
-        }
-    }
-
+    /// Windows' ticks start over after 49 days.
     #[test]
-    fn an_icon_the_taskbar_was_too_busy_for_is_put_there_later() {
-        for slow in 0..10 {
-            let mut tray = Tray {
-                slow,
-                ..Tray::default()
-            };
-            let mut placed = Placed::default();
-            placed.tried(tray.try_place());
-            for _ in 0..60 {
-                if placed.due() {
-                    placed.tried(tray.try_place());
-                }
-            }
-            assert!(tray.icon && tray.version && placed.there(), "{slow}");
-        }
-    }
-
-    #[test]
-    fn tries_grow_further_apart_and_stop_once_it_is_there() {
-        let mut placed = Placed::default();
-        assert!(!placed.due(), "there at first");
-        placed.tried(false);
-        let mut tried = Vec::new();
-        for poll in 1..=200 {
-            if placed.due() {
-                tried.push(poll);
-                placed.tried(false);
-            }
-        }
-        assert_eq!(tried, [1, 3, 7, 15, 31, 63, 123, 183]);
-        placed.tried(true);
-        assert!((0..100).all(|_| !placed.due()));
-        // The taskbar lost it: soon again.
-        placed.tried(false);
-        assert!(placed.due());
+    fn a_press_is_when_it_was_made_not_when_it_is_heard() {
+        let at = |s: u64| Timestamp::from_nanos(s * 1_000_000_000);
+        assert_eq!(pressed(at(100), 50_000, 50_000), at(100));
+        assert_eq!(pressed(at(100), 50_000, 43_000), at(93));
+        assert_eq!(pressed(at(100), 2_000, u32::MAX - 4_999), at(93));
+        assert_eq!(pressed(at(5), 50_000, 43_000), at(0));
+        assert_eq!(pressed(at(100), 50_000, 50_015), at(100));
     }
 
     #[test]

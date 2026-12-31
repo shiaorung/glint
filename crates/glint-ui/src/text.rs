@@ -7,7 +7,8 @@
 //! Runs are shaped at physical pixels (`size * scale`), so glyphs stay crisp at any
 //! display scale. [`Fonts::embedded`] knows only the embedded face, so snapshots are
 //! the same on every OS; [`Fonts::with_system`] adds the system's fonts as fallback,
-//! for game names in other scripts.
+//! for game names in other scripts, and sets the words in the family the user chose
+//! ([`FAMILIES`]) where this PC has it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,6 +23,38 @@ use serde::Serialize;
 pub const FAMILY: &str = "Inter";
 /// The data labels' family name.
 pub const MONO_FAMILY: &str = "Geist Mono";
+
+/// The families offered for the app's words: Glint's own two, then those a PC may have
+/// that read well small on a screen, the ones someone installed before Windows' own.
+const FAMILIES: [&str; 25] = [
+    FAMILY,
+    MONO_FAMILY,
+    "Atkinson Hyperlegible",
+    "IBM Plex Sans",
+    "JetBrains Mono",
+    "Lato",
+    "Montserrat",
+    "Nunito",
+    "Open Sans",
+    "OpenDyslexic",
+    "Poppins",
+    "Roboto",
+    "Rubik",
+    "Work Sans",
+    "Segoe UI",
+    "Aptos",
+    "Bahnschrift",
+    "Calibri",
+    "Century Gothic",
+    "Trebuchet MS",
+    "Verdana",
+    "Georgia",
+    "Comic Sans MS",
+    "Consolas",
+    "Cascadia Mono",
+];
+/// The most offered at once: what a menu shows whole in the smallest window.
+pub const MOST_OFFERED: usize = 16;
 
 const LIGHT: &[u8] = include_bytes!("../fonts/Inter-Light.ttf");
 const MONO: &[u8] = include_bytes!("../fonts/GeistMono-Medium.ttf");
@@ -102,6 +135,55 @@ impl Weight {
     }
 }
 
+/// The family the user chose, in place of Glint's own.
+#[derive(Clone, Debug)]
+struct Chosen {
+    family: &'static str,
+    /// The weight it has nearest each of [`Weight::ALL`]: one it has not would be
+    /// looked for in every other family.
+    weights: [cosmic_text::Weight; Weight::ALL.len()],
+    /// The letters its regular face has, in runs from a first to a last.
+    letters: Vec<(u32, u32)>,
+    /// Its size, a share of the size asked for: a wide face is set smaller, so words
+    /// take no more room than they do in Glint's own.
+    fit: f32,
+}
+
+impl Chosen {
+    fn has(&self, c: char) -> bool {
+        let c = u32::from(c);
+        let at = self.letters.partition_point(|(first, _)| *first <= c);
+        at > 0 && c <= self.letters[at - 1].1
+    }
+}
+
+/// Every letter `face` has, in runs from a first to a last, ascending.
+fn letters(face: &ttf_parser::Face<'_>) -> Vec<(u32, u32)> {
+    let mut all = Vec::new();
+    for table in face.tables().cmap.into_iter().flat_map(|c| c.subtables) {
+        if table.is_unicode() {
+            table.codepoints(|c| all.push(c));
+        }
+    }
+    all.sort_unstable();
+    all.dedup();
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for c in all {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == c => *last = c,
+            _ => runs.push((c, c)),
+        }
+    }
+    runs
+}
+
+/// What a family's width is measured on: letters, a figure and marks as the app has
+/// them.
+const MEASURE: &str = "Settings Quality 1080p 0:30 Hamburgefonstiv";
+/// The least a wide family is set at, a share of the size asked for: smaller, it
+/// would not be read.
+const LEAST_FIT: f32 = 0.8;
+
 /// One glyph of a run, at its pen position in physical pixels from the run's
 /// top-left corner (the baseline is inside).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,6 +216,10 @@ pub struct TextRun {
     pub glyphs: Vec<PlacedGlyph>,
 }
 
+/// How far from the size it was shaped for a run may be drawn and still have its glyphs
+/// land on whole pixels.
+pub const SHAPED_FOR: f32 = 1e-3;
+
 /// A glyph's coverage: one byte per pixel, `left`/`top` from the pen position (top
 /// is up from the baseline).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +241,14 @@ pub struct Fonts {
     system: FontSystem,
     swash: SwashCache,
     masks: HashMap<CacheKey, Option<Arc<GlyphMask>>>,
+    chosen: Option<Arc<Chosen>>,
+    offered: Vec<&'static str>,
+}
+
+impl std::fmt::Debug for Fonts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Fonts({})", self.family())
+    }
 }
 
 impl Fonts {
@@ -164,14 +258,74 @@ impl Fonts {
     }
 
     /// The embedded face first, then the system's fonts as fallback: on Windows
-    /// those of [`SYSTEM`] alone.
-    pub fn with_system() -> Self {
+    /// those of [`SYSTEM`] alone. Words are set in `family`, where it is one of
+    /// [`FAMILIES`] and this PC has it.
+    pub fn with_system(family: &str) -> Self {
         let mut db = embedded_db();
         db.load_system_fonts();
+        let offered = |f: &&'static str| upright(&db, f).next().is_some();
+        let offered = FAMILIES.into_iter().filter(offered);
+        let offered = offered.take(MOST_OFFERED).collect();
         if cfg!(windows) {
-            keep_fallbacks(&mut db);
+            keep_fallbacks(&mut db, family);
         }
-        Self::with_db(db)
+        let mut fonts = Self::with_db(db);
+        fonts.offered = offered;
+        fonts.choose(family);
+        fonts
+    }
+
+    /// Which of [`FAMILIES`] this PC has, in their order.
+    pub fn offered(&self) -> &[&'static str] {
+        &self.offered
+    }
+
+    /// The family words are set in.
+    pub fn family(&self) -> &'static str {
+        self.chosen.as_ref().map_or(FAMILY, |c| c.family)
+    }
+
+    /// Sets words in `family`, or in Glint's own where it is not one offered or not
+    /// here.
+    fn choose(&mut self, family: &str) {
+        self.chosen = None;
+        let Some(family) = FAMILIES.into_iter().find(|f| *f == family && *f != FAMILY) else {
+            return;
+        };
+        let faces: Vec<(fontdb::ID, cosmic_text::Weight)> = upright(self.system.db(), family)
+            .map(|f| (f.id, f.weight))
+            .collect();
+        let nearest = |to: cosmic_text::Weight| {
+            let near = |(_, w): &&(fontdb::ID, cosmic_text::Weight)| w.0.abs_diff(to.0);
+            faces.iter().min_by_key(near).copied()
+        };
+        let Some((regular, _)) = nearest(cosmic_text::Weight::NORMAL) else {
+            return;
+        };
+        let read = |data: &[u8], index: u32| {
+            let face = ttf_parser::Face::parse(data, index).ok()?;
+            Some(letters(&face))
+        };
+        let Some(letters) = self.system.db().with_face_data(regular, read).flatten() else {
+            return;
+        };
+        let own = self.width_of(MEASURE);
+        let mut chosen = Chosen {
+            family,
+            weights: Weight::ALL.map(|w| nearest(w.css()).map_or(w.css(), |(_, w)| w)),
+            letters,
+            fit: 1.0,
+        };
+        self.chosen = Some(Arc::new(chosen.clone()));
+        chosen.fit = (own / self.width_of(MEASURE).max(1.0)).clamp(LEAST_FIT, 1.0);
+        self.chosen = Some(Arc::new(chosen));
+    }
+
+    /// How wide `text` is at its widest weight, at a size large enough to tell.
+    fn width_of(&mut self, text: &str) -> f32 {
+        let weights = [Weight::Regular, Weight::Medium, Weight::SemiBold];
+        let widths = weights.map(|w| self.layout(text, 100.0, w, 1.0, 1.0).width);
+        widths.into_iter().fold(0.0, f32::max)
     }
 
     /// Uses every weight once, and looks up the system's faces beside each: the first
@@ -188,6 +342,8 @@ impl Fonts {
             system: FontSystem::new_with_locale_and_db("en-US".into(), db),
             swash: SwashCache::new(),
             masks: HashMap::new(),
+            chosen: None,
+            offered: vec![FAMILY, MONO_FAMILY],
         }
     }
 
@@ -215,8 +371,10 @@ impl Fonts {
         scale: f32,
         tracking: f32,
     ) -> TextRun {
-        let px = size * scale;
-        let metrics = Metrics::new(px, px * line);
+        let whole = size * scale;
+        let chosen = self.chosen.clone().filter(|_| weight != Weight::Mono);
+        let px = whole * chosen.as_ref().map_or(1.0, |c| c.fit);
+        let metrics = Metrics::new(px, whole * line);
         let mut attrs = Attrs::new();
         if weight != Weight::Mono {
             attrs = attrs.font_features(tabular());
@@ -224,7 +382,7 @@ impl Fonts {
         if tracking != 0.0 {
             attrs = attrs.letter_spacing(tracking);
         }
-        let buffer = self.shape(text, weight, attrs, metrics);
+        let buffer = self.shape(text, weight, attrs, metrics, chosen.as_deref());
         let mut glyphs = Vec::new();
         let mut width = 0.0f32;
         for run in buffer.layout_runs() {
@@ -255,13 +413,24 @@ impl Fonts {
     /// `text` shaped in `weight`, the letters its face has not in the system's
     /// nearest: asked for a weight the system's face for their script does not come
     /// in, every face would be read in turn until one had them.
-    fn shape(&mut self, text: &str, weight: Weight, attrs: Attrs, metrics: Metrics) -> Buffer {
+    fn shape(
+        &mut self,
+        text: &str,
+        weight: Weight,
+        attrs: Attrs,
+        metrics: Metrics,
+        chosen: Option<&Chosen>,
+    ) -> Buffer {
         let mut buffer = Buffer::new(&mut self.system, metrics);
         buffer.set_size(None, None);
-        let attrs = attrs
-            .family(Family::Name(weight.family()))
-            .weight(weight.css());
-        let parts = parts(text, weight);
+        let (family, css) = chosen.map_or((weight.family(), weight.css()), |c| {
+            (c.family, c.weights[weight as usize])
+        });
+        let attrs = attrs.family(Family::Name(family)).weight(css);
+        let parts = match chosen {
+            Some(c) => parts(text, |letter| c.has(letter)),
+            None => own_parts(text, weight),
+        };
         if parts.iter().all(|(_, covered)| *covered) {
             buffer.set_text(text, &attrs, Shaping::Advanced, None);
         } else {
@@ -463,7 +632,8 @@ impl Fonts {
             Weight::Regular
         };
         let metrics = Metrics::new(px, px * CAPTION_LINE);
-        let buffer = self.shape(&caption.words, weight, Attrs::new(), metrics);
+        // Always in Glint's own: what is in a clip does not change with a setting.
+        let buffer = self.shape(&caption.words, weight, Attrs::new(), metrics, None);
         let mut glyphs = Vec::new();
         let mut width = 0.0f32;
         let mut lines = Vec::new();
@@ -643,12 +813,25 @@ const SYSTEM: &[&str] = &[
     "Yu Gothic",
 ];
 
-/// Leaves in `db` the embedded faces, and of [`SYSTEM`] the weights asked for
-/// ([`Weight::beside`]).
-fn keep_fallbacks(db: &mut fontdb::Database) {
+/// The upright faces of `family` in `db`, at their usual width.
+fn upright<'a>(
+    db: &'a fontdb::Database,
+    family: &'a str,
+) -> impl Iterator<Item = &'a fontdb::FaceInfo> {
+    db.faces().filter(move |f| {
+        f.style == fontdb::Style::Normal
+            && f.stretch == fontdb::Stretch::Normal
+            && f.families.iter().any(|(name, _)| name == family)
+    })
+}
+
+/// Leaves in `db` the embedded faces, `family`, and of [`SYSTEM`] the weights asked
+/// for ([`Weight::beside`]).
+fn keep_fallbacks(db: &mut fontdb::Database, family: &str) {
     let kept = |face: &fontdb::FaceInfo| {
         let mut families = face.families.iter();
         matches!(face.source, fontdb::Source::Binary(_))
+            || face.families.iter().any(|(name, _)| name == family)
             || Weight::ALL.iter().any(|w| w.beside() == face.weight)
                 && families.any(|(name, _)| SYSTEM.contains(&name.as_str()))
     };
@@ -675,22 +858,27 @@ fn joins(c: char) -> bool {
 /// What joins two emoji into one.
 const JOINER: char = '\u{200d}';
 
-/// `text` in runs of letters `weight`'s face has, or has not (`false`); a letter is
-/// never parted from what joins it.
-fn parts(text: &str, weight: Weight) -> Vec<(&str, bool)> {
+/// [`parts`] by `weight`'s embedded face.
+fn own_parts(text: &str, weight: Weight) -> Vec<(&str, bool)> {
+    match ttf_parser::Face::parse(weight.face(), 0) {
+        Ok(face) => parts(text, |c| face.glyph_index(c).is_some()),
+        Err(_) => vec![(text, true)],
+    }
+}
+
+/// `text` in runs of letters the face has, as `has` says, or has not (`false`); a
+/// letter is never parted from what joins it. Every face has all of ASCII.
+fn parts(text: &str, has: impl Fn(char) -> bool) -> Vec<(&str, bool)> {
     if text.is_ascii() {
         return vec![(text, true)];
     }
-    let Ok(face) = ttf_parser::Face::parse(weight.face(), 0) else {
-        return vec![(text, true)];
-    };
     // Each letter with what joins it: where it starts, and whether the face has it.
     let mut letters: Vec<(usize, bool)> = Vec::new();
     let mut joined = false;
     for (at, c) in text.char_indices() {
         // What only shapes the letter before it need not be in the face.
-        let has = c.is_control() || matches!(c, '\u{200c}'..=JOINER | '\u{fe00}'..='\u{fe0f}');
-        let has = has || face.glyph_index(c).is_some();
+        let shapes = c.is_control() || matches!(c, '\u{200c}'..=JOINER | '\u{fe00}'..='\u{fe0f}');
+        let has = shapes || has(c);
         match letters.last_mut() {
             Some((_, all)) if joined || joins(c) => *all &= has,
             _ => letters.push((at, has)),
@@ -723,6 +911,61 @@ fn embedded_db() -> fontdb::Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Words in another family: in its own letters, no wider than in Glint's, a
+    /// letter it has not from beside it, and a clip's words as they always were.
+    #[test]
+    fn a_chosen_family_sets_the_words_and_fits_where_glint_s_own_did() {
+        let words = "Quality 1080p \u{2605} Settings";
+        let mut own = Fonts::embedded();
+        let mut fonts = Fonts::embedded();
+        fonts.choose(MONO_FAMILY);
+        assert_eq!(fonts.family(), MONO_FAMILY);
+        let lay = |f: &mut Fonts, text: &str, w| f.layout(text, 14.0, w, 1.25, 1.0);
+        for weight in Weight::ALL {
+            let (a, b) = (lay(&mut own, words, weight), lay(&mut fonts, words, weight));
+            assert_eq!(a.height, b.height);
+            assert_eq!(a.glyphs == b.glyphs, weight == Weight::Mono, "{weight:?}");
+        }
+        for text in ["Settings", "Keyframe interval", "After a game", "0:30"] {
+            let (a, b) = (own.width_of(text), fonts.width_of(text));
+            assert!(b <= a * 1.12, "{text}: {b} past {a}");
+        }
+        let title = Caption::title("Ace");
+        assert_eq!(own.caption(&title, 64), fonts.caption(&title, 64));
+        // Glint's own again, and for a family that is not here or not offered.
+        for name in [FAMILY, "", "Wingdings", "OpenDyslexic"] {
+            fonts.choose(name);
+            assert_eq!(fonts.family(), FAMILY, "{name}");
+            assert_eq!(
+                lay(&mut own, words, Weight::Regular),
+                lay(&mut fonts, words, Weight::Regular)
+            );
+        }
+    }
+
+    #[test]
+    fn a_face_s_letters_are_told_from_those_it_has_not() {
+        let face = ttf_parser::Face::parse(REGULAR, 0).expect("a face");
+        let chosen = Chosen {
+            family: FAMILY,
+            weights: Weight::ALL.map(Weight::css),
+            letters: letters(&face),
+            fit: 1.0,
+        };
+        for c in [
+            'A',
+            'z',
+            '0',
+            '\u{e9}',
+            '\u{416}',
+            '\u{4e00}',
+            '\u{1f600}',
+            '\u{0}',
+        ] {
+            assert_eq!(chosen.has(c), face.glyph_index(c).is_some(), "{c:?}");
+        }
+    }
 
     fn caption(words: &str) -> Caption {
         Caption {
@@ -936,7 +1179,7 @@ mod tests {
             ("Party Letters", 400, 'a', 'z'),
         ];
         let mut db = system(dir.path(), &faces);
-        keep_fallbacks(&mut db);
+        keep_fallbacks(&mut db, "Calibri");
         let mut fonts = Fonts::with_db(db);
         fonts.warm();
         fonts.layout("Win \u{1fae9}", 15.0, Weight::SemiBold, 1.25, 1.0);
@@ -974,10 +1217,10 @@ mod tests {
     fn a_letter_keeps_what_joins_it() {
         let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
         let semi = Weight::SemiBold;
-        assert_eq!(parts("Clutch 1v5", semi), [("Clutch 1v5", true)]);
-        assert_eq!(parts("Café 1v5", semi), [("Café 1v5", true)]);
+        assert_eq!(own_parts("Clutch 1v5", semi), [("Clutch 1v5", true)]);
+        assert_eq!(own_parts("Café 1v5", semi), [("Café 1v5", true)]);
         assert_eq!(
-            parts(&format!("us {family} 1\u{fe0f}\u{20e3}!"), semi),
+            own_parts(&format!("us {family} 1\u{fe0f}\u{20e3}!"), semi),
             [
                 ("us ", true),
                 (family, false),
@@ -986,8 +1229,8 @@ mod tests {
                 ("!", true)
             ]
         );
-        assert_eq!(parts("e\u{301}", semi), [("e\u{301}", true)]);
-        assert_eq!(parts("", semi), [("", true)]);
+        assert_eq!(own_parts("e\u{301}", semi), [("e\u{301}", true)]);
+        assert_eq!(own_parts("", semi), [("", true)]);
     }
 
     #[test]
@@ -1068,7 +1311,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn two_faces_are_told_apart() {
-        let mut fonts = Fonts::with_system();
+        let mut fonts = Fonts::with_system(FAMILY);
         let mut drawn = |face: &str| {
             let run = fonts.layout(face, 20.0, Weight::Regular, 1.25, 1.0);
             let glyph = run.glyphs.first().expect("a glyph").key;

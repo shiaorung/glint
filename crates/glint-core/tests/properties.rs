@@ -1575,6 +1575,7 @@ mod ipc {
             Just(Request::Library),
             ".{0,40}".prop_map(Request::DebugEvent),
             Just(Request::PreviewOverlay),
+            Just(Request::LendKeys),
         ]
     }
 
@@ -1703,6 +1704,7 @@ mod arrangement {
                 kind: if export { Kind::Export } else { Kind::Clip },
                 favorites,
                 text: text.into(),
+                among: None,
             })
     }
 

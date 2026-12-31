@@ -79,11 +79,26 @@ pub fn game_folder(root: &Path, game: &str) -> PathBuf {
 /// Paths for a clip taken at `time` in `folder`. `attempt` 0 is the plain name;
 /// later attempts add `_2`, `_3`, ... for clips saved within the same second.
 pub fn clip_paths(folder: &Path, time: &CivilTime, attempt: u32) -> ClipPaths {
+    let stem = stem(time, attempt);
+    ClipPaths::beside(folder.join(format!("{stem}.mp4")), folder, &stem)
+}
+
+/// Where a game's pictures go: `Screenshots\<game>` under the root.
+pub fn screenshot_folder(root: &Path, game: &str) -> PathBuf {
+    root.join("Screenshots").join(folder_name(game))
+}
+
+/// The picture taken at `time`, named as a clip is.
+pub fn screenshot_path(folder: &Path, time: &CivilTime, attempt: u32) -> PathBuf {
+    folder.join(format!("{}.png", stem(time, attempt)))
+}
+
+fn stem(time: &CivilTime, attempt: u32) -> String {
     let mut stem = time.file_stem();
     if attempt > 0 {
         stem.push_str(&format!("_{}", attempt + 1));
     }
-    ClipPaths::beside(folder.join(format!("{stem}.mp4")), folder, &stem)
+    stem
 }
 
 /// A game name made safe as one folder name on Windows: no reserved characters or

@@ -94,6 +94,7 @@ fn waits(request: &Request) -> bool {
             | Request::Preview { .. }
             | Request::Levels
             | Request::PreviewOverlay
+            | Request::LendKeys
             | Request::Save { .. }
     )
 }

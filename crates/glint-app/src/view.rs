@@ -24,6 +24,7 @@ use crate::field::Field;
 use crate::presence::{Open, Slot};
 use crate::studio_view::{self, StudioLayout};
 use crate::system_view::{self, SystemLayout};
+use crate::tour::stage;
 use crate::widgets::{self, MenuLayout};
 
 /// What a point on the window is.
@@ -155,6 +156,24 @@ pub enum Target {
     Folder,
     /// Finish a first-run step.
     Confirm,
+    /// Past what the welcome only says and asks.
+    Skip,
+    /// Back to what the welcome showed before.
+    Back,
+    /// A chapter of the guide.
+    Chapter(crate::tour::steps::Chapter),
+    /// The guide's save keys.
+    Press,
+    /// The copy of Glint in the guide: what is done on it is done there.
+    Practice,
+    /// The welcome's recommendations as controls, or as a list again.
+    Edit,
+    /// An answer to one of the welcome's questions, by its place.
+    Answer(crate::advice::Question, usize),
+    /// What a recommended setting becomes, by its place in what it is offered at.
+    Become(crate::advice::Topic, usize),
+    /// The welcome's pages, opened again.
+    Guide,
     /// The overlay on or off.
     OverlayOn,
     /// The mini HUD on or off.
@@ -185,14 +204,20 @@ pub enum Target {
     Sorted(usize),
     /// The search's clear action, in the Island while a query is kept.
     SearchClear,
+    /// The review ended: the clips left in it are kept.
+    ReviewEnd,
     /// A clip's card (an index into the library's entries).
     Card(usize),
     /// A card's star.
     CardStar(usize),
+    /// A card's clip under review, kept.
+    CardKeep(usize),
     /// A card's delete.
     CardTrash(usize),
     /// A card's title, typed in place.
     CardRename(usize),
+    /// A tag for a card's clip, typed in place.
+    CardTag(usize),
     /// A card's clip, opened with where it goes chosen.
     CardShare(usize),
     /// A card's file on the clipboard: from its right-click menu.
@@ -299,8 +324,15 @@ pub enum Target {
     Send,
     /// A hotkey's keycap, to set it: its index in `system::HOTKEYS`.
     Bind(usize),
-    /// A save hotkey's length (0 the primary, 1 the secondary), to step it.
+    /// A save length, to step it: 0 the primary hotkey's, 1 the secondary's, then
+    /// [`crate::system::AFTER_LENGTH`] and each known game's own.
     Length(usize),
+    /// Whether a clip goes on after its press.
+    After,
+    /// Whether each game has its own save length.
+    PerGame,
+    /// Whether a saved clip goes on the clipboard.
+    CopySaved,
     /// The game's (0) or the mic's (1) track, on or off.
     TrackOn(usize),
     /// A System slider, at this place along it.
@@ -326,6 +358,8 @@ pub enum Target {
     Startup,
     /// The update check, on or off.
     UpdateCheck,
+    /// Whether Glint opens on the clips of the game played.
+    Review,
     /// The clean-up of old clips, on or off.
     CleanUp,
     /// Open the newer release's page.
@@ -338,6 +372,8 @@ pub enum Target {
     Logs,
     /// Lay the window out this way.
     Arrange(glint_core::config::Arrangement),
+    /// Dark, light, or as Windows is.
+    Appearance(glint_core::config::Appearance),
     /// How the Island opens: on a press or on hover.
     IslandOpens(glint_core::config::IslandOpens),
     /// When Studio's meters run: with focus, or always.
@@ -437,8 +473,10 @@ impl Target {
         match self {
             Target::Card(i)
             | Target::CardStar(i)
+            | Target::CardKeep(i)
             | Target::CardTrash(i)
             | Target::CardRename(i)
+            | Target::CardTag(i)
             | Target::CardShare(i)
             | Target::CardCopy(i)
             | Target::CardReveal(i) => Some(i),
@@ -451,8 +489,10 @@ impl Target {
         match self {
             Target::Card(_) => Target::Card(i),
             Target::CardStar(_) => Target::CardStar(i),
+            Target::CardKeep(_) => Target::CardKeep(i),
             Target::CardTrash(_) => Target::CardTrash(i),
             Target::CardRename(_) => Target::CardRename(i),
+            Target::CardTag(_) => Target::CardTag(i),
             Target::CardShare(_) => Target::CardShare(i),
             Target::CardCopy(_) => Target::CardCopy(i),
             Target::CardReveal(_) => Target::CardReveal(i),
@@ -482,16 +522,12 @@ pub struct Layout {
     /// The canvas and its scale with Studio's sources closed and open:
     /// it moves between the two as they come and go.
     pub stages: [(Rect, f64); 2],
-    /// The first-run card.
+    /// What a step that sets Glint up is about: the keys, the folder or the switch.
     pub card: Rect,
-    /// The hotkey's keycap.
-    pub keycap: Rect,
-    /// The folder row.
-    pub folder: Rect,
-    /// The row that offers starting with Windows.
-    pub startup: Rect,
-    /// The first-run confirm button.
+    /// The button that goes on.
     pub confirm: Rect,
+    /// The welcome's page that is read or answered, while one shows.
+    pub welcome: Option<stage::WelcomeLayout>,
     /// A field's menu, open over everything.
     pub menu: Option<MenuLayout>,
     /// A right-click's menu, open over everything.
@@ -511,7 +547,6 @@ impl Layout {
     pub fn new(app: &App, size: (f64, f64), tokens: &Tokens) -> Self {
         let (w, h) = size;
         let t = &tokens.layout;
-        let s = &tokens.space;
         let mut l = Layout {
             size,
             reach: t.hit,
@@ -525,7 +560,6 @@ impl Layout {
             l.regions.push((l.chrome.strip, Target::Drag));
         }
         let content = l.chrome.content;
-        let top = content.y;
 
         // Studio: the canvas in the room its panels leave, its sources closed and
         // open.
@@ -590,31 +624,11 @@ impl Layout {
             l.studio.popover = studio_view::popover(app, &l.studio, content, tokens);
         }
 
-        // First run's card, centered; the System tab's settings pages.
-        let cw = (w - 2.0 * s.xl).min(t.side_panel * 1.8);
-        let card_h = t.row * 5.0;
-        l.card = Rect::new((w - cw) / 2.0, top + (h - top - card_h) / 2.0, cw, card_h);
         l.system = system_view::layout(app, content, tokens);
-        let host = l.card;
-        l.keycap = Rect::new(
-            host.x + s.xl,
-            host.y + s.xl,
-            host.w - 2.0 * s.xl,
-            t.row * 2.0,
-        );
-        l.folder = Rect::new(
-            host.x + s.xl,
-            host.y + host.h - s.xl - t.row,
-            host.w - 2.0 * s.xl - t.row - s.sm,
-            t.row,
-        );
-        l.startup = Rect::new(l.keycap.x, l.keycap.y, l.keycap.w, t.row);
-        l.confirm = Rect::new(
-            l.card.x + l.card.w - s.xl - t.row,
-            l.card.y + l.card.h - s.xl - t.row,
-            t.row,
-            t.row,
-        );
+        if let Some(page) = stage::layout(app, (w, h), tokens) {
+            l.regions.extend(page.at.regions(app.tour.asked()));
+            (l.welcome, l.card, l.confirm) = (Some(page.at), page.card, page.confirm);
+        }
 
         l.clips = clips_view::layout(app, content, tokens);
 
@@ -622,9 +636,13 @@ impl Layout {
             (Some(step), _) => {
                 l.regions.push((l.confirm, Target::Confirm));
                 match step {
-                    FirstRun::Hotkey => {}
-                    FirstRun::Folder => l.regions.push((l.folder, Target::Folder)),
-                    FirstRun::Startup => l.regions.push((l.startup, Target::Startup)),
+                    FirstRun::Hotkey
+                    | FirstRun::Hello
+                    | FirstRun::Ask
+                    | FirstRun::Advice
+                    | FirstRun::Guide => {}
+                    FirstRun::Folder => l.regions.push((l.card, Target::Folder)),
+                    FirstRun::Startup => l.regions.push((l.card, Target::Startup)),
                 }
             }
             (None, Tab::Studio) => {
@@ -670,8 +688,10 @@ impl Layout {
                 l.regions.extend(l.clips.regions(&app.clips));
             }
         }
-        // The chrome, over everything, where it shows.
-        if !app.bare() {
+        // The chrome, over everything, where it shows. The app the guide is tried in has
+        // its own, over all of the window.
+        let lent = l.welcome.as_ref().is_some_and(|page| page.live);
+        if !app.bare() && !lent {
             let chrome = l.chrome.regions(app);
             l.regions.extend(chrome);
         }
@@ -930,13 +950,13 @@ fn on_pixels(r: Rect, scale: f64) -> Rect {
 /// Draws into item lists, offset and faded as a whole (a tab during its wipe).
 pub(crate) struct Painter<'a> {
     pub(crate) tokens: &'a Tokens,
-    theme: Theme,
+    pub(crate) theme: Theme,
     scale: f32,
     fonts: &'a mut Fonts,
     /// The runs shaped for the frames before.
     runs: &'a Runs,
-    backdrop: Vec<Item>,
-    items: Vec<Item>,
+    pub(crate) backdrop: Vec<Item>,
+    pub(crate) items: Vec<Item>,
     /// Runs of `items` that fade toward a soft edge.
     fades: Vec<Fade>,
     /// How far what is drawn is moved: across (a tab during its wipe) and down
@@ -1916,6 +1936,11 @@ impl Runs {
         let mut memo = self.0.borrow_mut();
         memo.last = std::mem::take(&mut memo.now);
     }
+
+    /// Lets every run go: they were shaped in fonts no longer used.
+    pub(crate) fn clear(&self) {
+        self.0.take();
+    }
 }
 
 /// A picture drawn on the CPU, kept with what it was drawn from: the
@@ -1964,6 +1989,8 @@ pub fn view(
     fonts: &mut Fonts,
 ) -> Scene {
     let (w, h) = layout.size;
+    let covered = app.covered(tokens, now);
+    let insets = crate::tour::guide::insets(app, now, tokens, theme, scale, fonts);
     app.runs.turn();
     app.presence.begin();
     let mut p = Painter {
@@ -2003,11 +2030,13 @@ pub fn view(
             p.dx = 0.0;
             p.alpha = 1.0;
         }
+        // The welcome's lights cover it all.
+        _ if covered => {}
         _ => tab_content(&mut p, app, layout, app.tab, now),
     }
 
     // The chrome, over everything, where it shows; an open menu over that.
-    if !app.bare() {
+    if !app.bare() && !covered {
         chrome::draw(&mut p, app, &layout.chrome, now);
     }
     // An open menu grows from what opened it, and goes back.
@@ -2052,13 +2081,7 @@ pub fn view(
         });
     p.present(start, Slot::Context, drawn, &app.presence, now);
 
-    // A first-run step comes its own way; the one done goes from where it was.
-    let start = p.len();
-    let drawn = app.first_run.map(|step| {
-        first_run(&mut p, app, layout, step, now);
-        Open::Step(step)
-    });
-    p.present(start, Slot::Step, drawn, &app.presence, now);
+    welcome(&mut p, app, layout, covered, now);
     // The search, over everything; as it closes it is drawn where it last was.
     let search = layout
         .palette
@@ -2089,6 +2112,7 @@ pub fn view(
         width: w,
         height: h,
         backdrop: p.backdrop,
+        insets,
         items: p.items,
         fades: p.fades,
         sky: glint_ui::sky::Sky {
@@ -2115,7 +2139,8 @@ fn intro(scene: &mut Scene, app: &App, now: Timestamp, tokens: &Tokens, scale: f
         .iter()
         .find(|i| i.id() == "island")
         .map(Item::bounds);
-    if f.covers() {
+    let shown = app.intro_shown(tokens, now);
+    if f.covers() && shown >= 1.0 {
         // The night covers it all: nothing of the app shows yet.
         scene.backdrop.clear();
         scene.items.clear();
@@ -2126,13 +2151,59 @@ fn intro(scene: &mut Scene, app: &App, now: Timestamp, tokens: &Tokens, scale: f
         scale: f64::from(scale),
         island,
     };
-    scene.items.extend(intro_frames::items(tokens, &f, &place));
+    let mut items = intro_frames::items(tokens, &f, &place);
+    items.iter_mut().for_each(|i| i.fade(shown));
+    scene.items.extend(items);
+}
+
+/// The welcome: its lights over the window, or in its place while they cover it; the
+/// page shown, the one done going from where it was; and the star that leads.
+fn welcome(p: &mut Painter<'_>, app: &App, layout: &Layout, covered: bool, now: Timestamp) {
+    let shown = 1.0 - app.content_shown(p.tokens, now);
+    if shown > 0.0 {
+        let lights = Item::Intro {
+            id: "lights",
+            part: glint_ui::scene::IntroPart::Aurora(stage::lights(
+                app,
+                layout.size,
+                now,
+                p.tokens,
+            )),
+            opacity: shown,
+        };
+        if covered {
+            p.backdrop.insert(0, lights);
+            crate::tour::guide::ground(p, app, now);
+        } else {
+            p.items.push(lights);
+        }
+        // The app the guide is tried in brings the same ones.
+        let [theirs, _] = crate::tour::guide::shown(app, now, p.tokens);
+        let whole = p.alpha;
+        p.alpha = whole * (1.0 - theirs);
+        chrome::window_buttons(p, app, &layout.chrome);
+        p.alpha = whole;
+    }
+    let start = p.len();
+    let drawn = app
+        .first_run
+        .zip(layout.welcome.as_ref())
+        .map(|(step, page)| {
+            stage::draw(p, app, page, (layout.card, layout.confirm), step, now);
+            let asked = step == FirstRun::Ask;
+            Open::Step(step, if asked { app.tour.question } else { 0 })
+        });
+    p.present(start, Slot::Step, drawn, &app.presence, now);
+    if shown > 0.0 && app.intro.is_none_or(|i| i.skipped.is_some()) {
+        // Over the last page it goes with the lights.
+        let whole = p.alpha;
+        p.alpha = whole * shown;
+        stage::star(p, app, now);
+        p.alpha = whole;
+    }
 }
 
 fn tab_content(p: &mut Painter<'_>, app: &App, layout: &Layout, tab: Tab, now: Timestamp) {
-    if app.first_run.is_some() {
-        return;
-    }
     match tab {
         Tab::Studio => studio(p, app, layout, now),
         Tab::Clips => clips_view::draw(p, app, &layout.clips, now),
@@ -2561,44 +2632,9 @@ fn chip_background(p: &mut Painter<'_>, r: Rect, on: bool, hover: bool) {
     }
 }
 
-fn keycap(p: &mut Painter<'_>, app: &App, r: Rect, live: bool) {
+/// The clips folder's glyph and its path, across `r`.
+pub(crate) fn folder_row(p: &mut Painter<'_>, app: &App, r: Rect) {
     let tokens = p.tokens;
-    p.ground("keycap", r, tokens.shape.radius_md, false);
-    if live {
-        p.outline(
-            "keycap live",
-            r,
-            tokens.shape.radius_md,
-            Ink::Accent,
-            1.0,
-            tokens.layout.focus,
-        );
-    }
-    // Another program's: faint, with the failed mark, as on the Hotkeys page.
-    let taken = app.save_keys_taken();
-    let ink = if taken { Ink::Secondary } else { Ink::Primary };
-    let size = tokens.type_.title;
-    let width = p.text_width(&app.hotkey, size, Weight::SemiBold);
-    p.text(
-        "hotkey",
-        &app.hotkey,
-        size,
-        Weight::SemiBold,
-        r.x + (r.w - width) / 2.0,
-        r.y + r.h / 2.0,
-        ink,
-        1.0,
-    );
-    if taken {
-        system_view::taken_mark(p, r);
-    }
-}
-
-fn folder_row(p: &mut Painter<'_>, app: &App, r: Rect, hover: bool) {
-    let tokens = p.tokens;
-    if hover {
-        p.fill("folder hover", r, tokens.shape.radius_sm, Ink::Fill, 1.0);
-    }
     let row = tokens.layout.row;
     p.icon(
         "folder",
@@ -2618,117 +2654,6 @@ fn folder_row(p: &mut Painter<'_>, app: &App, r: Rect, hover: bool) {
         Ink::Primary,
         1.0,
     );
-}
-
-/// The switch that starts Glint with Windows, and under its name what it is for.
-fn startup_row(p: &mut Painter<'_>, app: &App, r: Rect, now: Timestamp) {
-    let tokens = p.tokens;
-    let (row, ty) = (tokens.layout.row, &tokens.type_);
-    let mid = r.y + r.h / 2.0;
-    p.icon(
-        "startup",
-        Icon::Power,
-        (r.x + row / 2.0, mid),
-        Ink::Secondary,
-        1.0,
-    );
-    p.text(
-        "startup name",
-        strings::STARTUP,
-        ty.body,
-        Weight::Regular,
-        r.x + row,
-        mid,
-        Ink::Primary,
-        1.0,
-    );
-    let on = system_view::switched(app, Target::Startup);
-    let thumb = widgets::Thumb::of(app, Target::Startup, on, now);
-    let can = crate::able::can(app, Target::Startup);
-    let strength = if can { 1.0 } else { tokens.look.disabled };
-    widgets::switch(p, r, thumb, app.hover == Target::Startup, strength);
-    let lines = crate::tooltip::wrap(strings::STARTUP_OFFER, r.w - row, |t| {
-        p.text_width(t, ty.label, Weight::Regular)
-    });
-    let line_h = ty.label * ty.line;
-    for (i, line) in lines.iter().enumerate() {
-        p.text(
-            "startup offer",
-            line,
-            ty.label,
-            Weight::Regular,
-            r.x + row,
-            r.y + r.h + (i as f64 + 0.5) * line_h,
-            Ink::Secondary,
-            1.0,
-        );
-    }
-}
-
-fn first_run(p: &mut Painter<'_>, app: &App, layout: &Layout, step: FirstRun, now: Timestamp) {
-    let tokens = p.tokens;
-    // Rare tier: each step arrives on the gentle spring's timing, as a short rise and
-    // fade (a fade alone in reduced motion).
-    let length = tokens.beats(tokens.tiers.rare.max_beats).as_secs_f64();
-    let t = (now.saturating_since(app.step_at).as_secs_f64() / length.max(1e-6)).clamp(0.0, 1.0);
-    let e = tokens.ease(EasingName::EaseOut).ease(t);
-    let rise = if app.reduced {
-        0.0
-    } else {
-        (1.0 - e) * tokens.space.xl
-    };
-    let card = Rect::new(
-        layout.card.x,
-        layout.card.y + rise,
-        layout.card.w,
-        layout.card.h,
-    );
-    p.alpha = e;
-    p.glass(
-        "first run",
-        card,
-        tokens.shape.radius_lens,
-        Surface::Card,
-        None,
-    );
-    let lift = |r: Rect| Rect::new(r.x, r.y + rise, r.w, r.h);
-    match step {
-        FirstRun::Hotkey => keycap(p, app, lift(layout.keycap), true),
-        FirstRun::Folder => {
-            keycap(p, app, lift(layout.keycap), false);
-            folder_row(p, app, lift(layout.folder), app.hover == Target::Folder);
-        }
-        FirstRun::Startup => startup_row(p, app, lift(layout.startup), now),
-    }
-    let confirm = lift(layout.confirm);
-    let reads = Reads::unless(crate::able::can(app, Target::Confirm), Reads::Disabled);
-    let (ink, strength) = reads.ink(Ink::Accent, tokens);
-    p.fill("confirm", confirm, tokens.shape.radius_sm, ink, strength);
-    p.icon(
-        "confirm icon",
-        Icon::Check,
-        confirm.center(),
-        Ink::OnAccent,
-        strength,
-    );
-    // A mark for each step; the current one is the accent.
-    let s = &tokens.space;
-    for (i, this) in app.steps().iter().enumerate() {
-        let r = Rect::new(
-            card.x + s.xl + i as f64 * (s.lg + s.sm),
-            // In the middle of the room under the last row.
-            card.y + card.h - (s.xl + s.xs) / 2.0,
-            s.lg,
-            s.xs,
-        );
-        let ink_step = if *this == step {
-            Ink::Accent
-        } else {
-            Ink::Line
-        };
-        p.fill("step", r, r.h / 2.0, ink_step, 1.0);
-    }
-    p.alpha = 1.0;
 }
 
 /// A slider's track, value and knob, `enabled` strong.

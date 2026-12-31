@@ -375,6 +375,66 @@ fn a_layout_is_kept_though_its_folder_went() {
     assert!(text.contains("One.exe"), "{text}");
 }
 
+/// A clips folder that cannot be written (its drive is away, Windows keeps it, a file
+/// has its name) does not cost the clip: it goes to the default folder, and that is
+/// heard and on its card, for Clips does not show it.
+#[test]
+fn a_clip_its_folder_does_not_take_goes_to_the_default_one() {
+    let taken = tempfile::NamedTempFile::new().expect("a file");
+    let mut h = harness(None, |c| {
+        c.clips.folder = taken.path().join("Clips folder").display().to_string();
+    });
+    h.platform.alive.lock().expect("lock").insert(4);
+    h.service
+        .handle(Event::Foreground(Some(game("One.exe", 4))));
+    h.pump_until("a second of One", |s| buffered(s) >= Duration::from_secs(1));
+    let saved = h.save_now();
+    let default = h.platform.clips_root.clone();
+    assert!(std::path::Path::new(&saved.path).starts_with(default.join("Clips").join("One")));
+    assert!(decoded_frames(&saved.path) > 0);
+    assert!(
+        sidecar_of(std::path::Path::new(&saved.path))
+            .thumbnail
+            .is_some()
+    );
+    let cues = h.cue_names();
+    assert!(cues.contains(&cue::WARN.to_owned()), "{cues:?}");
+    assert!(!cues.contains(&cue::SAVED.to_owned()), "{cues:?}");
+    let name = default.file_name().expect("name").to_string_lossy();
+    assert!(
+        h.platform.log().overlay.iter().any(|e| matches!(
+            e,
+            OverlayEvent::Saved { game, .. } if game.ends_with(&*name)
+        )),
+        "the card says where"
+    );
+}
+
+/// Protection against ransomware keeps other programs from writing in Videos, where
+/// clips go by default: a clip still has a place, in Glint's own data.
+#[test]
+fn a_clip_the_default_folder_does_not_take_goes_to_glints_own() {
+    let mut h = harness(None, |_| {});
+    let default = h.platform.clips_root.clone();
+    std::fs::write(default.join("Clips"), b"in the way").expect("written");
+    h.platform.alive.lock().expect("lock").insert(4);
+    h.service
+        .handle(Event::Foreground(Some(game("One.exe", 4))));
+    h.pump_until("a second of One", |s| buffered(s) >= Duration::from_secs(1));
+    let saved = h.save_now();
+    assert!(std::path::Path::new(&saved.path).starts_with(default.join("Last").join("Clips")));
+    assert!(decoded_frames(&saved.path) > 0);
+    let cues = h.cue_names();
+    assert!(cues.contains(&cue::WARN.to_owned()), "{cues:?}");
+    assert!(
+        h.platform.log().overlay.iter().any(|e| matches!(
+            e,
+            OverlayEvent::Saved { game, .. } if game.ends_with("Last")
+        )),
+        "the card says where"
+    );
+}
+
 /// Every file under `dir`, at any depth.
 fn files_under(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -767,6 +827,37 @@ impl Harness {
 /// a save handled late still ends at its press. Save is pressed as One
 /// ends; on the service clock, the save is handled 10 s later, after Two played. The
 /// clip is One's, every frame of it, and nothing of Two's.
+/// A picture is the game's own size, whatever a thumbnail is, and two in a second are
+/// two files.
+#[test]
+fn a_screenshot_is_the_game_s_whole_picture() {
+    let size = (1280, 720);
+    let mut h = harness_on(
+        None,
+        |p| (p.size, p.display) = (size, Some(size)),
+        |c| c.save.copy = true,
+    );
+    h.service
+        .handle(Event::Foreground(Some(game("Aniimo.exe", 7))));
+    h.pump_until("a frame", |s| !buffered(s).is_zero());
+    let folder = h.platform.clips_root.join("Screenshots").join("Aniimo");
+    for name in ["2026-11-20_15-03-22.png", "2026-11-20_15-03-22_2.png"] {
+        let at = h.now();
+        h.service.handle(Event::Hotkey {
+            action: HotkeyAction::Screenshot,
+            at,
+            focused: None,
+        });
+        let file = folder.join(name);
+        h.pump_while("the picture", |_| !file.exists());
+        let picture = image::open(&file).expect("a picture");
+        assert_eq!((picture.width(), picture.height()), size);
+    }
+    let files = std::fs::read_dir(&folder).expect("folder").count();
+    assert_eq!(files, 2, "nothing beside them");
+    assert!(h.platform.log().copied.is_empty(), "only clips are copied");
+}
+
 #[test]
 fn a_save_handled_late_ends_at_its_press() {
     let clock = FakeClock::new();
@@ -1224,7 +1315,7 @@ fn hotkey_problems_and_cold_config_changes() {
             .problems
             .contains(&Problem::HotkeyInvalid(HotkeyAction::Retarget))
     );
-    assert_eq!(status.hotkeys.iter().filter(|k| k.registered).count(), 3);
+    assert_eq!(status.hotkeys.iter().filter(|k| k.registered).count(), 4);
 
     h.service
         .handle(Event::Foreground(Some(game("Game.exe", 1))));

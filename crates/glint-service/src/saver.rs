@@ -5,7 +5,7 @@
 //! each written atomically; any of them failing leaves the clip standing. Nothing
 //! ever overwrites an existing file.
 
-use std::io;
+use std::io::{self, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,7 +22,7 @@ use glint_core::calendar::{CivilTime, WallTime};
 use glint_core::clock::{Clock, Timestamp};
 use glint_core::fsx::{NewFile, atomic_write};
 use glint_core::ipc::{Failure, Saved};
-use glint_core::layout::{ClipPaths, clip_paths, game_folder};
+use glint_core::layout::{ClipPaths, clip_paths, game_folder, screenshot_folder, screenshot_path};
 use glint_core::media::{AudioInfo, Bgra, RateControl};
 use glint_core::peaks::{self, Peaks};
 use glint_core::ring::Snapshot;
@@ -92,6 +92,8 @@ pub struct SaveJob {
     pub parts: Vec<Part>,
     /// Clips root, like `Videos\Glint`.
     pub root: PathBuf,
+    /// Where a clip goes that `root` does not take, in order.
+    pub spares: [PathBuf; 2],
     /// Wall time when the save was asked for.
     pub wall: WallTime,
     /// Service-clock time when the save was asked for.
@@ -287,11 +289,28 @@ pub fn write(job: &SaveJob, clock: &dyn Clock) -> (Game, Result<Saved, Failure>)
     (newest.game.clone(), result)
 }
 
+/// Writes `part`'s video in its game's folder under the job's root. A drive that is
+/// away, full or not to be written on does not cost the clip: it goes under a spare.
+fn write_video(
+    job: &SaveJob,
+    part: &Part,
+    audio: &[ClipAudio<'_>],
+) -> Result<(ClipPaths, Summary), Failure> {
+    let under = |root: &Path| {
+        let folder = game_folder(root, &part.game.name);
+        std::fs::create_dir_all(&folder).map_err(|e| failure(&e))?;
+        write_free(&folder, &job.wall.local, &part.snapshot, audio)
+    };
+    under(&job.root).or_else(|why| {
+        tracing::warn!(root = %job.root.display(), ?why, "the clips folder did not take the clip");
+        let mut spares = job.spares.iter().filter(|spare| **spare != job.root);
+        spares.find_map(|spare| under(spare).ok()).ok_or(why)
+    })
+}
+
 /// Writes one clip and everything beside it.
 fn write_part(job: &SaveJob, part: &Part, clock: &dyn Clock) -> Result<Saved, Failure> {
     let snapshot = &part.snapshot;
-    let folder = game_folder(&job.root, &part.game.name);
-    std::fs::create_dir_all(&folder).map_err(|e| failure(&e))?;
     let civil = job.wall.local;
     let settling = clock.now();
     let tracks = settle(&part.audio, &part.span);
@@ -304,7 +323,7 @@ fn write_part(job: &SaveJob, part: &Part, clock: &dyn Clock) -> Result<Saved, Fa
             enabled: track.default,
         })
         .collect();
-    let (paths, summary) = write_free(&folder, &civil, snapshot, &audio)?;
+    let (paths, summary) = write_video(job, part, &audio)?;
     let write_done = clock.now();
 
     // Everything below describes or accompanies the clip. If any of it fails, the
@@ -481,6 +500,46 @@ pub fn png(image: &Bgra) -> Option<Vec<u8>> {
     tiny_skia::IntSize::from_wh(image.width, image.height)
         .and_then(|size| tiny_skia::Pixmap::from_vec(rgba, size))
         .and_then(|pixmap| pixmap.encode_png().ok())
+}
+
+/// Writes `frame` as a picture of `game`, under the first of `roots` that takes it and
+/// the first free name of its moment there. Where it went.
+pub fn write_screenshot(
+    frame: &Bgra,
+    game: &str,
+    roots: &[PathBuf],
+    time: &CivilTime,
+) -> Result<PathBuf, String> {
+    let png = png(frame).ok_or("not encoded")?;
+    let under = |root: &PathBuf| -> io::Result<PathBuf> {
+        let folder = screenshot_folder(root, game);
+        std::fs::create_dir_all(&folder)?;
+        for attempt in 0..100 {
+            let path = screenshot_path(&folder, time, attempt);
+            if path.exists() {
+                continue;
+            }
+            let mut file = NewFile::create(&path)?;
+            file.write_all(&png)?;
+            match file.commit() {
+                Ok(()) => return Ok(path),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::ErrorKind::AlreadyExists.into())
+    };
+    let mut why = String::from("no folder");
+    for root in roots {
+        match under(root) {
+            Ok(path) => return Ok(path),
+            Err(error) => {
+                tracing::warn!(root = %root.display(), %error, "the folder did not take the picture");
+                why = error.to_string();
+            }
+        }
+    }
+    Err(why)
 }
 
 /// The pipeline's newest frame, fitted to [`THUMBNAIL`], as PNG.

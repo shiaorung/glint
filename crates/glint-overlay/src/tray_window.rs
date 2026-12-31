@@ -9,9 +9,10 @@
 #![expect(unsafe_code, reason = "the menu's window is Win32 calls")]
 
 use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use glint_core::clock::{Clock, Timestamp};
+use glint_core::config::Look;
 use glint_core::tokens::Tokens;
 use glint_ui::text::Fonts;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -43,14 +44,43 @@ const FRAME_MS: u32 = 16;
 thread_local! {
     /// The menu open on this thread, or on its way out.
     static OPEN: RefCell<Option<Popup>> = const { RefCell::new(None) };
-    /// The face its words are set in: loaded at the first open, then kept.
-    static FONTS: RefCell<Option<Fonts>> = const { RefCell::new(None) };
+    /// The face its words are set in, and the font it was loaded for: loaded at the
+    /// first open, then kept.
+    static FONTS: RefCell<Option<(String, Fonts)>> = const { RefCell::new(None) };
+}
+
+/// The theme and the font the menu opens in: set from the service's thread, read
+/// on the shell's.
+static LOOK: Mutex<Option<Look>> = Mutex::new(None);
+
+/// The menu opens in `look` from now on.
+pub fn wear(look: &Look) {
+    *LOOK.lock().unwrap_or_else(PoisonError::into_inner) = Some(look.clone());
+}
+
+/// The fonts for the family `font`; the embedded ones, which take no reading, for
+/// Glint's own.
+fn fonts<'a>(kept: &'a mut Option<(String, Fonts)>, font: &str) -> &'a mut Fonts {
+    if kept.as_ref().is_none_or(|(name, _)| name != font) {
+        let own = font.is_empty() || font == glint_ui::text::FAMILY;
+        let new = if own {
+            Fonts::embedded()
+        } else {
+            Fonts::with_system(font)
+        };
+        *kept = Some((font.to_owned(), new));
+    }
+    &mut kept
+        .get_or_insert_with(|| (String::new(), Fonts::embedded()))
+        .1
 }
 
 struct Popup {
     menu: Menu,
     window: Layered,
     tokens: Tokens,
+    /// The font it is set in.
+    font: String,
     clock: Arc<dyn Clock>,
     heard: Box<dyn Fn(Out)>,
     /// Windows was asked to say when the hand leaves.
@@ -62,21 +92,17 @@ struct Popup {
 /// called on this thread, at once, with what was chosen, and when a press or a key
 /// opens the flyout (the select cue). Must run on a thread that pumps messages,
 /// while it may take the foreground (the tray's click gives the shell that).
-pub fn open(
-    anchor: (i32, i32),
-    paused: bool,
-    tokens: Tokens,
-    clock: Arc<dyn Clock>,
-    heard: Box<dyn Fn(Out)>,
-) {
+pub fn open(anchor: (i32, i32), paused: bool, clock: Arc<dyn Clock>, heard: Box<dyn Fn(Out)>) {
     drop(OPEN.with(|o| o.borrow_mut().take()));
+    let look = LOOK.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let look = look.unwrap_or_default();
+    let tokens = Tokens::of(&look);
     let (work, scale) = display(anchor);
     let placed = place(anchor, work, scale, &tokens);
     let reduced = crate::window::system_reduced_motion();
     let now = clock.now();
     let menu = FONTS.with_borrow_mut(|f| {
-        let fonts = f.get_or_insert_with(Fonts::embedded);
-        Menu::open(placed, paused, reduced, now, &tokens, fonts)
+        Menu::open(placed, paused, reduced, now, &tokens, fonts(f, &look.font))
     });
     let window = match Layered::new(
         w!("GlintTrayMenu"),
@@ -96,6 +122,7 @@ pub fn open(
         menu,
         window,
         tokens,
+        font: look.font,
         clock,
         heard,
         tracking: false,
@@ -152,7 +179,7 @@ impl Popup {
         let scene = self.menu.scene(now, &self.tokens);
         let scale = self.menu.placed().scale;
         let drawn = FONTS.with_borrow_mut(|f| {
-            let fonts = f.get_or_insert_with(Fonts::embedded);
+            let fonts = fonts(f, &self.font);
             self.window.render(&scene, &self.tokens, scale, fonts)
         });
         if let Err(error) = drawn {

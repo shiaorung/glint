@@ -14,7 +14,7 @@ use std::task::Poll;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use glint_capture::{CaptureError, CaptureSource, Frame, Reading, waited};
+use glint_capture::{CaptureError, CaptureSource, Frame, Reading, THUMBNAIL, WHOLE, waited};
 use glint_core::clock::{Clock, FakeClock, Timestamp};
 use glint_core::media::{Bgra, Packet};
 use glint_core::ring::RingBuffer;
@@ -242,8 +242,9 @@ where
                 PreviewKind::Output => self
                     .last
                     .as_ref()
-                    .and_then(|frame| self.capture.thumbnail(&frame.image)),
-                PreviewKind::Game => self.capture.source_thumbnail(),
+                    .and_then(|frame| self.capture.thumbnail(&frame.image, THUMBNAIL)),
+                PreviewKind::Game => self.capture.source_thumbnail(THUMBNAIL),
+                PreviewKind::Whole => self.capture.source_thumbnail(WHOLE),
                 PreviewKind::Capture(key) => self.capture.capture_thumbnail(&key),
             };
             self.readings.extend(reading.map(|r| (reply, r)));
@@ -293,6 +294,8 @@ pub enum PreviewKind {
     Output,
     /// The game alone, before the scene is drawn: Studio's background.
     Game,
+    /// The game alone at its own size: a screenshot.
+    Whole,
     /// A display or window the scene shows, by its capture key.
     Capture(String),
 }
@@ -330,6 +333,11 @@ impl PipelineHandle {
     /// pipeline; `None` when it has stopped.
     pub fn game_preview(&self) -> Option<Receiver<Bgra>> {
         self.ask(PreviewKind::Game)
+    }
+
+    /// Like [`Self::game_preview`], at the game's own size.
+    pub fn game_picture(&self) -> Option<Receiver<Bgra>> {
+        self.ask(PreviewKind::Whole)
     }
 
     /// A CPU copy of a shown display's or window's newest frame, by its capture key,
@@ -428,7 +436,7 @@ where
                 let image = pipeline
                     .last
                     .as_ref()
-                    .and_then(|frame| pipeline.capture.thumbnail(&frame.image))
+                    .and_then(|frame| pipeline.capture.thumbnail(&frame.image, THUMBNAIL))
                     .and_then(waited);
                 if let Ok(mut slot) = keep.lock() {
                     *slot = image;
@@ -561,7 +569,7 @@ mod tests {
         spawn,
     };
     use glint_capture::synthetic::{Resizing, Synthetic, moments};
-    use glint_capture::{CaptureError, CaptureSource, Frame, Reading, waited};
+    use glint_capture::{CaptureError, CaptureSource, Frame, Reading, THUMBNAIL, waited};
     use glint_compose::cpu::CpuCompositor;
     use glint_compose::{Composed, Stage};
     use glint_core::clock::{Clock, FakeClock, Timestamp};
@@ -592,7 +600,7 @@ mod tests {
             self.inner.latest()
         }
 
-        fn thumbnail(&mut self, image: &Bgra) -> Option<Reading> {
+        fn thumbnail(&mut self, image: &Bgra, _least: (u32, u32)) -> Option<Reading> {
             let (mut left, mut image) = (self.asks, Some(image.clone()));
             Some(Box::new(move || {
                 left = left.saturating_sub(1);
@@ -636,7 +644,10 @@ mod tests {
         assert_eq!(pipeline.readings.len(), READINGS);
         // The last one, as capture ends, is worth a moment.
         let image = pipeline.last.as_ref().unwrap().image.clone();
-        let last = pipeline.capture.thumbnail(&image).and_then(waited);
+        let last = pipeline
+            .capture
+            .thumbnail(&image, THUMBNAIL)
+            .and_then(waited);
         assert_eq!(last.unwrap().width, 64);
     }
 

@@ -41,6 +41,13 @@ pub enum OverlayEvent {
     },
     /// The clip was not written.
     SaveFailed(Failure),
+    /// A picture of the game was saved.
+    Screenshot {
+        /// The game's name.
+        game: String,
+        /// The picture's file, which the overlay's chip reveals when clicked.
+        file: String,
+    },
     /// A different game is focused than the one captured.
     WrongTarget {
         /// The focused executable.
@@ -97,12 +104,13 @@ pub enum Hud {
 }
 
 /// Every event's name, as the settings and `glint debug-event` use it.
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 16] = [
     "armed",
     "ready",
     "pressed",
     "saved",
     "failed",
+    "screenshot",
     "wrong_target",
     "display",
     "retarget",
@@ -124,6 +132,7 @@ impl OverlayEvent {
             OverlayEvent::SavePressed { .. } => "pressed",
             OverlayEvent::Saved { .. } => "saved",
             OverlayEvent::SaveFailed(_) => "failed",
+            OverlayEvent::Screenshot { .. } => "screenshot",
             OverlayEvent::WrongTarget { .. } => "wrong_target",
             OverlayEvent::DisplayOffer { .. } => "display",
             OverlayEvent::Retargeted { .. } => "retarget",
@@ -143,7 +152,7 @@ impl OverlayEvent {
             OverlayEvent::Armed { .. } | OverlayEvent::Retargeted { .. } => "armed",
             OverlayEvent::BufferReady { .. } => "ready",
             OverlayEvent::SavePressed { .. } => "press",
-            OverlayEvent::Saved { .. } => "saved",
+            OverlayEvent::Saved { .. } | OverlayEvent::Screenshot { .. } => "saved",
             OverlayEvent::SaveFailed(_) => "failed",
             OverlayEvent::MicMuted(true) => "mute",
             OverlayEvent::MicMuted(false) => "unmute",
@@ -177,6 +186,10 @@ impl OverlayEvent {
                 game: "Game".into(),
             },
             "failed" => OverlayEvent::SaveFailed(Failure::DiskFull),
+            "screenshot" => OverlayEvent::Screenshot {
+                game: "Game".into(),
+                file: String::new(),
+            },
             "wrong_target" => OverlayEvent::WrongTarget {
                 focused: "Other.exe".into(),
                 key: "Alt+F11".into(),

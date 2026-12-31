@@ -270,11 +270,8 @@ fn along(c: &Chrome, p: f64) -> Rect {
 /// Draws the chrome over the content.
 pub(crate) fn draw(p: &mut Painter<'_>, app: &App, c: &Chrome, now: Timestamp) {
     let tokens = p.tokens;
-    let dim = if app.first_run.is_some() {
-        tokens.look.disabled
-    } else {
-        1.0
-    };
+    let rest = tokens.look.disabled;
+    let dim = rest + (1.0 - rest) * app.content_shown(tokens, now);
     if c.arrangement == Arrangement::Island {
         // It becomes the search, or the library's: it gives
         // way as the search grows from it.
@@ -289,7 +286,12 @@ pub(crate) fn draw(p: &mut Painter<'_>, app: &App, c: &Chrome, now: Timestamp) {
         tabs(p, app, c, on, tokens.shape.radius_sm, dim);
         ring(p, app, c.ring, dim);
     }
-    // Square, as Windows draws its own; close turns its red under the pointer.
+    window_buttons(p, app, c);
+}
+
+/// The window's own buttons. Square, as Windows draws its own; close turns its red under
+/// the pointer.
+pub(crate) fn window_buttons(p: &mut Painter<'_>, app: &App, c: &Chrome) {
     let maximize = if app.maximized {
         Icon::Restore
     } else {

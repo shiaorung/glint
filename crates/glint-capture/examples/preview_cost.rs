@@ -44,8 +44,13 @@ fn main() -> Result<(), String> {
         .map(|_| {
             std::thread::sleep(Duration::from_millis(16));
             let start = Instant::now();
-            let mut read =
-                glint_capture::d3d::thumbnail(&device, &context, &texture).expect("asked");
+            let mut read = glint_capture::d3d::thumbnail(
+                &device,
+                &context,
+                &texture,
+                glint_capture::THUMBNAIL,
+            )
+            .expect("asked");
             let asked = start.elapsed();
             let mut looks = Duration::ZERO;
             loop {

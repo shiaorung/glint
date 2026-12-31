@@ -580,6 +580,32 @@ pub struct Mark {
 }
 
 impl Mark {
+    /// The intro's, in a window `size`.
+    pub fn intro(i: &IntroMotion, size: (f64, f64)) -> Self {
+        let middle = (size.0 / 2.0, size.1 / 2.0);
+        Self::centred(i.side * scale(i, size), middle)
+    }
+
+    /// The mark `side` px across, centred to the eye on `middle`.
+    pub fn centred(side: f64, middle: (f64, f64)) -> Self {
+        let origin = (middle.0 - MIDDLE.0 * side, middle.1 - MIDDLE.1 * side);
+        let ((cx, cy), radius, width, start, sweep) = identity::ring();
+        let ((gx, gy), (ash, al)) = identity::glint_box();
+        let at = |x: f64, y: f64| (origin.0 + x * side, origin.1 + y * side);
+        Self {
+            center: at(cx, cy),
+            radius: radius * side,
+            width: width * side,
+            start,
+            sweep,
+            glint: at(gx, gy),
+            arms: (ash * side, al * side),
+            pinch: identity::glint_pinch(),
+            side,
+            middle,
+        }
+    }
+
     /// The point on the ring's centreline `turn` round.
     pub fn on_ring(&self, turn: f64) -> (f64, f64) {
         let a = turn * TAU - FRAC_PI_2;
@@ -624,24 +650,8 @@ impl Stage {
     pub fn new(i: &IntroMotion, size: (f64, f64), island: Rect) -> Self {
         let l = letters();
         let k = scale(i, size);
-        let side = i.side * k;
         let middle = (size.0 / 2.0, size.1 / 2.0);
-        let origin = (middle.0 - MIDDLE.0 * side, middle.1 - MIDDLE.1 * side);
-        let ((cx, cy), radius, width, start, sweep) = identity::ring();
-        let ((gx, gy), (ash, al)) = identity::glint_box();
-        let at = |x: f64, y: f64| (origin.0 + x * side, origin.1 + y * side);
-        let mark = Mark {
-            center: at(cx, cy),
-            radius: radius * side,
-            width: width * side,
-            start,
-            sweep,
-            glint: at(gx, gy),
-            arms: (ash * side, al * side),
-            pinch: identity::glint_pinch(),
-            side,
-            middle,
-        };
+        let mark = Mark::intro(i, size);
         let streak = streak(i, size, &mark, k);
         let em = i.greeting * k;
         let anchor = (middle.0, middle.1 + (l.cap / 2.0 + DROP) * em / REF);

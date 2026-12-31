@@ -22,6 +22,7 @@ use glint_core::profiles::Profiles;
 use glint_core::tokens::{Theme, Tokens};
 use glint_ui::scene::{Item, Picture, Rect};
 use glint_ui::sheet::raster::draw_scene_with_text;
+use glint_ui::strings as s;
 use glint_ui::text::Fonts;
 use tiny_skia::{Pixmap, Transform};
 
@@ -290,6 +291,142 @@ fn status() -> Status {
     }
 }
 
+/// The welcome at `step`, on a PC with a card that encodes and `memory_gb`.
+fn welcome(step: FirstRun, memory_gb: u32) -> App {
+    let mut a = app(true);
+    let (tokens, size) = (Tokens::builtin(), (f64::from(SIZE.0), f64::from(SIZE.1)));
+    let mut tell = |msg| {
+        let layout = Layout::new(&a, size, &tokens);
+        a.update(msg, Timestamp::ZERO, &layout, &tokens);
+    };
+    let mut said = status();
+    said.displays = vec![glint_core::ipc::Display {
+        width: 2560,
+        height: 1440,
+        primary: true,
+        ..glint_core::ipc::Display::default()
+    }];
+    tell(Msg::Status(Box::new(said)));
+    tell(Msg::Pc(glint_app::advice::Pc {
+        graphics: "AMD Radeon RX 9070 XT".into(),
+        processor: "AMD Ryzen 7 9800X3D 8-Core Processor".into(),
+        memory_gb,
+    }));
+    // Past the opening and every question, where the step is after them.
+    let questions = glint_app::advice::Question::ALL.len();
+    let past = match step {
+        FirstRun::Hello => 0,
+        FirstRun::Ask => 1,
+        FirstRun::Advice
+        | FirstRun::Hotkey
+        | FirstRun::Folder
+        | FirstRun::Startup
+        | FirstRun::Guide => 1 + questions,
+    };
+    for _ in 0..past {
+        let next = Msg::Key(glint_app::app::Key::Enter, glint_app::app::Mods::default());
+        tell(next);
+    }
+    a.first_run = Some(step);
+    a.step_at = Timestamp::ZERO;
+    a.tour.size = size;
+    a
+}
+
+/// A page of it in a window `size`, once it has settled.
+fn settled(a: &App, size: (u32, u32)) -> Shot {
+    let mut a = a.clone();
+    a.tour.size = (f64::from(size.0), f64::from(size.1));
+    a.step_at = Timestamp::from_nanos(LATER.as_nanos() - 5_000_000_000);
+    let from = a.step_at;
+    played(&mut a, from, &[5000]);
+    shot_at(&a, Theme::Dark, size)
+}
+
+/// `a` as the window runs it, a frame every 16 ms from `from`, and as it was at each of
+/// `at`, milliseconds after.
+fn played(a: &mut App, from: Timestamp, at: &[u64]) -> Vec<(App, Timestamp)> {
+    let tokens = Tokens::builtin();
+    a.focused = true;
+    let mut seen = Vec::new();
+    for t in 0..=at.last().copied().unwrap_or(0) {
+        let now = from + std::time::Duration::from_millis(t);
+        if t % 16 == 0 || at.contains(&t) {
+            a.frame(now, &tokens);
+        }
+        if at.contains(&t) {
+            // Drawn, so what leaves next goes from where it was.
+            let layout = Layout::new(a, a.tour.size, &tokens);
+            let mut fonts = Fonts::embedded();
+            view(a, &layout, now, &tokens, Theme::Dark, 1.0, &mut fonts);
+            seen.push((a.clone(), now));
+        }
+    }
+    seen
+}
+
+/// The guide at the step called `title` from `from` on, in a window `size`.
+fn guide(title: &str, from: Timestamp, size: (u32, u32)) -> App {
+    use glint_app::tour::steps::STEPS;
+    let tokens = Tokens::builtin();
+    let mut a = welcome(FirstRun::Guide, 32);
+    a.tour.size = (f64::from(size.0), f64::from(size.1));
+    a.step_at = from;
+    a.frame(from, &tokens);
+    let at = STEPS.iter().position(|s| s.words == title);
+    let walk = a.tour.walk.as_mut().expect("the guide's walk");
+    walk.go(at.expect("a step"), from, &tokens);
+    a
+}
+
+/// One of its screens, once it has settled.
+fn guide_shot(title: &str, size: (u32, u32)) -> Shot {
+    let from = Timestamp::from_nanos(LATER.as_nanos() - 5_000_000_000);
+    settled(&guide(title, from, size), size)
+}
+
+/// The welcome's pages: what Glint does, the questions, what is recommended, that as
+/// controls with the keyboard on them, nothing to recommend, and the guide. They are
+/// dark, whatever the window wears.
+fn welcome_screens() -> Vec<(&'static str, Shot)> {
+    let mut edited = welcome(FirstRun::Advice, 8);
+    // An old PC: the processor encodes, and every setting has a change.
+    if let Some(status) = edited.status.as_mut() {
+        status
+            .encoders
+            .retain(|e| e.choice == glint_core::config::EncoderChoice::X264);
+    }
+    edited.config.encode.codec = glint_core::media::Codec::Hevc;
+    edited
+        .tour
+        .answers
+        .choose(glint_app::advice::Question::Moment, 3);
+    edited
+        .tour
+        .answers
+        .choose(glint_app::advice::Question::Voice, 1);
+    let facts = glint_app::advice::Facts::of(&edited.pc, edited.status.as_ref());
+    edited.tour.changes = glint_app::advice::recommend(&edited.config, &facts, edited.tour.answers);
+    (edited.tour.editing, edited.tour.keyed) = (true, true);
+    let mut suits = welcome(FirstRun::Advice, 32);
+    suits.tour.changes.clear();
+    let [hello, ask, advice] =
+        [FirstRun::Hello, FirstRun::Ask, FirstRun::Advice].map(|step| welcome(step, 32));
+    vec![
+        ("welcome-hello-dark", settled(&hello, SIZE)),
+        ("welcome-ask-dark", settled(&ask, SIZE)),
+        ("welcome-advice-dark", settled(&advice, SIZE)),
+        ("welcome-edit-dark", settled(&edited, SIZE)),
+        ("welcome-suits-dark", settled(&suits, SIZE)),
+        ("welcome-press-dark", guide_shot(s::TOUR_PRESS, SIZE)),
+        ("welcome-trim-dark", guide_shot(s::TOUR_TRIM, SIZE)),
+        ("welcome-play-dark", guide_shot(s::TOUR_END, SIZE)),
+        ("small-welcome-hello-dark", settled(&hello, SMALL)),
+        ("small-welcome-edit-dark", settled(&edited, SMALL)),
+        ("small-welcome-trim-dark", guide_shot(s::TOUR_TRIM, SMALL)),
+    ]
+}
+
 fn app(first_run: bool) -> App {
     let mut app = App::new(
         Some(status()),
@@ -352,6 +489,23 @@ struct Shot {
     size: (u32, u32),
 }
 
+/// `app` opened after a game: its clips alone and large.
+fn reviewing(app: &App) -> App {
+    let mut app = app.clone();
+    let old = &app.clips.index.entries[4];
+    let since = old.started_unix_ms + old.duration_ms as i64;
+    app.clips.lensed = None;
+    assert!(app.clips.review(since).is_some());
+    app
+}
+
+/// `app` in the theme at `place` of those offered.
+fn themed(app: &App, place: usize) -> App {
+    let mut app = app.clone();
+    app.config.look.theme = glint_core::config::ThemeName::ALL[place];
+    app
+}
+
 fn shot(app: &App, theme: Theme) -> Shot {
     shot_at(app, theme, SIZE)
 }
@@ -390,7 +544,8 @@ impl Shot {
     }
 
     fn png(&self) -> Vec<u8> {
-        self.raster(&Tokens::builtin()).encode_png().expect("png")
+        let tokens = Tokens::of(&self.app.config.look);
+        self.raster(&tokens).encode_png().expect("png")
     }
 }
 
@@ -479,7 +634,15 @@ fn system_in_use() -> App {
     app
 }
 
+/// Every screen: the welcome's pages, then the window's. Apart, as a test's thread has
+/// no room for all of them at once.
 fn screens() -> Vec<(&'static str, Shot)> {
+    let mut all = welcome_screens();
+    all.extend(window_screens());
+    all
+}
+
+fn window_screens() -> Vec<(&'static str, Shot)> {
     // Studio with its sources open; `stage`, below, as it starts.
     let mut studio = app(false);
     studio.config.window.hidden.clear();
@@ -791,6 +954,27 @@ fn screens() -> Vec<(&'static str, Shot)> {
         a
     };
     let in_use = page(Page::Audio);
+    // Every way to save in use, and each game's room.
+    let mut saving = page(Page::Hotkeys);
+    saving.profiles = Some(Profiles {
+        seen: [("RobloxPlayerBeta.exe", "Roblox"), ("Aniimo.exe", "Aniimo")]
+            .map(|(exe, name)| glint_core::profiles::Seen {
+                exe: exe.into(),
+                name: name.into(),
+                last: 0,
+            })
+            .to_vec(),
+        ..Profiles::default()
+    });
+    saving.config.save.after = true;
+    saving.config.save.per_game = true;
+    saving.config.save.set_game("Aniimo.exe", 60);
+    let mut room = page(Page::Storage);
+    library(&mut room);
+    for (i, entry) in room.clips.index.entries.iter_mut().enumerate() {
+        entry.bytes = 900_000_000 / (i as u64 + 1);
+    }
+    room.system.scroll = f64::MAX;
     // The always-armed list's add, pressed: the games seen it does not hold, then
     // Browse.
     let mut adding_game = page(Page::Games);
@@ -876,6 +1060,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
     priority.config.system.priority = glint_core::config::Priority::AboveNormal;
     let chosen = priority.field_value(Field::Priority);
     priority.menu = Some(Menu::new(Field::Priority, chosen));
+    let look = page(Page::Window);
     let mut typing = page(Page::Encoder);
     typing.config.encode.rate_control = glint_core::media::RateControl::Cqp;
     let mut typed = Typing::new(Field::Keyframe, typing.config.encode.keyframe_seconds);
@@ -968,6 +1153,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
     clips.frame(Timestamp::from_nanos(1_000_000_000), &Tokens::builtin());
     // A card whose picture cannot be read, one with none made, and one still being
     // read: Glint's mark on the first two, the quiet well on the third.
+    let review = reviewing(&clips);
     let mut unread = clips.clone();
     for (k, i) in unread.clips.order().into_iter().take(3).enumerate() {
         let path = unread.clips.index.entries[i].thumbnail.clone();
@@ -1080,11 +1266,22 @@ fn screens() -> Vec<(&'static str, Shot)> {
     search.clips.type_in(glint_app::clips::Field::Search);
     search.clips.typed("roblox");
     search.clips.toggle_starred();
+    // Three cards picked together, and the toast after several were deleted.
+    let mut picks = app(false);
+    picks.tab = Tab::Clips;
+    library(&mut picks);
+    let few: Vec<String> = (picks.clips.index.entries.iter().take(3))
+        .map(|e| e.id.clone())
+        .collect();
+    few.iter().for_each(|id| picks.clips.pick(id, false));
+    let mut several = picks.clone();
+    several.clips.delete(&few[0], &[], Timestamp::ZERO);
+    several.clips.toast.as_mut().expect("toast").at = Timestamp::from_nanos(58_000_000_000);
     let mut toast = app(false);
     toast.tab = Tab::Clips;
     library(&mut toast);
     let gone = toast.clips.index.entries[2].id.clone();
-    toast.clips.delete(&gone, None, Timestamp::ZERO);
+    toast.clips.delete(&gone, &[], Timestamp::ZERO);
     toast.clips.toast.as_mut().expect("toast").at = Timestamp::from_nanos(58_000_000_000);
     let mut player = app(false);
     player.tab = Tab::Clips;
@@ -1552,9 +1749,9 @@ fn screens() -> Vec<(&'static str, Shot)> {
     library(&mut no_exports);
     no_exports.clips.query.kind = glint_core::library::Kind::Export;
     let unseen = App::new(None, None, false, Timestamp::ZERO);
-    let hotkey = app(true);
+    let hotkey = welcome(FirstRun::Hotkey, 32);
     // And with the keys another program holds.
-    let mut taken = app(true);
+    let mut taken = welcome(FirstRun::Hotkey, 32);
     if let Some(status) = taken.status.as_mut() {
         status.hotkeys[0].registered = false;
     }
@@ -1746,6 +1943,8 @@ fn screens() -> Vec<(&'static str, Shot)> {
             "system-hotkeys-dark",
             shot(&page(Page::Hotkeys), Theme::Dark),
         ),
+        ("system-saving-light", shot(&saving, Theme::Light)),
+        ("system-space-dark", shot(&room, Theme::Dark)),
         (
             "system-storage-light",
             shot(&page(Page::Storage), Theme::Light),
@@ -1756,12 +1955,27 @@ fn screens() -> Vec<(&'static str, Shot)> {
             "system-window-light",
             shot(&page(Page::Window), Theme::Light),
         ),
+        ("theme-ice-dark", shot(&themed(&clips, 1), Theme::Dark)),
+        ("theme-violet-dark", shot(&themed(&clips, 2), Theme::Dark)),
+        ("theme-rose-dark", shot(&themed(&clips, 3), Theme::Dark)),
+        ("theme-ember-dark", shot(&themed(&clips, 4), Theme::Dark)),
+        ("theme-graphite-dark", shot(&themed(&clips, 5), Theme::Dark)),
+        ("theme-ice-light", shot(&themed(&look, 1), Theme::Light)),
+        ("theme-violet-light", shot(&themed(&look, 2), Theme::Light)),
+        ("theme-rose-light", shot(&themed(&look, 3), Theme::Light)),
+        ("theme-ember-light", shot(&themed(&look, 4), Theme::Light)),
+        (
+            "theme-graphite-light",
+            shot(&themed(&look, 5), Theme::Light),
+        ),
         (
             "system-performance-dark",
             shot(&page(Page::Performance), Theme::Dark),
         ),
         ("system-performance-idle-light", shot(&idle, Theme::Light)),
         ("clips-dark", shot(&clips, Theme::Dark)),
+        ("clips-review-dark", shot(&review, Theme::Dark)),
+        ("clips-review-light", shot_at(&review, Theme::Light, SMALL)),
         ("clips-unread-dark", shot(&unread, Theme::Dark)),
         ("clips-unread-light", shot(&unread, Theme::Light)),
         ("clips-focus-chip-dark", shot(&chip_focus, Theme::Dark)),
@@ -1787,6 +2001,9 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ("clips-icons-dark", shot(&icons, Theme::Dark)),
         ("clips-rename-light", shot(&rename, Theme::Light)),
         ("clips-toast-dark", shot(&toast, Theme::Dark)),
+        ("clips-picked-dark", shot(&picks, Theme::Dark)),
+        ("clips-picked-light", shot(&picks, Theme::Light)),
+        ("clips-several-dark", shot(&several, Theme::Dark)),
         ("player-dark", shot(&player, Theme::Dark)),
         ("player-square-dark", shot(&square, Theme::Dark)),
         ("player-speed-dark", shot(&speeds, Theme::Dark)),
@@ -1810,11 +2027,11 @@ fn screens() -> Vec<(&'static str, Shot)> {
         ("player-rename-chosen-dark", shot(&retitling, Theme::Dark)),
         ("player-renaming-dark", shot(&renaming, Theme::Dark)),
         ("player-tagging-dark", shot(&tagging, Theme::Dark)),
-        ("first-run-hotkey-dark", shot(&hotkey, Theme::Dark)),
-        ("first-run-taken-light", shot(&taken, Theme::Light)),
-        ("first-run-folder-light", shot(&folder, Theme::Light)),
-        ("first-run-startup-dark", shot(&startup, Theme::Dark)),
-        ("first-run-startup-on-light", shot(&started, Theme::Light)),
+        ("first-run-hotkey-dark", settled(&hotkey, SIZE)),
+        ("first-run-taken-dark", settled(&taken, SIZE)),
+        ("first-run-folder-dark", settled(&folder, SIZE)),
+        ("first-run-startup-dark", settled(&startup, SIZE)),
+        ("first-run-startup-on-dark", settled(&started, SIZE)),
         // The smallest window (layout.window_min) on every tab: nothing may overlap,
         // spill or be cut off.
         ("small-studio-dark", shot_at(&studio, Theme::Dark, SMALL)),
@@ -1837,10 +2054,7 @@ fn screens() -> Vec<(&'static str, Shot)> {
             "small-export-page-dark",
             shot_at(&export_page, Theme::Dark, SMALL),
         ),
-        (
-            "small-first-run-light",
-            shot_at(&folder, Theme::Light, SMALL),
-        ),
+        ("small-first-run-dark", settled(&folder, SMALL)),
         ("empty-clips-dark", shot(&empty, Theme::Dark)),
         ("exports-dark", shot(&exports, Theme::Dark)),
         ("exports-light", shot(&exports, Theme::Light)),
@@ -1849,28 +2063,57 @@ fn screens() -> Vec<(&'static str, Shot)> {
     ]
 }
 
+/// The whole window at each frame, each drawn on a thread of its own.
+fn films<'a>(frames: impl Iterator<Item = (&'a App, Timestamp)>, theme: Theme) -> Vec<Pixmap> {
+    let tokens = Tokens::builtin();
+    let mut fonts = Fonts::embedded();
+    let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+    let scenes: Vec<_> = frames
+        .map(|(app, now)| {
+            let layout = Layout::new(app, size, &tokens);
+            // Dark while the welcome covers it, as the window is.
+            let covered = app.covered(&tokens, now);
+            let theme = if covered { Theme::Dark } else { theme };
+            let scene = view(app, &layout, now, &tokens, theme, 1.0, &mut fonts);
+            (scene, theme)
+        })
+        .collect();
+    let draw = |(scene, theme): &(glint_ui::scene::Scene, Theme)| {
+        let mut frame = Pixmap::new(SIZE.0, SIZE.1).expect("frame");
+        let still = Transform::identity();
+        let mut fonts = Fonts::embedded();
+        draw_scene_with_text(&mut frame, scene, &tokens, *theme, still, &mut fonts);
+        frame
+    };
+    std::thread::scope(|threads| {
+        let films: Vec<_> = (scenes.iter())
+            .map(|scene| threads.spawn(move || draw(scene)))
+            .collect();
+        films
+            .into_iter()
+            .map(|t| t.join().expect("drawn"))
+            .collect()
+    })
+}
+
 /// Frames across the window's motions, as filmstrips: each frame a quarter size,
 /// left to right at even times from start to settle.
 fn strip(frames: &[(App, Timestamp)]) -> Vec<u8> {
-    let tokens = Tokens::builtin();
-    let mut fonts = Fonts::embedded();
+    strip_in(frames, Theme::Dark)
+}
+
+fn strip_in(frames: &[(App, Timestamp)], theme: Theme) -> Vec<u8> {
+    let frames = frames.iter().map(|(app, now)| (app, *now));
+    quarters(&films(frames, theme))
+}
+
+/// Whole windows at a quarter of their size, left to right.
+fn quarters(frames: &[Pixmap]) -> Vec<u8> {
     let (fw, fh) = (SIZE.0 / 4, SIZE.1 / 4);
     let gap = 4;
     let width = frames.len() as u32 * (fw + gap) - gap;
     let mut sheet = Pixmap::new(width, fh).expect("sheet");
-    for (i, (app, now)) in frames.iter().enumerate() {
-        let size = (f64::from(SIZE.0), f64::from(SIZE.1));
-        let layout = Layout::new(app, size, &tokens);
-        let scene = view(app, &layout, *now, &tokens, Theme::Dark, 1.0, &mut fonts);
-        let mut frame = Pixmap::new(SIZE.0, SIZE.1).expect("frame");
-        draw_scene_with_text(
-            &mut frame,
-            &scene,
-            &tokens,
-            Theme::Dark,
-            Transform::identity(),
-            &mut fonts,
-        );
+    for (i, frame) in frames.iter().enumerate() {
         sheet.draw_pixmap(
             0,
             0,
@@ -1884,6 +2127,28 @@ fn strip(frames: &[(App, Timestamp)]) -> Vec<u8> {
         );
     }
     sheet.encode_png().expect("png")
+}
+
+/// Ember chosen in Midnight: every color on its way, from the choice to the end.
+fn theme_glide() -> Vec<u8> {
+    let mut app = app(false);
+    app.tab = Tab::System;
+    app.system.page = Page::Window;
+    let mut tokens = Tokens::builtin();
+    app.colors(&tokens, LATER);
+    let mut app = themed(&app, 4);
+    let whole = tokens.beats(tokens.motion.look.glide_beats).as_micros() as u64;
+    let frames: Vec<Pixmap> = (0..6)
+        .map(|i| {
+            let now = LATER + std::time::Duration::from_micros(whole * i / 5);
+            if let Some(colors) = app.colors(&tokens, now) {
+                tokens.wear(&colors);
+            }
+            shot(&app, Theme::Dark).raster(&tokens)
+        })
+        .collect();
+    assert!(!app.animating(&tokens, LATER + std::time::Duration::from_secs(9)));
+    quarters(&frames)
 }
 
 /// Frames of the Island's motions: the strip along the window's top at
@@ -1916,25 +2181,12 @@ fn searching(app: &App, query: &str, reduced: bool) -> App {
 
 /// The window's top middle, `fw` by `fh` px, at each frame, one under another.
 fn band_strip(frames: &[(App, Timestamp)], theme: Theme, fw: u32, fh: u32) -> Vec<u8> {
-    let tokens = Tokens::builtin();
-    let mut fonts = Fonts::embedded();
     let gap = 4;
     let height = frames.len() as u32 * (fh + gap) - gap;
     let mut sheet = Pixmap::new(fw, height).expect("sheet");
     let x0 = (SIZE.0 - fw) / 2;
-    for (i, (app, now)) in frames.iter().enumerate() {
-        let size = (f64::from(SIZE.0), f64::from(SIZE.1));
-        let layout = Layout::new(app, size, &tokens);
-        let scene = view(app, &layout, *now, &tokens, theme, 1.0, &mut fonts);
-        let mut frame = Pixmap::new(SIZE.0, SIZE.1).expect("frame");
-        draw_scene_with_text(
-            &mut frame,
-            &scene,
-            &tokens,
-            theme,
-            Transform::identity(),
-            &mut fonts,
-        );
+    let frames = frames.iter().map(|(app, now)| (app, *now));
+    for (i, frame) in films(frames, theme).iter().enumerate() {
         let band = tiny_skia::IntRect::from_xywh(x0 as i32, 0, fw, fh).expect("band");
         let cut = frame.clone_rect(band).expect("cut");
         sheet.draw_pixmap(
@@ -1961,8 +2213,6 @@ fn crop_strip(frames: &[(App, Timestamp)], theme: Theme, r: Rect, zoom: u32) -> 
 /// Each frame's own part of the window, `zoom` times its size, left to right, top
 /// aligned.
 fn crop_sheet(frames: &[(App, Timestamp, Rect)], theme: Theme, zoom: u32) -> Vec<u8> {
-    let tokens = Tokens::builtin();
-    let mut fonts = Fonts::embedded();
     let gap = 4;
     let sized = |r: &Rect| (r.w.ceil() as u32, r.h.ceil() as u32);
     let width = frames
@@ -1973,19 +2223,8 @@ fn crop_sheet(frames: &[(App, Timestamp, Rect)], theme: Theme, zoom: u32) -> Vec
     let height = frames.iter().map(|(.., r)| sized(r).1 * zoom).max();
     let mut sheet = Pixmap::new(width, height.unwrap_or(1)).expect("sheet");
     let mut x = 0;
-    for (app, now, r) in frames {
-        let size = (f64::from(SIZE.0), f64::from(SIZE.1));
-        let layout = Layout::new(app, size, &tokens);
-        let scene = view(app, &layout, *now, &tokens, theme, 1.0, &mut fonts);
-        let mut frame = Pixmap::new(SIZE.0, SIZE.1).expect("frame");
-        draw_scene_with_text(
-            &mut frame,
-            &scene,
-            &tokens,
-            theme,
-            Transform::identity(),
-            &mut fonts,
-        );
+    let films = films(frames.iter().map(|(app, now, _)| (app, *now)), theme);
+    for ((.., r), frame) in frames.iter().zip(&films) {
         let (cw, ch) = sized(r);
         let cut = tiny_skia::IntRect::from_xywh(r.x as i32, r.y as i32, cw, ch).expect("cut");
         let cut = frame.clone_rect(cut).expect("cut");
@@ -2881,6 +3120,107 @@ fn studio_deselect() -> Vec<u8> {
     )
 }
 
+/// The first start: the intro's mark goes as the welcome comes, and its glint flies on
+/// as the star that leads.
+fn welcome_enter(reduced: bool) -> Vec<u8> {
+    let tokens = Tokens::builtin();
+    let mut a = welcome(FirstRun::Hello, 32);
+    a.reduced = reduced;
+    a.begin_intro();
+    let from = ms(1000);
+    a.frame(from, &tokens);
+    let layout = Layout::new(&a, a.tour.size, &tokens);
+    a.update(Msg::Status(Box::new(status())), from, &layout, &tokens);
+    let whole = glint_ui::motions::intro_frames::settled(&tokens, reduced).as_millis() as u64;
+    let at: Vec<u64> = [0, 120, 240, 360, 480, 720, 1000, 1600]
+        .map(|t| whole + t)
+        .into();
+    let seen = played(&mut a, from, &at);
+    assert!(a.intro.is_none(), "the welcome has taken over");
+    strip(&seen)
+}
+
+/// Enter pressed on `a` at a second, and what it does by `at`, milliseconds after.
+fn welcome_next(mut a: App, at: &[u64], theme: Theme) -> (App, Vec<u8>) {
+    use glint_app::app::{Key, Mods};
+    let tokens = Tokens::builtin();
+    let layout = Layout::new(&a, a.tour.size, &tokens);
+    a.update(
+        Msg::Key(Key::Enter, Mods::default()),
+        ms(9000),
+        &layout,
+        &tokens,
+    );
+    let seen = played(&mut a, ms(9000), at);
+    let sheet = strip_in(&seen, theme);
+    (a, sheet)
+}
+
+/// One question goes as the next comes, and the ring is answered further.
+fn welcome_question() -> Vec<u8> {
+    let mut a = welcome(FirstRun::Ask, 32);
+    a.step_at = ms(5000);
+    played(&mut a, ms(5000), &[3990]);
+    let (a, sheet) = welcome_next(a, &[0, 120, 240, 360, 500, 700, 1000], Theme::Dark);
+    assert_eq!(a.tour.question, 1);
+    sheet
+}
+
+/// The star does what a step of the guide asks for.
+fn welcome_act(title: &str, at: &[u64]) -> Vec<u8> {
+    let mut a = guide(title, ms(5000), SIZE);
+    played(&mut a, ms(5000), &[3990]);
+    let (a, sheet) = welcome_next(a, at, Theme::Dark);
+    let done = a.tour.walk.as_ref().is_some_and(|w| w.done.is_some());
+    assert!(done, "{title} is done");
+    sheet
+}
+
+/// The lights stand alone between two chapters, the next one's name on them.
+fn welcome_chapter(reduced: bool) -> Vec<u8> {
+    let tokens = Tokens::builtin();
+    let mut a = guide(s::TOUR_FIND, ms(5000), SIZE);
+    a.reduced = reduced;
+    played(&mut a, ms(5000), &[3990]);
+    let edit = glint_app::tour::steps::Chapter::Edit.first();
+    let walk = a.tour.walk.as_mut().expect("the guide's walk");
+    walk.practice.app.reduced = reduced;
+    walk.go(edit, ms(9000), &tokens);
+    let seen = played(&mut a, ms(9000), &[0, 150, 300, 450, 700, 1050, 1250, 1600]);
+    strip(&seen)
+}
+
+/// The welcome ends: its last page goes as the window under it comes.
+fn welcome_end(theme: Theme) -> Vec<u8> {
+    let mut a = guide(s::TOUR_END, ms(5000), SIZE);
+    a.tab = Tab::Clips;
+    library(&mut a);
+    played(&mut a, ms(5000), &[3990]);
+    let (a, sheet) = welcome_next(a, &[0, 80, 160, 240, 320, 420, 560, 750], theme);
+    assert_eq!(a.first_run, None, "it is over");
+    sheet
+}
+
+/// The welcome opened again from General, over a window that is light.
+fn welcome_again() -> Vec<u8> {
+    let tokens = Tokens::builtin();
+    let mut a = app(false);
+    a.tab = Tab::System;
+    a.system.page = Page::General;
+    let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+    a.tour.size = size;
+    played(&mut a, ms(5000), &[990]);
+    let layout = Layout::new(&a, size, &tokens);
+    let guide = layout.regions().iter().find(|(_, t)| *t == Control::Guide);
+    let (x, y) = guide.expect("on General").0.center();
+    for msg in [Msg::Pointer(x, y), Msg::Press, Msg::Release] {
+        a.update(msg, ms(6000), &layout, &tokens);
+    }
+    assert_eq!(a.first_run, Some(FirstRun::Hello));
+    let seen = played(&mut a, ms(6000), &[0, 100, 200, 300, 400, 500, 700, 1000]);
+    strip_in(&seen, Theme::Light)
+}
+
 /// A field's menu put away with Escape: it shrinks back toward its field
 /// and fades, from where it was drawn, faster than it came; frames over the constant
 /// tier.
@@ -3227,7 +3567,7 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
         strip(&frames)
     };
     let reveal = {
-        let mut a = app(true);
+        let mut a = welcome(FirstRun::Hotkey, 32);
         a.step_at = ms(1000);
         let length = tokens.beats(tokens.tiers.rare.max_beats);
         let frames: Vec<(App, Timestamp)> = times(1000, length)
@@ -3364,7 +3704,7 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
         let id = a.clips.index.entries[spot.entry].id.clone();
         // As the app does on the lens's delete: the cards and names glide.
         a.clips.glide_from(&shown, &names, ms(1000));
-        a.clips.delete(&id, Some(spot.rect), ms(1000));
+        a.clips.delete(&id, &[(id.clone(), spot.rect)], ms(1000));
         let length = tokens.beats(tokens.motion.library.collapse_beats);
         let frames: Vec<(App, Timestamp)> = times(1000, length)
             .into_iter()
@@ -3405,9 +3745,27 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
             start: Some(start),
             cued: Some(start + intro_frames::cue_start(&tokens, false)),
             ready: Some(start),
+            skipped: None,
         });
         let length = intro_frames::length(&tokens, false, std::time::Duration::ZERO);
         let frames: Vec<(App, Timestamp)> = times(1000, length)
+            .into_iter()
+            .map(|t| (a.clone(), t))
+            .collect();
+        strip(&frames)
+    };
+    // Skipped as the mark holds: all of it fades out over the app.
+    let intro_skip = {
+        let mut a = app(false);
+        let (start, skipped) = (ms(1000), ms(3200));
+        a.intro = Some(glint_app::app::Intro {
+            start: Some(start),
+            cued: Some(start + glint_ui::motions::intro_frames::cue_start(&tokens, false)),
+            ready: None,
+            skipped: Some(skipped),
+        });
+        let length = tokens.beats(tokens.motion.intro.skip_beats);
+        let frames: Vec<(App, Timestamp)> = times(3200, length)
             .into_iter()
             .map(|t| (a.clone(), t))
             .collect();
@@ -3530,6 +3888,7 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
         ("motion-studio-sources-open", sources(true)),
         ("motion-studio-sources-close", sources(false)),
         ("motion-intro", intro),
+        ("motion-intro-skip", intro_skip),
         ("motion-export-settle", settle),
         ("motion-clip-open", open(false)),
         ("motion-clip-open-keyboard", open(true)),
@@ -3558,9 +3917,26 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
             "motion-island-comet-reduced",
             island_comet(true, Theme::Dark),
         ),
+        ("motion-theme-glide", theme_glide()),
         ("motion-tab-wipe", wipe(false, false)),
         ("motion-tab-wipe-reduced", wipe(false, true)),
         ("motion-first-run-reveal", reveal),
+        ("motion-welcome-enter", welcome_enter(false)),
+        ("motion-welcome-enter-reduced", welcome_enter(true)),
+        ("motion-welcome-question", welcome_question()),
+        (
+            "motion-welcome-press",
+            welcome_act(s::TOUR_PRESS, &[0, 150, 300, 450, 600, 900, 1300, 1800]),
+        ),
+        (
+            "motion-welcome-drag",
+            welcome_act(s::TOUR_DRAG, &[0, 300, 600, 900, 1200, 1500, 1900, 2400]),
+        ),
+        ("motion-welcome-chapter", welcome_chapter(false)),
+        ("motion-welcome-chapter-reduced", welcome_chapter(true)),
+        ("motion-welcome-end", welcome_end(Theme::Dark)),
+        ("motion-welcome-end-light", welcome_end(Theme::Light)),
+        ("motion-welcome-again-light", welcome_again()),
         ("motion-apply-pulse", pulse),
         ("motion-touch-press", touch_press()),
         ("motion-menu-open", menu_open(false)),
@@ -3609,12 +3985,29 @@ fn changed(a: &[u8], b: &[u8], tolerance: u8) -> f64 {
     over as f64 / (a.len() / 4).max(1) as f64
 }
 
+/// Every screen and motion sheet, drawn: a few threads take the screens in turn, and
+/// one the sheets.
+fn drawn() -> Vec<(&'static str, Vec<u8>)> {
+    let screens = std::sync::Mutex::new(screens().into_iter());
+    let next = || screens.lock().expect("taken in turn").next();
+    let some = || {
+        std::iter::from_fn(next)
+            .map(|(name, shot)| (name, shot.png()))
+            .collect()
+    };
+    std::thread::scope(|threads| {
+        let mut all = vec![threads.spawn(motions)];
+        all.extend((0..6).map(|_| threads.spawn(some)));
+        let drawn = all.into_iter().map(|t| t.join().expect("drawn"));
+        drawn.collect::<Vec<Vec<_>>>().concat()
+    })
+}
+
 #[test]
 fn every_screen_matches_its_golden() {
     let bless = std::env::var_os("GLINT_BLESS_SCREENS").is_some();
     let mut failures = Vec::new();
-    let screens = screens().into_iter().map(|(name, shot)| (name, shot.png()));
-    for (name, png) in screens.chain(motions()) {
+    for (name, png) in drawn() {
         let path = golden_dir().join(format!("{name}.png"));
         if bless {
             std::fs::create_dir_all(golden_dir()).expect("dir");
@@ -3744,6 +4137,9 @@ fn every_screen_on_the_gpu() {
         if !name.contains(only.as_str()) {
             continue;
         }
+        let colors = tokens.themed(shot.app.config.look.theme);
+        let mut tokens = tokens.clone();
+        tokens.wear(&colors);
         let mut fonts = Fonts::embedded();
         let scene = shot.scene(&tokens, &mut fonts);
         let sky = scene.sky;

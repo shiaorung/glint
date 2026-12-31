@@ -733,7 +733,7 @@ dependencies = [
 
 [[package]]
 name = "glint-app"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-audio",
  "glint-capture",
@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "glint-audio"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-core",
  "thiserror 2.0.21",
@@ -772,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "glint-capture"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-core",
  "thiserror 2.0.21",
@@ -782,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "glint-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-audio",
  "glint-capture",
@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "glint-compose"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-capture",
  "glint-core",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "glint-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "postcard",
  "proptest",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "glint-editor"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-capture",
  "glint-core",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "glint-encode"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-core",
  "glint-mux",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "glint-mux"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-core",
  "proptest",
@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "glint-overlay"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-core",
  "glint-ui",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "glint-player"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-core",
  "glint-editor",
@@ -881,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "glint-service"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-audio",
  "glint-capture",
@@ -891,6 +891,7 @@ dependencies = [
  "glint-encode",
  "glint-mux",
  "glint-overlay",
+ "glint-share",
  "glint-ui",
  "image",
  "proptest",
@@ -905,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "glint-setup"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "glint-core",
  "glint-ui",
@@ -917,15 +918,16 @@ dependencies = [
 
 [[package]]
 name = "glint-share"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
+ "tempfile",
  "thiserror 2.0.21",
  "windows",
 ]
 
 [[package]]
 name = "glint-ui"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3519,7 +3521,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "yazi"

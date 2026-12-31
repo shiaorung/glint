@@ -12,7 +12,7 @@ use glint_app::app::{
 };
 use glint_app::presence::Slot;
 use glint_app::settings::Section;
-use glint_app::system::{Dial, Page, Pick};
+use glint_app::system::{AFTER_LENGTH, Dial, Page, Pick};
 use glint_app::view::{Layout, Target, view};
 use glint_app::writer::Change;
 use glint_core::clock::Timestamp;
@@ -676,10 +676,17 @@ fn reduced_motion_follows_windows_while_the_app_runs() {
     assert!(travels(&app, 10_000), "motion back: it travels again");
 }
 
+/// The welcome at its save keys, what comes before them done.
+fn setting_up() -> App {
+    let mut app = App::new(None, None, true, Timestamp::ZERO);
+    app.first_run = Some(FirstRun::Hotkey);
+    app
+}
+
 #[test]
 fn first_run_is_done_by_doing() {
     let tokens = Tokens::builtin();
-    let mut app = App::new(None, None, true, Timestamp::ZERO);
+    let mut app = setting_up();
     assert_eq!(app.first_run, Some(FirstRun::Hotkey));
     // A letter alone is not a hotkey; with Ctrl+Shift it is.
     assert!(
@@ -715,19 +722,697 @@ fn first_run_is_done_by_doing() {
         Msg::Key(Key::Enter, Mods::default()),
         at(4),
     );
+    assert_eq!(cmds, [Cmd::Cue(cue::CONFIRM)]);
+    assert_eq!(app.first_run, Some(FirstRun::Guide), "and how it is used");
+    let cmds = press_key(&mut app, &tokens, Key::Escape, Mods::default(), 5);
     assert_eq!(cmds, [Cmd::FirstRunDone]);
     assert_eq!(app.first_run, None);
 }
 
-/// Where Windows says that Glint does not start with it, the welcome offers it last:
+/// What the service says of a PC whose card encodes, on a 1440p display.
+fn good_pc() -> Status {
+    use glint_core::config::EncoderChoice;
+    use glint_core::ipc::{Display, EncoderOffer};
+    Status {
+        displays: vec![Display {
+            width: 2560,
+            height: 1440,
+            primary: true,
+            ..Display::default()
+        }],
+        encoders: vec![EncoderOffer {
+            choice: EncoderChoice::Amd,
+            codecs: vec![glint_core::media::Codec::H264],
+        }],
+        ..Status::default()
+    }
+}
+
+/// The welcome says what Glint does, asks, and recommends from the answers and the PC:
+/// each change with what it was and why. Nothing is written until it is gone on with,
+/// and then what shows, changed by hand or not.
+#[test]
+fn the_welcome_asks_and_sets_what_it_recommends_once_told_to() {
+    use glint_app::advice::{Pc, Question, Topic};
+    let tokens = Tokens::builtin();
+    let none = Mods::default();
+    let mut app = App::new(None, None, true, Timestamp::ZERO);
+    let key = |app: &mut App, key, ms| press_key(app, &tokens, key, none, ms);
+    assert_eq!(app.first_run, Some(FirstRun::Hello));
+    assert_eq!(key(&mut app, Key::Enter, 1), [Cmd::Cue(cue::SELECT)]);
+    assert_eq!(app.first_run, Some(FirstRun::Ask));
+
+    // One at a time. Enter keeps the answer shown: Discord. Quality is by the hand, and
+    // the next is asked by itself.
+    key(&mut app, Key::Enter, 2);
+    assert_eq!((app.first_run, app.tour.question), (Some(FirstRun::Ask), 1));
+    let answer = Target::Answer(Question::First, 2);
+    let layout = Layout::new(&app, SIZE, &tokens);
+    let shown = layout.regions().iter().find(|(_, t)| *t == answer);
+    let cmds = click(&mut app, &tokens, shown.expect("shown").0.center(), at(3));
+    assert_eq!(cmds, [Cmd::Cue(cue::SELECT)]);
+    app.frame(at(4), &tokens);
+    assert_eq!(app.tour.question, 1, "it is seen first");
+    app.frame(at(3000), &tokens);
+    assert_eq!(app.tour.question, 2);
+    // A minute by the keys, and it stays to be looked at.
+    assert_eq!(key(&mut app, Key::Right, 3001), [Cmd::Cue(cue::SELECT)]);
+    let (items, _) = drawn(&app, &tokens, at(60_000));
+    assert!(
+        items.iter().any(|(id, _)| id == "focus"),
+        "where the keys are"
+    );
+    app.frame(at(9000), &tokens);
+    assert_eq!(app.tour.question, 2);
+    // As it happens, with friends, and looked back on.
+    for (i, k) in [Key::Right, Key::Right, Key::Left].into_iter().enumerate() {
+        key(&mut app, Key::Enter, 9001);
+        assert_eq!(app.tour.question, 3 + i);
+        key(&mut app, k, 9002);
+    }
+
+    // The PC, said while the recommendations show, is reckoned with.
+    key(&mut app, Key::Enter, 9003);
+    assert_eq!(app.first_run, Some(FirstRun::Advice));
+    step(
+        &mut app,
+        &tokens,
+        Msg::Status(Box::new(good_pc())),
+        at(9009),
+    );
+    let pc = Pc {
+        memory_gb: 8,
+        ..Pc::default()
+    };
+    step(&mut app, &tokens, Msg::Pc(pc), at(9010));
+    let told = |app: &App| -> Vec<(Topic, u32)> {
+        app.tour.changes.iter().map(|c| (c.topic, c.to)).collect()
+    };
+    let (preset, memory) = ((Topic::Preset, 2), (Topic::Memory, 512));
+    let (length, friends) = ((Topic::Length, 60), (Topic::Friends, 1));
+    let (after, review) = ((Topic::After, 1), (Topic::Review, 1));
+    let said = [preset, memory, length, friends, after, review];
+    let all = |copy: u32| {
+        let last = [(Topic::Copy, copy)];
+        said.into_iter().chain(last).collect::<Vec<_>>()
+    };
+    assert_eq!(told(&app), all(1));
+    assert_eq!(
+        app.config,
+        glint_core::config::Config::default(),
+        "nothing is set yet"
+    );
+
+    // Edited: the clipboard is left alone, and news of the PC leaves that be.
+    assert_eq!(
+        key(&mut app, Key::Letter('E'), 9011),
+        [Cmd::Cue(cue::SELECT)]
+    );
+    key(&mut app, Key::Tab, 9012);
+    let shift = Mods {
+        shift: true,
+        ..none
+    };
+    press_key(&mut app, &tokens, Key::Tab, shift, 9013);
+    key(&mut app, Key::Left, 9014);
+    step(
+        &mut app,
+        &tokens,
+        Msg::Status(Box::new(good_pc())),
+        at(9015),
+    );
+    assert_eq!(told(&app), all(0));
+
+    let cmds = key(&mut app, Key::Enter, 9016);
+    let written: Vec<&str> = cmds
+        .iter()
+        .filter_map(|c| match c {
+            Cmd::SetSection(section) => Some(section.table()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(written, ["encode", "buffer", "save", "audio", "system"]);
+    assert_eq!((app.config.save.seconds, app.config.save.copy), (60, false));
+    assert!(app.config.save.after && app.config.system.review);
+    assert_eq!(app.config.buffer.max_mb, 512);
+    assert_eq!(app.first_run, Some(FirstRun::Hotkey));
+}
+
+/// All that is read and asked can be passed over from the first page, or the questions
+/// alone from any of theirs: nothing is set, and the steps that set Glint up are left.
+/// The guide comes after them only where it was not passed over too, and has its own
+/// way out.
+#[test]
+fn the_welcome_s_questions_and_its_guide_can_be_skipped() {
+    use glint_app::tour::steps::Chapter;
+    let tokens = Tokens::builtin();
+    let mut fonts = Fonts::embedded();
+    let none = Mods::default();
+    for (pages, by_hand) in [(0, false), (0, true), (1, true), (3, false), (7, true)] {
+        let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+        for i in 0..pages {
+            press_key(&mut app, &tokens, Key::Enter, none, i);
+        }
+        let cmds = if by_hand {
+            let page = Layout::new(&app, SIZE, &tokens).welcome;
+            let skip = page.and_then(|p| p.skip).expect("a way past");
+            click(&mut app, &tokens, skip.center(), at(10))
+        } else {
+            press_key(&mut app, &tokens, Key::Escape, none, 10)
+        };
+        assert!(cmds.is_empty(), "{cmds:?}");
+        assert_eq!(app.first_run, Some(FirstRun::Hotkey));
+        assert_eq!(app.config, glint_core::config::Config::default());
+        press_key(&mut app, &tokens, Key::Enter, none, 11);
+        let done = press_key(&mut app, &tokens, Key::Enter, none, 12);
+        if pages == 0 {
+            assert_eq!(done, [Cmd::FirstRunDone]);
+            continue;
+        }
+        assert_eq!(app.first_run, Some(FirstRun::Guide));
+        app.tour.size = SIZE;
+        // By its note under the game, and by the small one in the app.
+        for chapter in [Chapter::Catch, Chapter::Clips] {
+            let mut app = app.clone();
+            app.frame(at(1000), &tokens);
+            let walk = app.tour.walk.as_mut().expect("it began");
+            walk.go(chapter.first(), at(1001), &tokens);
+            for ms in (1010..6000).step_by(33) {
+                app.frame(at(ms), &tokens);
+            }
+            let page = Layout::new(&app, SIZE, &tokens).welcome;
+            let skip = page.and_then(|p| p.skip).expect("a way out");
+            let cmds = click(&mut app, &tokens, skip.center(), at(6001));
+            assert_eq!(cmds, [Cmd::FirstRunDone]);
+            assert_eq!(app.first_run, None);
+            // The app it was tried in is gone before the lights part over the user's.
+            let mut parted = false;
+            for ms in (6001..7000).step_by(16) {
+                app.frame(at(ms), &tokens);
+                let layout = Layout::new(&app, SIZE, &tokens);
+                let scene = glint_app::view::view(
+                    &app,
+                    &layout,
+                    at(ms),
+                    &tokens,
+                    Theme::Dark,
+                    1.0,
+                    &mut fonts,
+                );
+                parted |= !app.covered(&tokens, at(ms));
+                assert!(scene.insets.is_empty() || !parted, "{chapter:?} at {ms}");
+            }
+            assert!(parted && app.tour.walk.is_none());
+        }
+    }
+}
+
+/// Opened again from General, the welcome says, asks and recommends from what is set
+/// now, and leaves the keys, the folder and Windows be. The next start does not go on
+/// with it.
+#[test]
+fn the_guide_can_be_read_again() {
+    use FirstRun::{Advice, Ask, Guide, Hello};
+    let (mut app, tokens) = system();
+    let none = Mods::default();
+    app.config.save.seconds = 120;
+    app.config.save.copy = true;
+    app.system.startup = Some(false);
+    let layout = Layout::new(&app, SIZE, &tokens);
+    let buttons = &layout.system.buttons;
+    let (_, button, _) = *buttons
+        .iter()
+        .find(|(t, ..)| *t == Target::Guide)
+        .expect("its button");
+    let cmds = click(&mut app, &tokens, button.center(), at(1));
+    assert!(cmds.contains(&Cmd::LookAtPc));
+    assert_eq!(app.first_run, Some(FirstRun::Hello));
+    assert_eq!(app.welcome_left(), None);
+    step(&mut app, &tokens, Msg::Status(Box::new(good_pc())), at(2));
+    let mut seen = Vec::new();
+    while let Some(shown) = app.first_run {
+        seen.push(shown);
+        press_key(&mut app, &tokens, Key::Enter, none, 3 + seen.len() as u64);
+    }
+    seen.dedup();
+    assert_eq!(seen, [Hello, Ask, Advice, Guide]);
+    assert_eq!(app.config.save.seconds, 120, "as it was set");
+    let height = (app.config.encode.height, app.studio.config_height);
+    assert_eq!(height, (1080, 1080), "as recommended");
+
+    click(&mut app, &tokens, button.center(), at(51));
+    let cmds = press_key(&mut app, &tokens, Key::Escape, none, 52);
+    assert_eq!(cmds, [Cmd::FirstRunDone]);
+    assert_eq!(app.first_run, None);
+}
+
+/// The guide, played through by the star in a window `size` big: every step is done by
+/// what its words say, in an app nothing leaves but its sounds, and the user's own is as
+/// it was. Its note never lies on what is to be pressed.
+fn the_guide_shows_every_step(size: (f64, f64), arrangement: glint_core::config::Arrangement) {
+    let mut tokens = Tokens::builtin();
+    let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+    (app.first_run, app.focused, app.intro) = (Some(FirstRun::Guide), true, None);
+    app.config.window.arrangement = arrangement;
+    let own = app.config.clone();
+    let mut ms = 1000;
+    let mut run = |app: &mut App, tokens: &mut Tokens, frames: u64| {
+        for _ in 0..frames {
+            ms += 33;
+            if let Some(colors) = app.colors(tokens, at(ms)) {
+                tokens.wear(&colors);
+            }
+            app.tour.size = size;
+            let asked = app.frame(at(ms), tokens);
+            let heard = asked.iter().all(|c| matches!(c, Cmd::Cue(_)));
+            assert!(heard, "{asked:?}");
+        }
+        ms
+    };
+    let next = |app: &mut App, tokens: &Tokens, ms: u64| {
+        let layout = Layout::new(app, size, tokens);
+        app.update(
+            Msg::Key(Key::Enter, Mods::default()),
+            at(ms),
+            &layout,
+            tokens,
+        )
+    };
+    run(&mut app, &mut tokens, 1);
+    let steps = glint_app::tour::steps::STEPS.len();
+    for i in 0..steps - 1 {
+        let now = run(&mut app, &mut tokens, 40);
+        let walk = app.tour.walk.as_ref().expect("it began");
+        assert_eq!((walk.at, walk.done), (i, None));
+        let (words, tried) = (walk.step().words, !walk.step().acts.is_empty());
+        let r = walk.note(size, &tokens).rect;
+        let within = r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= size.0 && r.y + r.h <= size.1;
+        assert!(within, "{words}: {r:?}");
+        if let Some(to) = walk.target(&tokens) {
+            let shared = glint_app::tour::note::shared(&r, &to);
+            assert!(shared <= 0.0, "{words}: {r:?} is over {to:?}");
+        }
+        next(&mut app, &tokens, now);
+        if !tried {
+            continue;
+        }
+        let mut done = false;
+        for _ in 0..400 {
+            run(&mut app, &mut tokens, 1);
+            let walk = app.tour.walk.as_ref().expect("it goes on");
+            if walk.at > i {
+                break;
+            }
+            done |= (walk.step().done)(&walk.practice, walk.was());
+        }
+        assert!(done, "{words}");
+    }
+    let now = run(&mut app, &mut tokens, 40);
+    assert_eq!(app.config, own);
+    let done = next(&mut app, &tokens, now);
+    let cue = |c: &Cmd| matches!(c, Cmd::Cue(_));
+    assert!(
+        done.iter().all(|c| cue(c) || *c == Cmd::FirstRunDone),
+        "{done:?}"
+    );
+    assert_eq!(app.first_run, None);
+}
+
+#[test]
+fn the_guide_shows_every_step_and_reaches_nothing() {
+    the_guide_shows_every_step(SIZE, glint_core::config::Arrangement::Island);
+}
+
+#[test]
+fn the_guide_shows_every_step_in_the_smallest_window() {
+    the_guide_shows_every_step((960.0, 600.0), glint_core::config::Arrangement::Island);
+}
+
+#[test]
+fn the_guide_shows_every_step_on_a_large_display() {
+    the_guide_shows_every_step((2560.0, 1400.0), glint_core::config::Arrangement::Docks);
+}
+
+#[test]
+fn the_guide_shows_every_step_beside_a_rail() {
+    the_guide_shows_every_step((1100.0, 760.0), glint_core::config::Arrangement::Rail);
+}
+
+/// The page a chapter begins on comes once the lights hide the one before; a step back
+/// has no lights to itself.
+fn a_chapter_changes_the_page(hurried: bool) {
+    use glint_app::tour::steps::Chapter;
+    let tokens = Tokens::builtin();
+    let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+    (app.first_run, app.focused, app.intro) = (Some(FirstRun::Guide), true, None);
+    app.tour.size = SIZE;
+    app.frame(at(1000), &tokens);
+    let away = Chapter::Away.first();
+    let walk = app.tour.walk.as_mut().expect("it began");
+    walk.go(away - 1, at(1001), &tokens);
+    assert_eq!(walk.practice.app.tab, Tab::System);
+    walk.go(away, at(5000), &tokens);
+    let began = walk.began;
+    let (mut last, mut ms) = (0.0, 5000);
+    while app.tour.walk.as_ref().is_some_and(|w| at(ms) < w.began) {
+        ms += 8;
+        app.frame(at(ms), &tokens);
+        if hurried && ms == 5104 {
+            press_key(&mut app, &tokens, Key::Enter, Mods::default(), ms);
+        }
+        let walk = app.tour.walk.as_ref().expect("it goes on");
+        if walk.practice.app.tab == Tab::System {
+            last = walk.veil;
+        } else if last < 0.99 {
+            panic!("the page changed at {last}");
+        }
+    }
+    let walk = app.tour.walk.as_mut().expect("it goes on");
+    assert_eq!(walk.practice.app.tab, Tab::Clips);
+    assert_eq!(walk.began < began, hurried);
+    walk.go(away + 1, at(9000), &tokens);
+    walk.go(away, at(9001), &tokens);
+    assert_eq!(walk.began, at(9001));
+}
+
+#[test]
+fn a_chapter_changes_the_page_behind_the_lights() {
+    a_chapter_changes_the_page(false);
+}
+
+#[test]
+fn a_hurried_chapter_changes_the_page_behind_the_lights_too() {
+    a_chapter_changes_the_page(true);
+}
+
+/// Keys the app would take before the guide are its own in there: a hotkey being set,
+/// and Escape with the Island open.
+#[test]
+fn a_hotkey_set_and_an_open_island_keep_their_keys_in_the_guide() {
+    use glint_app::tour::steps::Chapter;
+    let tokens = Tokens::builtin();
+    let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+    (app.first_run, app.focused, app.intro) = (Some(FirstRun::Guide), true, None);
+    app.tour.size = SIZE;
+    app.frame(at(1000), &tokens);
+    let theme = Chapter::System.first() + 1;
+    let walk = app.tour.walk.as_mut().expect("it began");
+    walk.go(theme, at(1001), &tokens);
+    walk.practice.app.system.binding = Some((0, "Alt+F9".into()));
+    press_key(&mut app, &tokens, Key::Enter, Mods::default(), 1100);
+    let walk = app.tour.walk.as_mut().expect("it goes on");
+    assert_eq!((walk.at, walk.shown), (theme, false));
+    assert_eq!(walk.practice.app.system.binding, None);
+    let island = &mut walk.practice.app.island;
+    island.set_open(true, at(1200), &tokens, false);
+    press_key(&mut app, &tokens, Key::Escape, Mods::default(), 1300);
+    assert_eq!(app.first_run, Some(FirstRun::Guide));
+    let walk = app.tour.walk.as_ref().expect("it goes on");
+    assert!(!walk.practice.app.island.open);
+}
+
+/// Escape leaves a clip that fills the window in the guide, not the guide, and the next
+/// step has its page back.
+#[test]
+fn escape_leaves_the_guide_s_full_screen_first() {
+    use glint_app::app::Full;
+    use glint_app::tour::steps::Chapter;
+    let tokens = Tokens::builtin();
+    let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+    (app.first_run, app.focused, app.intro) = (Some(FirstRun::Guide), true, None);
+    app.tour.size = SIZE;
+    app.frame(at(1000), &tokens);
+    // A clip is open from the step after the one that opens it.
+    let trim = Chapter::Edit.first() + 1;
+    let walk = |app: &mut App| app.tour.walk.take().expect("it goes on");
+    let mut w = walk(&mut app);
+    w.go(trim, at(1001), &tokens);
+    w.practice.app.full = Some(Full::Clip);
+    app.tour.walk = Some(w);
+    app.frame(at(2000), &tokens);
+    press_key(&mut app, &tokens, Key::Escape, Mods::default(), 2001);
+    assert_eq!(app.first_run, Some(FirstRun::Guide));
+    let mut w = walk(&mut app);
+    assert_eq!(w.practice.app.full, None);
+    w.practice.app.full = Some(Full::Clip);
+    w.go(trim + 1, at(2002), &tokens);
+    assert_eq!(w.practice.app.full, None);
+}
+
+/// A step's sentence has two lines in its note, at the least window too.
+#[test]
+fn every_step_s_sentence_fits_its_note() {
+    use glint_app::tour::note::Note;
+    let tokens = Tokens::builtin();
+    let mut fonts = Fonts::embedded();
+    let (size, line) = (tokens.tour.says as f32, tokens.type_.line as f32);
+    let mut width = |t: &str| {
+        f64::from(
+            fonts
+                .layout(t, size, glint_ui::text::Weight::Regular, line, 1.0)
+                .width,
+        )
+    };
+    for step in glint_app::tour::steps::STEPS {
+        let note = if step.setting.in_app() {
+            Note::small((0.0, 0.0), &tokens)
+        } else {
+            Note::wide((960.0, 600.0), &tokens)
+        };
+        let (mut lines, mut on) = (1, String::new());
+        for word in step.says.split(' ') {
+            let longer = format!("{on} {word}");
+            if width(longer.trim()) > note.words.w {
+                (lines, on) = (lines + 1, word.into());
+            } else {
+                on = longer;
+            }
+        }
+        assert!(lines <= 2, "{}", step.says);
+    }
+}
+
+/// The app the guide is tried in is all of the window: it moves, sizes and closes it as
+/// the user's own does. Only where closing is what is tried is it closed there alone.
+#[test]
+fn the_window_is_still_a_window_in_the_guide() {
+    use glint_app::tour::steps::{Chapter, STEPS};
+    let tokens = Tokens::builtin();
+    let press = |at_step: usize, until: u64, target: Target| {
+        let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+        (app.first_run, app.focused, app.intro) = (Some(FirstRun::Guide), true, None);
+        app.tour.size = SIZE;
+        app.frame(at(1000), &tokens);
+        let walk = app.tour.walk.as_mut().expect("it began");
+        walk.go(at_step, at(1001), &tokens);
+        for ms in (1010..until).step_by(33) {
+            app.frame(at(ms), &tokens);
+        }
+        let walk = app.tour.walk.as_ref().expect("it goes on");
+        let layout = walk.practice.layout(&tokens);
+        let spot = layout.regions().iter().rev().find(|(_, t)| *t == target);
+        let r = spot.expect("it shows").0;
+        let to = (r.x + 4.0, r.center().1);
+        step(&mut app, &tokens, Msg::Pointer(to.0, to.1), at(until));
+        let mut asked = step(&mut app, &tokens, Msg::Press, at(until));
+        if target == Target::Drag {
+            // No release comes, and a press after the move is no double click.
+            assert!(!app.tour.walk.as_ref().expect("it goes on").inside);
+            app.window_moved();
+            let again = step(&mut app, &tokens, Msg::Press, at(until + 90));
+            assert!(again.contains(&Cmd::DragWindow), "{again:?}");
+        }
+        asked.extend(step(&mut app, &tokens, Msg::Release, at(until + 100)));
+        let walk = app.tour.walk.as_ref();
+        let closed = walk.is_some_and(|w| w.practice.closed.is_some());
+        (asked, closed, app)
+    };
+    let clips = Chapter::Clips.first();
+    for (target, asks) in [
+        (Target::Drag, Cmd::DragWindow),
+        (Target::Minimize, Cmd::Minimize),
+        (Target::Maximize, Cmd::Maximize),
+        (Target::Close, Cmd::Close),
+    ] {
+        // In a step, and while the lights stand alone before it.
+        for until in [6000, 1700] {
+            let (asked, closed, _) = press(clips, until, target);
+            assert!(asked.contains(&asks) && !closed, "{target:?}: {asked:?}");
+        }
+    }
+    let tried = STEPS.len() - 2;
+    let (asked, closed, mut app) = press(tried, 6000, Target::Close);
+    assert!(!asked.contains(&Cmd::Close) && closed, "{asked:?}");
+    // Closed there, the window has its own buttons again.
+    for ms in (6110..7000).step_by(33) {
+        app.frame(at(ms), &tokens);
+    }
+    let layout = Layout::new(&app, SIZE, &tokens);
+    let spot = |t: Target| layout.regions().iter().find(|(_, o)| *o == t);
+    let r = spot(Target::Close).expect("it shows").0;
+    let asked = click(&mut app, &tokens, (r.x + 4.0, r.center().1), at(7010));
+    assert!(asked.contains(&Cmd::Close), "{asked:?}");
+}
+
+/// An answer clicked goes on by itself; Next pressed for it a moment late does not pass
+/// over the question that came.
+#[test]
+fn next_pressed_late_does_not_pass_over_a_question() {
+    use glint_app::advice::Question;
+    let tokens = Tokens::builtin();
+    let fly = tokens.beats(tokens.tour.fly_beats).as_millis() as u64;
+    let clicked = || {
+        let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+        (app.first_run, app.focused, app.intro) = (Some(FirstRun::Ask), true, None);
+        let answer = Target::Answer(Question::Sent, 1);
+        let layout = Layout::new(&app, SIZE, &tokens);
+        let shown = layout.regions().iter().find(|(_, t)| *t == answer);
+        click(
+            &mut app,
+            &tokens,
+            shown.expect("shown").0.center(),
+            at(1000),
+        );
+        app
+    };
+    // By itself, and Next pressed just after.
+    let mut app = clicked();
+    app.frame(at(1000 + fly), &tokens);
+    assert_eq!(app.tour.question, 1);
+    press_key(&mut app, &tokens, Key::Enter, Mods::default(), 1100 + fly);
+    assert_eq!(app.tour.question, 1, "it was for the one before");
+    press_key(
+        &mut app,
+        &tokens,
+        Key::Enter,
+        Mods::default(),
+        1000 + 2 * fly,
+    );
+    assert_eq!(app.tour.question, 2);
+    // Next pressed first: it does not go on by itself as well.
+    let mut app = clicked();
+    press_key(&mut app, &tokens, Key::Enter, Mods::default(), 1200);
+    app.frame(at(1000 + 2 * fly), &tokens);
+    assert_eq!(app.tour.question, 1);
+}
+
+/// While the guide waits for the save keys it has the service lend them, every second
+/// and only with the window in front; pressed, they make its clip, and it goes on.
+#[test]
+fn the_guide_borrows_the_save_keys_while_it_waits_for_them() {
+    let tokens = Tokens::builtin();
+    let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+    (app.first_run, app.focused, app.intro) = (Some(FirstRun::Guide), true, None);
+    (app.connected, app.tour.size) = (true, SIZE);
+    let lend = Cmd::Ask(Request::LendKeys);
+    let asks = |app: &mut App, ms: u64| app.frame(at(ms), &tokens).contains(&lend);
+    assert!(!asks(&mut app, 1000), "they are not waited for yet");
+    // Past the chapter's name, then on to the step that waits for them.
+    press_key(&mut app, &tokens, Key::Enter, Mods::default(), 1001);
+    press_key(&mut app, &tokens, Key::Enter, Mods::default(), 1400);
+    assert!(asks(&mut app, 1410));
+    assert!(!asks(&mut app, 1900));
+    assert!(asks(&mut app, 2411));
+    app.focused = false;
+    assert!(
+        !asks(&mut app, 4000),
+        "nor while another window has the keys"
+    );
+    app.focused = true;
+    let alt = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    let cmds = press_key(&mut app, &tokens, Key::F(10), alt, 4001);
+    assert_eq!(cmds, [Cmd::Cue(cue::PRESS)]);
+    assert!(!asks(&mut app, 6000), "they have been pressed");
+    let done = app.tour.walk.as_ref().is_some_and(|w| w.done.is_some());
+    assert!(done);
+}
+
+/// Done by hand, a step is the user's: the star's own hand is not needed. A theme
+/// picked there is kept once the guide is over, and one the star showed is not.
+#[test]
+fn a_theme_picked_in_the_guide_is_kept() {
+    use glint_app::field::Field;
+    use glint_app::tour::steps::{Chapter, STEPS};
+    let tokens = Tokens::builtin();
+    let guide = |by_hand: bool| {
+        let mut app = App::new(Some(good_pc()), None, true, Timestamp::ZERO);
+        (app.first_run, app.focused, app.intro) = (Some(FirstRun::Guide), true, None);
+        app.tour.size = SIZE;
+        app.frame(at(1000), &tokens);
+        // After the step that goes there.
+        let theme = Chapter::System.first() + 1;
+        let walk = app.tour.walk.as_mut().expect("it began");
+        walk.go(theme, at(1001), &tokens);
+        assert_eq!(walk.practice.app.tab, Tab::System);
+        if !by_hand {
+            press_key(&mut app, &tokens, Key::Enter, Mods::default(), 1002);
+        }
+        let press = |app: &mut App, target: Target, ms: u64| {
+            let walk = app.tour.walk.as_ref().expect("it goes on");
+            let layout = walk.practice.layout(&tokens);
+            let spot = layout.regions().iter().rev().find(|(_, t)| *t == target);
+            let to = spot.expect("it shows").0.center();
+            click(app, &tokens, to, at(ms))
+        };
+        for i in 0..160 {
+            let ms = 1010 + i * 33;
+            let picked = match i {
+                50 => Some(Target::Page(Page::Window)),
+                60 => Some(Target::Field(Field::Theme)),
+                70 => Some(Target::Pick(Field::Theme, 2)),
+                _ => None,
+            };
+            if let Some(target) = picked.filter(|_| by_hand) {
+                press(&mut app, target, ms);
+            }
+            app.frame(at(ms), &tokens);
+        }
+        let walk = app.tour.walk.as_mut().expect("it goes on");
+        walk.go(STEPS.len() - 1, at(8000), &tokens);
+        let done = press_key(&mut app, &tokens, Key::Enter, Mods::default(), 9000);
+        let wrote = done.iter().any(|c| match c {
+            Cmd::SetSection(section) => matches!(**section, Section::Look(_)),
+            _ => false,
+        });
+        (wrote, app.config.look.theme)
+    };
+    let own = glint_core::config::Config::default().look.theme;
+    assert_eq!(guide(false), (false, own));
+    let (wrote, theme) = guide(true);
+    assert!(wrote && theme != own);
+}
+
+/// Save keys another program holds are the business of their own step: what is read
+/// before it is not cut short.
+#[test]
+fn keys_that_are_taken_do_not_cut_the_welcome_short() {
+    use glint_core::ipc::{HotkeyAction, HotkeyStatus};
+    let tokens = Tokens::builtin();
+    let mut app = App::new(None, None, true, Timestamp::ZERO);
+    let status = Status {
+        hotkeys: vec![HotkeyStatus {
+            action: HotkeyAction::Save,
+            combo: "Alt+F10".into(),
+            registered: false,
+        }],
+        ..good_pc()
+    };
+    step(&mut app, &tokens, Msg::Status(Box::new(status)), at(1));
+    assert_eq!(app.first_run, Some(FirstRun::Hello));
+}
+
+/// Where Windows says that Glint does not start with it, the welcome offers it:
 /// off until the switch is turned, by hand or by Space, and kept as it stands by the
 /// check or Enter. Where Glint does already, or Windows does not say, it is not asked.
 #[test]
-fn the_welcome_ends_on_the_offer_to_start_with_windows() {
+fn the_welcome_offers_to_start_with_windows() {
     let tokens = Tokens::builtin();
     let none = Mods::default();
     let at_folder = |startup| {
-        let mut app = App::new(None, None, true, Timestamp::ZERO);
+        let mut app = setting_up();
         app.system.startup = startup;
         app.tab = Tab::Studio;
         press_key(&mut app, &tokens, Key::Enter, none, 1);
@@ -737,19 +1422,15 @@ fn the_welcome_ends_on_the_offer_to_start_with_windows() {
     for known in [None, Some(true)] {
         let mut app = at_folder(known);
         let cmds = press_key(&mut app, &tokens, Key::Enter, none, 2);
-        assert_eq!(cmds, [Cmd::FirstRunDone], "{known:?}");
+        assert_eq!(cmds, [Cmd::Cue(cue::CONFIRM)], "{known:?}");
+        assert_eq!(app.first_run, Some(FirstRun::Guide), "{known:?}");
     }
 
     let mut app = at_folder(Some(false));
     let cmds = press_key(&mut app, &tokens, Key::Enter, none, 2);
     assert_eq!(cmds, [Cmd::Cue(cue::CONFIRM)]);
     assert_eq!(app.first_run, Some(FirstRun::Startup));
-    let said = |app: &App| {
-        let (items, _) = drawn(app, &tokens, at(60_000));
-        items.iter().filter(|(id, _)| id == "startup offer").count()
-    };
-    assert!(said(&app) > 0, "and says what it is for");
-    let row = Layout::new(&app, SIZE, &tokens).startup.center();
+    let row = Layout::new(&app, SIZE, &tokens).card.center();
     let cmds = click(&mut app, &tokens, row, at(3));
     assert_eq!(cmds, [Cmd::SetStartup(true), Cmd::Cue(cue::ON)]);
     step(&mut app, &tokens, Msg::Startup(Some(true)), at(4));
@@ -762,9 +1443,8 @@ fn the_welcome_ends_on_the_offer_to_start_with_windows() {
     let cmds = press_key(&mut app, &tokens, Key::Space, none, 600);
     assert_eq!(cmds, [Cmd::SetStartup(false), Cmd::Cue(cue::OFF)]);
     step(&mut app, &tokens, Msg::Startup(Some(false)), at(601));
-    let cmds = press_key(&mut app, &tokens, Key::Enter, none, 602);
-    assert_eq!(cmds, [Cmd::FirstRunDone]);
-    assert_eq!(app.first_run, None);
+    press_key(&mut app, &tokens, Key::Enter, none, 602);
+    assert_eq!(app.first_run, Some(FirstRun::Guide));
 
     // A folder picked goes on to it too, with the one cue.
     let mut app = at_folder(Some(false));
@@ -786,7 +1466,7 @@ fn the_welcome_goes_on_where_its_keys_cannot_be_written() {
     use glint_app::writer::Change;
     use glint_core::ipc::{HotkeyAction, HotkeyStatus};
     let tokens = Tokens::builtin();
-    let mut app = App::new(None, None, true, Timestamp::ZERO);
+    let mut app = setting_up();
     let said = || {
         Msg::Status(Box::new(Status {
             hotkeys: vec![HotkeyStatus {
@@ -816,7 +1496,7 @@ fn the_welcome_goes_on_where_its_keys_cannot_be_written() {
 fn the_welcome_does_not_go_on_with_keys_another_program_holds() {
     use glint_core::ipc::{HotkeyAction, HotkeyStatus};
     let tokens = Tokens::builtin();
-    let mut app = App::new(None, None, true, Timestamp::ZERO);
+    let mut app = setting_up();
     let said = |combo: &str, registered: bool| {
         Msg::Status(Box::new(Status {
             hotkeys: vec![HotkeyStatus {
@@ -1883,9 +2563,9 @@ fn a_hotkey_is_set_by_pressing_it_and_kept_with_enter() {
     let (mut app, tokens) = system();
     let none = Mods::default();
     // The marker's keycap: what is pressed shows; Ctrl+1 is taken, not a tab switch.
-    let cap = place(&mut app, &tokens, Target::Bind(2));
+    let cap = place(&mut app, &tokens, Target::Bind(3));
     assert!(click(&mut app, &tokens, cap, at(1)).is_empty());
-    assert_eq!(app.system.binding, Some((2, "Alt+F9".into())));
+    assert_eq!(app.system.binding, Some((3, "Alt+F9".into())));
     press_key(&mut app, &tokens, Key::Digit(1), ctrl(), 2);
     assert_eq!(app.tab, Tab::System);
     let cmds = press_key(&mut app, &tokens, Key::Enter, none, 3);
@@ -1950,6 +2630,53 @@ fn a_save_length_steps_on_a_click_and_with_the_arrows_within_the_buffer() {
     app.focus = Some(Target::Length(1));
     let cmds = press_key(&mut app, &tokens, Key::Left, Mods::default(), 40);
     assert!(matches!(sections(&cmds).as_slice(), [Section::Save(s)] if s.secondary_seconds == 20));
+}
+
+/// A clip's own wait steps in its own limits, off it is refused, and each game's
+/// length starts from the main one's and is that game's alone.
+#[test]
+fn the_lengths_after_the_press_and_of_each_game_step_apart() {
+    let (mut app, tokens) = system();
+    let seen = |name: &str| glint_core::profiles::Seen {
+        exe: format!("{name}.exe"),
+        name: name.into(),
+        last: 1,
+    };
+    let mut profiles = app.profiles.clone().unwrap_or_default();
+    profiles.seen = vec![seen("Aniimo"), seen("Roblox")];
+    app.profiles = Some(profiles);
+    let save = |cmds: &[Cmd]| match sections(cmds).as_slice() {
+        [Section::Save(s)] => Some(s.clone()),
+        _ => None,
+    };
+    let after = place(&mut app, &tokens, Target::Length(AFTER_LENGTH));
+    let cmds = click(&mut app, &tokens, after, at(1));
+    assert_eq!(save(&cmds), None, "off, there is no wait to set");
+    let switch = place(&mut app, &tokens, Target::After);
+    let cmds = click(&mut app, &tokens, switch, at(2));
+    assert!(save(&cmds).is_some_and(|s| s.after && !s.per_game));
+    app.config.save.after_seconds = 60;
+    let cmds = click(&mut app, &tokens, after, at(3));
+    assert_eq!(save(&cmds).map(|s| s.after_seconds), Some(5), "round again");
+
+    let targets = |app: &App| {
+        let layout = Layout::new(app, SIZE, &tokens);
+        let lengths = layout.system.lengths.iter();
+        lengths.map(|(i, _)| *i).collect::<Vec<_>>()
+    };
+    assert_eq!(targets(&app), [0, 1, AFTER_LENGTH]);
+    let switch = place(&mut app, &tokens, Target::PerGame);
+    let cmds = click(&mut app, &tokens, switch, at(4));
+    assert!(save(&cmds).is_some_and(|s| s.per_game && s.games.is_empty()));
+    let games = targets(&app).split_off(3);
+    assert_eq!(games.len(), app.known_games().len());
+    let own = place(&mut app, &tokens, Target::Length(AFTER_LENGTH + 1));
+    assert_eq!(app.length(AFTER_LENGTH + 1), 30, "the main key's");
+    let cmds = click(&mut app, &tokens, own, at(5));
+    let saved = save(&cmds).expect("written");
+    assert_eq!(saved.game("aniimo.exe"), Some(45));
+    assert_eq!((saved.seconds, saved.game("Roblox.exe")), (30, None));
+    assert_eq!(app.length(AFTER_LENGTH + 2), 30);
 }
 
 #[test]
@@ -2593,6 +3320,60 @@ fn the_mic_s_input_is_chosen_by_name_and_an_unplugged_one_still_shows() {
     let cmds = click(&mut app, &tokens, menu.items[0].center(), at(6));
     assert!(matches!(sections(&cmds).as_slice(), [Section::Audio(a)] if a.mic.device.is_empty()));
     assert_eq!(app.inputs_offered(), ["Headset Microphone"]);
+}
+
+/// The theme, dark or light, and the font: each written to the look, the font by its
+/// name, and one this PC has not shown as Glint's own.
+#[test]
+fn the_look_is_chosen_and_written() {
+    use glint_app::field::Field;
+    use glint_core::config::{Appearance, ThemeName};
+    let (mut app, tokens) = system();
+    let theme = place(&mut app, &tokens, Target::Field(Field::Theme));
+    click(&mut app, &tokens, theme, at(1));
+    let menu = Layout::new(&app, SIZE, &tokens).menu.expect("open");
+    assert_eq!(menu.items.len(), ThemeName::ALL.len());
+    let cmds = click(&mut app, &tokens, menu.items[4].center(), at(2));
+    assert!(
+        matches!(sections(&cmds).as_slice(), [Section::Look(l)] if l.theme == ThemeName::Ember)
+    );
+    let dark = place(&mut app, &tokens, Target::Appearance(Appearance::Dark));
+    let cmds = click(&mut app, &tokens, dark, at(3));
+    assert!(
+        matches!(sections(&cmds).as_slice(), [Section::Look(l)] if l.appearance == Appearance::Dark)
+    );
+    let shown = |app: &App| app.field_label(Field::Font, app.field_value(Field::Font));
+    assert_eq!(shown(&app), "Inter");
+    app.fonts_changed(&["Inter", "Geist Mono", "Segoe UI"]);
+    let font = place(&mut app, &tokens, Target::Field(Field::Font));
+    click(&mut app, &tokens, font, at(4));
+    let menu = Layout::new(&app, SIZE, &tokens).menu.expect("open");
+    assert_eq!(menu.items.len(), 3);
+    let cmds = click(&mut app, &tokens, menu.items[2].center(), at(5));
+    assert!(matches!(sections(&cmds).as_slice(), [Section::Look(l)] if l.font == "Segoe UI"));
+    assert_eq!(shown(&app), "Segoe UI");
+    app.fonts_changed(&["Inter", "Geist Mono"]);
+    assert_eq!(shown(&app), "Inter");
+}
+
+/// The longest font menu is whole in the smallest window.
+#[test]
+fn every_font_offered_fits_the_smallest_window() {
+    use glint_app::field::Field;
+    let (mut app, tokens) = system();
+    app.fonts_changed(&["Inter"; glint_ui::text::MOST_OFFERED]);
+    place(&mut app, &tokens, Target::Field(Field::Font));
+    app.menu = Some(glint_app::field::Menu::showing(
+        Field::Font,
+        0.0,
+        app.menu_shown(Field::Font),
+    ));
+    let (w, h) = (960.0, 600.0);
+    let menu = Layout::new(&app, (w, h), &tokens).menu.expect("open");
+    assert_eq!(menu.items.len(), glint_ui::text::MOST_OFFERED);
+    for r in &menu.items {
+        assert!(r.y >= 0.0 && r.y + r.h <= h, "{r:?} past {h}");
+    }
 }
 
 #[test]
@@ -4190,6 +4971,8 @@ fn a_card_opens_the_player_playing_and_escape_closes_it_back_into_its_card() {
         at(1),
     );
     let cmds = step(&mut app, &tokens, Msg::Press, at(1));
+    assert!(players(&cmds).is_empty(), "it may still be dragged");
+    let cmds = step(&mut app, &tokens, Msg::Release, at(1));
     let orders = players(&cmds);
     assert!(matches!(
         &orders[0],
@@ -4239,6 +5022,175 @@ fn a_card_opens_the_player_playing_and_escape_closes_it_back_into_its_card() {
     assert!(app.clips.opened.is_none());
 }
 
+/// Opened after a game with the review on, Glint shows the clips saved since the last
+/// one alone and large: K keeps, F stars, Delete deletes, each going on to the next,
+/// and the library is back after the last. It is not shown again for the same clips.
+#[test]
+fn a_review_shows_the_new_clips_to_keep_star_or_delete_by_a_key_each() {
+    let (mut app, tokens) = with_library();
+    let index = app.clips.index.clone();
+    app.tab = Tab::Studio;
+    app.wall = Some((at(0), 20_000));
+    let library = |app: &mut App, ms: u64| {
+        let index = Box::new(index.clone());
+        step(app, &tokens, Msg::Library(index), at(ms))
+    };
+    let told = |app: &mut App, revision: u64, exe: Option<&str>, ms: u64| {
+        let status = Status {
+            library_revision: revision,
+            target: exe.map(|exe| glint_core::ipc::Target {
+                exe: exe.into(),
+                ..glint_core::ipc::Target::default()
+            }),
+            ..app.status.clone().unwrap_or_default()
+        };
+        step(app, &tokens, Msg::Status(Box::new(status)), at(ms))
+    };
+    let shown = |app: &App| -> Vec<i64> {
+        let order = app.clips.order().into_iter();
+        order
+            .map(|i| app.clips.index.entries[i].started_unix_ms - 1_000)
+            .collect()
+    };
+    // Off, nothing; on for the first time, it starts from now.
+    app.opened_to_look();
+    told(&mut app, 1, None, 1);
+    library(&mut app, 2);
+    assert!(!app.clips.reviewing());
+    app.config.system.review = true;
+    app.opened_to_look();
+    told(&mut app, 1, None, 3);
+    assert_eq!(app.reviewed_ms, Some(20_003));
+    // While a game is on, not yet; and the library is waited for where it moved.
+    app.reviewed_ms = Some(11_001);
+    app.opened_to_look();
+    told(&mut app, 1, Some("Game.exe"), 4);
+    assert!(!app.clips.reviewing());
+    app.opened_to_look();
+    told(&mut app, 2, None, 5);
+    assert!(!app.clips.reviewing(), "the library is on its way");
+    library(&mut app, 6);
+    assert_eq!((app.tab, shown(&app)), (Tab::Clips, vec![4, 3, 2]));
+    assert_eq!(app.reviewed_ms, Some(11_004));
+    let layout = Layout::new(&app, SIZE, &tokens);
+    assert_eq!(layout.clips.columns, 3, "large");
+    let none = Mods::default();
+    let asked = |cmds: &[Cmd]| {
+        let asks = |c: &&Cmd| matches!(c, Cmd::Ask(_));
+        cmds.iter().filter(asks).count()
+    };
+    // Kept: nothing is written. Starred, then deleted: each once.
+    let cmds = press_key(&mut app, &tokens, Key::Letter('K'), none, 7);
+    assert_eq!((shown(&app), asked(&cmds)), (vec![3, 2], 0));
+    let cmds = press_key(&mut app, &tokens, Key::Letter('F'), none, 8);
+    assert_eq!((shown(&app), asked(&cmds)), (vec![2], 1));
+    let cmds = press_key(&mut app, &tokens, Key::Delete, none, 9);
+    assert_eq!(asked(&cmds), 1);
+    assert!(!app.clips.reviewing(), "the last ends it");
+    assert_eq!(shown(&app), [4, 3, 1, 0]);
+    assert!(app.clips.index.entries.iter().any(|e| e.favorite));
+    // The same clips are not brought up again.
+    app.opened_to_look();
+    told(&mut app, 2, None, 10);
+    assert!(!app.clips.reviewing());
+    // Escape ends one halfway, and a delete taken back is under review again.
+    app.reviewed_ms = Some(11_000);
+    app.opened_to_look();
+    told(&mut app, 2, None, 11);
+    assert_eq!(shown(&app), [4, 3, 1]);
+    press_key(&mut app, &tokens, Key::Delete, none, 12);
+    assert_eq!(shown(&app), [3, 1]);
+    press_key(&mut app, &tokens, Key::Letter('Z'), ctrl(), 13);
+    assert_eq!(shown(&app), [4, 3, 1]);
+    press_key(&mut app, &tokens, Key::Escape, none, 14);
+    assert!(!app.clips.reviewing());
+}
+
+/// Ctrl and Shift pick cards rather than open them, what acts on one then acts on
+/// all, and a card moved with the button down goes with the hand, never opening.
+#[test]
+fn cards_are_picked_together_and_dragged_out() {
+    use glint_ui::strings as s;
+    let (mut app, tokens) = with_library();
+    let spots = Layout::new(&app, SIZE, &tokens).clips.spots;
+    let card = |i: usize| spots[i].rect.center();
+    let ids: Vec<String> = (spots.iter())
+        .map(|s| app.clips.index.entries[s.entry].id.clone())
+        .collect();
+    let picked = |app: &App| app.clips.picked.iter().cloned().collect::<Vec<_>>();
+    let sorted = |ids: &[&String]| {
+        let mut ids: Vec<String> = ids.iter().map(|i| (*i).clone()).collect();
+        ids.sort();
+        ids
+    };
+    step(&mut app, &tokens, Msg::Held(ctrl()), at(1));
+    click(&mut app, &tokens, card(0), at(2));
+    click(&mut app, &tokens, card(2), at(3));
+    assert_eq!(picked(&app), sorted(&[&ids[0], &ids[2]]));
+    let shift = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    step(&mut app, &tokens, Msg::Held(shift), at(4));
+    click(&mut app, &tokens, card(4), at(5));
+    assert_eq!(picked(&app), sorted(&[&ids[2], &ids[3], &ids[4]]));
+    assert!(app.clips.opened.is_none());
+    step(&mut app, &tokens, Msg::Held(Mods::default()), at(6));
+    // Their menu holds what can be done to several.
+    right_click(&mut app, &tokens, card(3), at(7));
+    assert_eq!(entries(&app), [s::STAR, s::TAG, s::COPY, s::DELETE]);
+    let copy = entry_at(&app, &tokens, s::COPY);
+    let cmds = click(&mut app, &tokens, copy, at(8));
+    let files = |cmds: &[Cmd]| {
+        cmds.iter()
+            .find_map(|c| match c {
+                Cmd::CopyFiles(paths) | Cmd::DragFiles(paths) => Some(paths.len()),
+                _ => None,
+            })
+            .unwrap_or(0)
+    };
+    assert_eq!(files(&cmds), 3);
+    // A press that shakes is still a press; past that it is a drag of them all, once.
+    let (x, y) = card(3);
+    let far = tokens.layout.drag;
+    step(&mut app, &tokens, Msg::Pointer(x, y), at(10));
+    step(&mut app, &tokens, Msg::Press, at(10));
+    let cmds = step(&mut app, &tokens, Msg::Pointer(x + far - 1.0, y), at(11));
+    assert_eq!(files(&cmds), 0);
+    let cmds = step(&mut app, &tokens, Msg::Pointer(x + far, y), at(12));
+    assert!(matches!(cmds[..], [Cmd::DragFiles(_)]));
+    assert_eq!(files(&cmds), 3);
+    let cmds = step(&mut app, &tokens, Msg::Pointer(x + 9.0 * far, y), at(13));
+    assert_eq!(files(&cmds), 0);
+    step(&mut app, &tokens, Msg::Release, at(14));
+    assert!(app.clips.opened.is_none());
+    // One not among them goes alone.
+    let (x, y) = card(0);
+    step(&mut app, &tokens, Msg::Pointer(x, y), at(20));
+    step(&mut app, &tokens, Msg::Press, at(20));
+    let cmds = step(&mut app, &tokens, Msg::Pointer(x, y + far), at(21));
+    assert_eq!(files(&cmds), 1);
+    step(&mut app, &tokens, Msg::Release, at(22));
+    // Let go elsewhere, it does not open either; a plain click does, and unpicks.
+    step(&mut app, &tokens, Msg::Pointer(x, y), at(30));
+    step(&mut app, &tokens, Msg::Press, at(30));
+    step(&mut app, &tokens, Msg::Focused(false), at(31));
+    step(&mut app, &tokens, Msg::Release, at(32));
+    assert!(app.clips.opened.is_none(), "the press was lost");
+    click(&mut app, &tokens, (1.0, SIZE.1 - 1.0), at(33));
+    assert!(app.clips.picked.is_empty(), "the ground lets go of them");
+    press_key(&mut app, &tokens, Key::Letter('A'), ctrl(), 34);
+    assert_eq!(app.clips.picked.len(), 5);
+    let cmds = press_key(&mut app, &tokens, Key::Letter('C'), ctrl(), 35);
+    assert_eq!(files(&cmds), 5);
+    press_key(&mut app, &tokens, Key::Escape, Mods::default(), 36);
+    assert!(app.clips.picked.is_empty());
+    press_key(&mut app, &tokens, Key::Right, shift, 37);
+    assert_eq!(app.clips.picked.len(), 2);
+    click(&mut app, &tokens, card(1), at(38));
+    assert!(app.clips.opened.is_some() && app.clips.picked.is_empty());
+}
+
 /// The speed above the timeline opens a menu of speeds, the one playing marked;
 /// a pick plays at it, and Escape closes the menu, not the clip.
 #[test]
@@ -4246,13 +5198,7 @@ fn the_speed_is_chosen_from_a_menu_over_the_timeline() {
     use glint_app::field::Field;
     let (mut app, tokens) = with_library();
     let card = Layout::new(&app, SIZE, &tokens).clips.spots[0].rect;
-    step(
-        &mut app,
-        &tokens,
-        Msg::Pointer(card.x + 5.0, card.y + 5.0),
-        at(1),
-    );
-    step(&mut app, &tokens, Msg::Press, at(1));
+    click(&mut app, &tokens, (card.x + 5.0, card.y + 5.0), at(1));
     let speed = Layout::new(&app, SIZE, &tokens)
         .clips
         .player
@@ -7168,13 +8114,17 @@ fn a_letter_is_the_one_printed_on_its_key() {
 }
 
 /// First run's folder picker closed without a choice goes back to the step: the
-/// folder that shows is still to be kept or changed.
+/// folder that shows is still to be kept or changed. One that failed, or gave a folder
+/// that cannot be written, does too, and is heard.
 #[test]
 fn first_run_waits_when_its_folder_picker_is_cancelled() {
     let tokens = Tokens::builtin();
-    let mut app = App::new(None, None, true, Timestamp::ZERO);
+    let mut app = setting_up();
     app.first_run = Some(FirstRun::Folder);
     assert!(step(&mut app, &tokens, Msg::FolderPicked(None), at(1)).is_empty());
+    assert_eq!(app.first_run, Some(FirstRun::Folder));
+    let failed = step(&mut app, &tokens, Msg::PickFailed, at(1));
+    assert_eq!(failed, [Cmd::Cue(cue::FAILED)]);
     assert_eq!(app.first_run, Some(FirstRun::Folder));
     let cmds = step(
         &mut app,
@@ -7182,8 +8132,8 @@ fn first_run_waits_when_its_folder_picker_is_cancelled() {
         Msg::FolderPicked(Some("D:/Clips".into())),
         at(2),
     );
-    assert!(cmds.contains(&Cmd::FirstRunDone));
-    assert_eq!(app.first_run, None);
+    assert!(cmds.contains(&Cmd::SetClipsFolder("D:/Clips".into())));
+    assert_eq!(app.first_run, Some(FirstRun::Guide));
 }
 
 /// The color picker's square and strip are the arrows' and the hand's: Enter and Space
@@ -7458,10 +8408,10 @@ fn long_names_stay_in_their_controls() {
             .starts_with("Tom Clancy")
     );
     // First run's folder.
-    let mut app = App::new(None, None, true, Timestamp::ZERO);
+    let mut app = setting_up();
     app.first_run = Some(FirstRun::Folder);
     app.folder = format!("D:/Recordings/{}/Glint", "a long way down/".repeat(6));
-    let row = Layout::new(&app, SIZE, &tokens).folder;
+    let row = Layout::new(&app, SIZE, &tokens).card;
     let path = drawn(&app, &tokens, "folder path");
     assert!(row.holds(&path[0].0, 0.0), "{:?} in {row:?}", path[0]);
 }
@@ -7605,7 +8555,7 @@ fn a_copy_a_send_and_a_save_say_how_they_went() {
     };
     // Copy: nothing is claimed before it is done.
     let copied = |cmds: &[Cmd], done| match cmds {
-        [Cmd::CopyFile(path)] => Msg::Copied(path.clone(), done),
+        [Cmd::CopyFiles(paths)] => Msg::Copied(paths.clone(), done),
         other => panic!("{other:?}"),
     };
     let copy = press(&mut app, &tokens, |p| p.copy, at(1_000));
@@ -7641,7 +8591,7 @@ fn a_copy_a_send_and_a_save_say_how_they_went() {
     assert!(!lit(&app, "made on", 4_000));
     // A share puts itself on the clipboard: its own cue has sounded already. One of a
     // clip closed since is not this render.
-    let elsewhere = Msg::Copied("C:/Videos/Glint/Exports/other.mp4".into(), true);
+    let elsewhere = Msg::Copied(vec!["C:/Videos/Glint/Exports/other.mp4".into()], true);
     assert!(step(&mut app, &tokens, elsewhere, at(3_900)).is_empty());
     assert!(!lit(&app, "made on", 4_000));
     assert!(step(&mut app, &tokens, copied(&copy, true), at(4_000)).is_empty());
@@ -7894,7 +8844,7 @@ fn a_share_outlives_its_clip_s_page() {
     assert!(cmds.contains(&Cmd::Cue("saved")), "{cmds:?}");
     assert!(
         cmds.iter()
-            .any(|c| matches!(c, Cmd::CopyFile(p) if p.ends_with("new-edit.mp4")))
+            .any(|c| matches!(c, Cmd::CopyFiles(p) if p[0].ends_with("new-edit.mp4")))
     );
     assert!(
         !news(&mut app, made, 9_250).contains(&Cmd::Cue("saved")),
@@ -8194,7 +9144,7 @@ fn a_share_asks_for_its_preset_lands_on_the_clipboard_and_can_be_revealed_and_se
     let cmds = news(&mut app, &status, 12);
     assert!(cmds.contains(&Cmd::Cue("saved")));
     let path = cmds.iter().find_map(|c| match c {
-        Cmd::CopyFile(path) => Some(path.clone()),
+        Cmd::CopyFiles(paths) => Some(paths[0].clone()),
         _ => None,
     });
     let path = path.expect("copied");
@@ -8205,7 +9155,7 @@ fn a_share_asks_for_its_preset_lands_on_the_clipboard_and_can_be_revealed_and_se
     let reveal = press(&mut app, &tokens, |p| p.reveal, at(20));
     assert!(reveal.contains(&Cmd::Reveal(path.clone())));
     let copy = press(&mut app, &tokens, |p| p.copy, at(21));
-    assert!(copy.contains(&Cmd::CopyFile(path.clone())));
+    assert!(copy.contains(&Cmd::CopyFiles(vec![path.clone()])));
     let send = press(&mut app, &tokens, |p| p.send, at(22));
     assert!(send.contains(&Cmd::Send {
         clip: app.editor.as_ref().expect("editor").id.clone(),
@@ -8220,7 +9170,7 @@ fn a_share_asks_for_its_preset_lands_on_the_clipboard_and_can_be_revealed_and_se
     assert!(cmds.contains(&Cmd::Cue("saved")));
     // A failed copy says so.
     assert_eq!(
-        step(&mut app, &tokens, Msg::Copied(path, false), at(25)),
+        step(&mut app, &tokens, Msg::Copied(vec![path], false), at(25)),
         vec![Cmd::Cue(cue::FAILED)]
     );
     // A share the service refuses ends with the failed cue; running, a second
@@ -10132,14 +11082,6 @@ fn the_intro_strikes_the_mark_on_its_cue_holds_while_loading_and_hands_over_on_t
         "only the night over the app, which is not drawn under it"
     );
 
-    // Input before the app is ready does nothing.
-    let layout = Layout::new(&app, SIZE, &tokens);
-    let clips = layout.chrome.tabs[1].center();
-    step(&mut app, &tokens, Msg::Pointer(clips.0, clips.1), at(1100));
-    assert!(step(&mut app, &tokens, Msg::Press, at(1100)).is_empty());
-    assert!(step(&mut app, &tokens, Msg::Key(Key::Tab, ctrl()), at(1100)).is_empty());
-    assert!(app.intro.is_some() && app.tab == Tab::Studio);
-
     // One cue, on the first frame at or past its start; the strike lands on its impact.
     let cues = ticks(&mut app, &tokens, 1016, 3000, 16);
     let start = intro_frames::cue_start(&tokens, false).as_millis() as u64;
@@ -10153,7 +11095,6 @@ fn the_intro_strikes_the_mark_on_its_cue_holds_while_loading_and_hands_over_on_t
     );
 
     // Struck, it holds: the mark and its halo over the night, the app not there yet.
-    assert!(!app.intro_ready(&tokens, at(3000)));
     let held = app.intro_frame(&tokens, at(3000));
     assert!(held.mark.is_some_and(|m| m.going == 0.0 && m.glint > 0.99));
     assert!(held.greeting.is_none() && held.covers());
@@ -10164,7 +11105,6 @@ fn the_intro_strikes_the_mark_on_its_cue_holds_while_loading_and_hands_over_on_t
     // The service answers: the mark goes as the greeting is written, still over the
     // night.
     step(&mut app, &tokens, Msg::Status(Box::default()), at(3000));
-    assert!(app.intro_ready(&tokens, at(3000)));
     ticks(&mut app, &tokens, 3016, 3600, 16);
     let (items, _) = drawn(&app, &tokens, at(3600));
     let has = |items: &[(String, f64)], id: &str| items.iter().any(|(i, _)| i == id);
@@ -10214,13 +11154,24 @@ fn the_pointer_lights_the_glass_where_it_is_and_goes_when_it_leaves() {
 }
 
 #[test]
-fn once_ready_any_key_or_press_skips_the_intro_and_does_nothing_else() {
-    for by_key in [false, true] {
+fn any_key_or_press_fades_the_intro_out_at_once_and_does_nothing_else() {
+    use glint_ui::motions::intro_frames;
+    // At any time: before its cue, and once the app is ready.
+    for (by_key, ready) in [(false, false), (true, false), (false, true), (true, true)] {
         let (mut app, tokens) = app();
         app.begin_intro();
+        // One made before anything is drawn was meant for something else.
+        step(
+            &mut app,
+            &tokens,
+            Msg::Key(Key::Enter, Mods::default()),
+            at(0),
+        );
         ticks(&mut app, &tokens, 0, 0, 1);
-        step(&mut app, &tokens, Msg::Status(Box::default()), at(50));
-        ticks(&mut app, &tokens, 16, 400, 16);
+        if ready {
+            step(&mut app, &tokens, Msg::Status(Box::default()), at(50));
+        }
+        let mut cues = ticks(&mut app, &tokens, 16, 400, 16);
         let layout = Layout::new(&app, SIZE, &tokens);
         let island = layout.chrome.nav.center();
         step(&mut app, &tokens, Msg::Pointer(island.0, island.1), at(400));
@@ -10230,12 +11181,34 @@ fn once_ready_any_key_or_press_skips_the_intro_and_does_nothing_else() {
             Msg::Press
         };
         assert!(step(&mut app, &tokens, msg, at(400)).is_empty());
-        assert!(app.intro.is_none(), "skipped");
         assert_eq!(app.tab, Tab::Studio, "the skip did nothing else");
         assert!(!app.island.open);
+        // It fades, from all of it to none, the app under it from the first.
+        let length = tokens.beats(tokens.motion.intro.skip_beats).as_millis() as u64;
+        let mut last = 1.0;
+        for ms in (400..400 + length).step_by(20) {
+            let shown = app.intro_shown(&tokens, at(ms));
+            assert!(shown <= last && shown > 0.0, "{ms}: {shown}");
+            last = shown;
+            let (items, _) = drawn(&app, &tokens, at(ms));
+            let ground = items.iter().find(|(id, _)| id == "intro ground");
+            assert_eq!(ground.expect("drawn").1, shown);
+            assert_eq!(ms > 400, items.iter().any(|(id, _)| id == "island"));
+        }
+        assert!(last < 0.1);
+        // The app has the keyboard meanwhile, and what it was to sound does not.
+        step(&mut app, &tokens, Msg::Key(Key::Digit(2), ctrl()), at(420));
+        assert_eq!(app.tab, Tab::Clips);
+        cues.extend(ticks(&mut app, &tokens, 416, 416 + length, 16));
+        assert!(app.intro.is_none());
+        let struck = cues.iter().filter(|(_, name)| *name == cue::INTRO).count();
+        let cued = intro_frames::cue_start(&tokens, false).as_millis() <= 400;
+        assert_eq!(struck, usize::from(cued));
+        ticks(&mut app, &tokens, 416 + length, 3000, 16);
         // Only the pointer resting on the Island is under way; away, nothing is.
-        step(&mut app, &tokens, Msg::PointerLeft, at(400));
-        assert!(!app.animating(&tokens, at(400)));
+        step(&mut app, &tokens, Msg::PointerLeft, at(3000));
+        ticks(&mut app, &tokens, 3000, 4000, 16);
+        assert!(!app.animating(&tokens, at(4000)));
     }
 }
 
@@ -10246,7 +11219,8 @@ fn with_no_answer_the_intro_opens_by_itself_after_its_longest_hold() {
     app.begin_intro();
     let cap = intro_frames::cap(&tokens, false).as_millis() as u64;
     ticks(&mut app, &tokens, 0, cap - 16, 16);
-    assert!(app.intro.is_some() && !app.intro_ready(&tokens, at(cap - 16)));
+    assert!(app.intro.is_some());
+    assert!(app.intro_frame(&tokens, at(cap - 16)).greeting.is_none());
     let open = intro_frames::length(&tokens, false, intro_frames::cap(&tokens, false));
     ticks(&mut app, &tokens, cap, open.as_millis() as u64 + 32, 16);
     assert!(app.intro.is_none());
@@ -12826,6 +13800,7 @@ fn a_card_s_menu_opens_at_the_hand_and_each_entry_does_what_it_names() {
             s::OPEN,
             s::STAR,
             s::RENAME,
+            s::TAG,
             s::SHARE,
             s::COPY,
             s::REVEAL,
@@ -12847,7 +13822,7 @@ fn a_card_s_menu_opens_at_the_hand_and_each_entry_does_what_it_names() {
             .iter()
             .filter(|(id, _)| *id == "context entry")
             .count(),
-        7
+        8
     );
     // Star: as the card's own star, and the menu closes.
     let star = entry_at(&app, &tokens, s::STAR);
@@ -12867,7 +13842,7 @@ fn a_card_s_menu_opens_at_the_hand_and_each_entry_does_what_it_names() {
     let file = id.rsplit('/').next().expect("a file name");
     assert!(
         cmds.iter()
-            .any(|c| matches!(c, Cmd::CopyFile(p) if p.ends_with(file))),
+            .any(|c| matches!(c, Cmd::CopyFiles(p) if p[0].ends_with(file))),
         "{cmds:?}"
     );
     // A press away closes it and does nothing else; so do Escape and a scroll.
@@ -13437,15 +14412,6 @@ fn a_tip_names_what_a_press_does_now_and_only_a_key_that_does_the_same() {
         name(&app, Target::Shown(Panel::Sources)),
         Some(("Sources", None))
     );
-    // The first run's check, and Enter that does the same.
-    let mut app = App::new(None, None, true, Timestamp::ZERO);
-    assert_eq!(name(&app, Target::Confirm), Some(("Next", key("Enter"))));
-    app.first_run = Some(FirstRun::Folder);
-    assert_eq!(name(&app, Target::Confirm), Some(("Done", key("Enter"))));
-    app.system.startup = Some(false);
-    assert_eq!(name(&app, Target::Confirm), Some(("Next", key("Enter"))));
-    app.first_run = Some(FirstRun::Startup);
-    assert_eq!(name(&app, Target::Confirm), Some(("Done", key("Enter"))));
 }
 
 /// a setting whose name needs knowing its field says what it
@@ -16403,7 +17369,7 @@ fn an_export_s_card_copies_and_reveals_the_file() {
         ]
     );
     let cmds = click(&mut app, &tokens, lens.star.center(), at(2));
-    assert!(matches!(cmds.as_slice(), [Cmd::CopyFile(_)]), "{cmds:?}");
+    assert!(matches!(cmds.as_slice(), [Cmd::CopyFiles(_)]), "{cmds:?}");
     let cmds = click(&mut app, &tokens, lens.share.center(), at(3));
     assert!(matches!(cmds.first(), Some(Cmd::Reveal(_))), "{cmds:?}");
 }

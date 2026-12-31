@@ -40,12 +40,16 @@
 //! - v29: the PC's sound with the desktop, off. A new key only.
 //! - v30: whether the clip's picture has rounded corners, on. A new key only.
 //! - v31: whether the camera is also a file of its own, on. A new key only.
+//! - v32: a clip that goes on after its press, a length per game, each clip on the
+//!   clipboard and the review after a game, all off; the screenshot hotkey; the look:
+//!   the theme, light or dark, and the font. New keys only.
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::media::{Codec, Color, ColorRange, ColorSpace, RateControl};
 use crate::schema::{Format, Migration, Schema, adds_only};
+use crate::tokens;
 
 /// All user settings.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -83,13 +87,15 @@ pub struct Config {
     pub studio: Studio,
     /// The app window.
     pub window: Window,
+    /// The theme and the font.
+    pub look: Look,
     /// How the Clips library is arranged.
     pub library: Library,
 }
 
 impl Schema for Config {
     const NAME: &'static str = "config";
-    const VERSION: u32 = 31;
+    const VERSION: u32 = 32;
     const FORMAT: Format = Format::Toml;
     const MIGRATIONS: &'static [Migration] = &[
         adds_only,  // v2: sections, every new key with a default
@@ -122,6 +128,7 @@ impl Schema for Config {
         adds_only,  // v29: the PC's sound with the desktop, off
         adds_only,  // v30: the clip's picture, rounded as before
         adds_only,  // v31: the camera's own file, written as before
+        adds_only, // v32: after the press, by game, the clipboard, the review, off; the look as before
     ];
 
     fn example() -> Self {
@@ -139,7 +146,17 @@ impl Schema for Config {
         config.overlay.interact = "Ctrl+Shift".into();
         config.window.hidden = vec![Panel::Sources];
         config.window.rounded = false;
+        config.look = Look {
+            theme: ThemeName::Ember,
+            appearance: Appearance::Light,
+            font: "Segoe UI".into(),
+        };
         config.webcam.separate = false;
+        config.save.after = true;
+        config.save.per_game = true;
+        config.save.copy = true;
+        config.save.set_game("Game.exe", 60);
+        config.system.review = true;
         config.encode.height = 1080;
         config.encode.encoder = EncoderChoice::X264;
         config.encode.preset = Preset::Quality;
@@ -235,6 +252,9 @@ pub struct System {
     /// How the service's work is scheduled against the game's, on the processor and
     /// the graphics card alike.
     pub priority: Priority,
+    /// Opened after a game, the app shows the clips saved since it last was, one at a
+    /// time.
+    pub review: bool,
 }
 
 impl Default for System {
@@ -242,6 +262,7 @@ impl Default for System {
         Self {
             update_check: true,
             priority: Priority::default(),
+            review: false,
         }
     }
 }
@@ -317,6 +338,90 @@ pub enum IslandOpens {
 impl IslandOpens {
     /// Every way, in the order offered.
     pub const ALL: [IslandOpens; 2] = [IslandOpens::Click, IslandOpens::Hover];
+}
+
+/// How Glint looks: its window, its overlay and the tray's menu.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    /// The theme: its colors.
+    pub theme: ThemeName,
+    /// Dark or light.
+    pub appearance: Appearance,
+    /// The font's family name; empty, or one this PC has not, is Glint's own.
+    pub font: String,
+}
+
+/// A theme. Its colors are in the design tokens, dark and light.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeName {
+    /// Navy and mint.
+    #[default]
+    Midnight,
+    /// Teal and pale blue.
+    Ice,
+    /// Plum and lilac.
+    Violet,
+    /// Wine and petal.
+    Rose,
+    /// Charcoal and coral.
+    Ember,
+    /// Slate and silver.
+    Graphite,
+}
+
+impl ThemeName {
+    /// Every theme, in the order offered.
+    pub const ALL: [ThemeName; 6] = [
+        ThemeName::Midnight,
+        ThemeName::Ice,
+        ThemeName::Violet,
+        ThemeName::Rose,
+        ThemeName::Ember,
+        ThemeName::Graphite,
+    ];
+
+    /// Its name in files.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThemeName::Midnight => "midnight",
+            ThemeName::Ice => "ice",
+            ThemeName::Violet => "violet",
+            ThemeName::Rose => "rose",
+            ThemeName::Ember => "ember",
+            ThemeName::Graphite => "graphite",
+        }
+    }
+}
+
+/// Whether the window is dark or light.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    /// As Windows' apps are.
+    #[default]
+    System,
+    /// Always dark.
+    Dark,
+    /// Always light.
+    Light,
+}
+
+impl Appearance {
+    /// Every choice, in the order offered.
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Dark, Appearance::Light];
+
+    /// Dark or light, while Windows' apps are `windows`.
+    pub fn theme(self, windows: tokens::Theme) -> tokens::Theme {
+        match self {
+            Appearance::System => windows,
+            Appearance::Dark => tokens::Theme::Dark,
+            Appearance::Light => tokens::Theme::Light,
+        }
+    }
 }
 
 /// The app window.
@@ -525,7 +630,15 @@ impl Config {
         Save {
             seconds: self.save.seconds.min(most),
             secondary_seconds: self.save.secondary_seconds.min(most),
+            ..self.save.clone()
         }
+    }
+
+    /// The save hotkey's length over the game `exe`: its own where games have theirs,
+    /// cut to the buffer.
+    pub fn save_seconds(&self, exe: &str) -> u32 {
+        let own = self.save.per_game.then(|| self.save.game(exe)).flatten();
+        own.unwrap_or(self.save.seconds).min(self.buffer.seconds)
     }
 
     /// The config with every number pulled into a range the service can run with, so
@@ -553,6 +666,10 @@ impl Config {
         let s = &mut self.save;
         s.seconds = s.seconds.clamp(1, limits::BUFFER_S.1);
         s.secondary_seconds = s.secondary_seconds.clamp(1, limits::BUFFER_S.1);
+        s.after_seconds = s.after_seconds.clamp(limits::AFTER_S.0, limits::AFTER_S.1);
+        for game in &mut s.games {
+            game.seconds = game.seconds.clamp(1, limits::BUFFER_S.1);
+        }
         let a = &mut self.audio;
         a.bitrate_kbps = limits::AAC_KBPS
             .iter()
@@ -646,6 +763,8 @@ pub mod limits {
     pub const KEYFRAME_S: (f64, f64) = (0.25, 10.0);
     /// Buffer length, seconds.
     pub const BUFFER_S: (u32, u32) = (5, 1800);
+    /// How long a clip goes on after its press, seconds.
+    pub const AFTER_S: (u32, u32) = (1, 60);
     /// Buffer memory, MB.
     pub const BUFFER_MB: (u32, u32) = (64, 16_384);
     /// How long the buffer is kept once capture stops, seconds.
@@ -1152,6 +1271,43 @@ pub struct Save {
     pub seconds: u32,
     /// Seconds saved by the secondary hotkey.
     pub secondary_seconds: u32,
+    /// A clip goes on after its press, and is saved then.
+    pub after: bool,
+    /// For how long, seconds.
+    pub after_seconds: u32,
+    /// The primary hotkey saves each game's own length.
+    pub per_game: bool,
+    /// Each clip saved is put on the clipboard.
+    pub copy: bool,
+    /// The games with a length of their own.
+    pub games: Vec<GameLength>,
+}
+
+/// The length the primary hotkey saves of one game.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameLength {
+    /// The game's executable file name.
+    pub exe: String,
+    /// Seconds saved.
+    pub seconds: u32,
+}
+
+impl Save {
+    /// The length chosen for the game `exe` (names compare without case), if it has one.
+    pub fn game(&self, exe: &str) -> Option<u32> {
+        let own = self.games.iter().find(|g| g.exe.eq_ignore_ascii_case(exe));
+        own.map(|g| g.seconds)
+    }
+
+    /// Gives the game `exe` a length of its own.
+    pub fn set_game(&mut self, exe: &str, seconds: u32) {
+        self.games.retain(|g| !g.exe.eq_ignore_ascii_case(exe));
+        self.games.push(GameLength {
+            exe: exe.to_owned(),
+            seconds,
+        });
+    }
 }
 
 impl Default for Save {
@@ -1159,6 +1315,11 @@ impl Default for Save {
         Self {
             seconds: 30,
             secondary_seconds: 120,
+            after: false,
+            after_seconds: 10,
+            per_game: false,
+            copy: false,
+            games: Vec::new(),
         }
     }
 }
@@ -1172,6 +1333,8 @@ pub struct Hotkeys {
     pub save: String,
     /// Save the secondary length.
     pub save_secondary: String,
+    /// Save a picture of the game.
+    pub screenshot: String,
     /// Capture the focused window instead.
     pub retarget: String,
     /// Drop a marker at this moment; saved clips list the markers they cover.
@@ -1188,6 +1351,7 @@ impl Default for Hotkeys {
         Self {
             save: "Alt+F10".to_owned(),
             save_secondary: "Alt+Shift+F10".to_owned(),
+            screenshot: "Alt+F8".to_owned(),
             retarget: "Alt+F11".to_owned(),
             marker: "Alt+F9".to_owned(),
             next_scene: String::new(),
@@ -1449,6 +1613,15 @@ mod tests {
     use crate::schema::{Schema, load, to_text};
 
     #[test]
+    fn a_chosen_appearance_goes_over_windows_own() {
+        use super::Appearance;
+        use crate::tokens::Theme::{Dark, Light};
+        let worn = |windows| Appearance::ALL.map(|a| a.theme(windows));
+        assert_eq!(worn(Dark), [Dark, Dark, Light]);
+        assert_eq!(worn(Light), [Light, Dark, Light]);
+    }
+
+    #[test]
     #[ignore = "prints the fixture"]
     fn dump_fixture() {
         print!("{}", to_text(&Config::example()).expect("writes"));
@@ -1657,6 +1830,24 @@ exe = \"B.exe\"
             5,
             "a clip cannot outlast the buffer"
         );
+    }
+
+    /// A game's own length counts only while games have theirs, and the buffer cuts it
+    /// as it does the rest.
+    #[test]
+    fn a_game_s_own_length_is_the_save_key_s_over_that_game() {
+        let mut config = Config::default();
+        config.save.set_game("Game.exe", 60);
+        assert_eq!(config.save_seconds("Game.exe"), 30, "off");
+        config.save.per_game = true;
+        assert_eq!(config.save_seconds("game.EXE"), 60);
+        assert_eq!(config.save_seconds("Other.exe"), 30);
+        config.save.set_game("GAME.exe", 90);
+        assert_eq!(config.save.games.len(), 1, "one length each");
+        assert_eq!(config.save_seconds("Game.exe"), 90);
+        config.buffer.seconds = 45;
+        assert_eq!(config.save_seconds("Game.exe"), 45);
+        assert_eq!(config.save.game("Game.exe"), Some(90), "kept as chosen");
     }
 
     #[test]

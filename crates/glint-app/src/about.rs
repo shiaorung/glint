@@ -92,6 +92,14 @@ pub enum About {
     Canvas,
     /// Window: the open clip's rounded corners.
     Rounded,
+    /// Hotkeys: a clip goes on after its press.
+    After,
+    /// Hotkeys: a save length for each game.
+    PerGame,
+    /// General: the review after a game.
+    Review,
+    /// Hotkeys: a saved clip goes on the clipboard.
+    CopySaved,
     /// Performance: a frame's picture.
     Render,
     /// Performance: a frame's hand-off to the encoder.
@@ -118,7 +126,7 @@ pub enum About {
 
 /// Every one, for the tests that read them all.
 #[cfg(test)]
-pub(crate) const ALL: [About; 51] = [
+pub(crate) const ALL: [About; 55] = [
     About::Webhook,
     About::Filter,
     About::ColorSpace,
@@ -159,6 +167,10 @@ pub(crate) const ALL: [About; 51] = [
     About::Meters,
     About::Canvas,
     About::Rounded,
+    About::After,
+    About::PerGame,
+    About::Review,
+    About::CopySaved,
     About::Render,
     About::Encode,
     About::Load,
@@ -219,6 +231,10 @@ impl About {
             Target::Meters(_) => Self::Meters,
             Target::CanvasRuns(_) => Self::Canvas,
             Target::Rounded => Self::Rounded,
+            Target::After | Target::Length(crate::system::AFTER_LENGTH) => Self::After,
+            Target::PerGame => Self::PerGame,
+            Target::Review => Self::Review,
+            Target::CopySaved => Self::CopySaved,
             Target::Mono => Self::Mono,
             Target::SeparateFile => Self::SeparateFile,
             Target::DesktopSound => Self::DesktopSound,
@@ -280,6 +296,10 @@ impl About {
             Self::Meters => s::ABOUT_METERS,
             Self::Canvas => s::ABOUT_CANVAS,
             Self::Rounded => s::ABOUT_ROUNDED,
+            Self::After => s::ABOUT_AFTER,
+            Self::PerGame => s::ABOUT_PER_GAME,
+            Self::Review => s::ABOUT_REVIEW,
+            Self::CopySaved => s::ABOUT_COPY_SAVED,
             Self::Render => s::ABOUT_RENDER,
             Self::Encode => s::ABOUT_ENCODE,
             Self::Load => s::ABOUT_LOAD,

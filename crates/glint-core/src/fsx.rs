@@ -4,6 +4,7 @@
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::schema::{Schema, version_of};
 
@@ -14,11 +15,30 @@ use crate::schema::{Schema, version_of};
 /// parent directory must exist. On failure the temporary file is removed.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let temp = temp_path(path)?;
-    let result = write_and_sync(&temp, bytes).and_then(|()| fs::rename(&temp, path));
+    let result = write_and_sync(&temp, bytes).and_then(|()| rename(&temp, path));
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+/// How long to wait before each new try at a file another program holds, ms.
+const HELD: [u64; 5] = [10, 20, 40, 80, 160];
+
+/// Renames `from` to `to`, over what is there. A scanner or a backup that reads either
+/// holds it for a moment, and Windows refuses meanwhile (`ERROR_ACCESS_DENIED` and
+/// `ERROR_SHARING_VIOLATION`).
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tried = fs::rename(from, to);
+    for wait in HELD {
+        let held = |error: &io::Error| matches!(error.raw_os_error(), Some(5 | 32));
+        if !tried.as_ref().is_err_and(held) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(wait));
+        tried = fs::rename(from, to);
+    }
+    tried
 }
 
 /// Writes `text`, a whole file of schema `T`, over the one at `path`, as
@@ -76,6 +96,18 @@ fn temp_path(path: &Path) -> io::Result<PathBuf> {
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let temp_name = format!(".{}.{}.{n}.tmp", name.to_string_lossy(), std::process::id());
     Ok(path.with_file_name(temp_name))
+}
+
+/// Whether `folder` takes clips: a folder made in it and a file in that, as a save
+/// makes them, both gone again after. An error says why it does not.
+pub fn takes_clips(folder: &Path) -> io::Result<()> {
+    let made = temp_path(&folder.join("Glint"))?;
+    let file = made.join("Glint.mp4");
+    fs::create_dir(&made)?;
+    let written = File::create_new(&file)
+        .map(drop)
+        .and_then(|()| fs::remove_file(&file));
+    written.and(fs::remove_dir(&made))
 }
 
 /// Whether `name` is a temporary file of [`atomic_write`] or [`NewFile`] made by a
@@ -190,7 +222,7 @@ fn move_no_clobber(from: &Path, to: &Path) -> io::Result<()> {
                     format!("{} exists", to.display()),
                 ));
             }
-            fs::rename(from, to)
+            rename(from, to)
         }
     }
 }
@@ -211,9 +243,54 @@ pub fn slides_in(folder: &str) -> io::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{NewFile, atomic_write, left_by_another, move_no_clobber, slides_in, temp_path};
+    use super::{
+        NewFile, atomic_write, left_by_another, move_no_clobber, slides_in, takes_clips, temp_path,
+    };
     use std::fs;
     use std::io::{ErrorKind, Write};
+
+    /// A backup reads the file, and lets nobody replace it, as it is written.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_for_a_moment_is_written() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const READ: u32 = 1;
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("settings.toml");
+        fs::write(&path, b"old").expect("written");
+        let hold = || {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(READ)
+                .open(&path)
+        };
+        let held = hold().expect("held");
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(held);
+        });
+        atomic_write(&path, b"new").expect("written once it is let go");
+        reader.join().expect("joined");
+        assert_eq!(fs::read(&path).expect("read"), b"new");
+        // Held for good, it says so, and the old one stands.
+        let held = hold().expect("held");
+        atomic_write(&path, b"newer").expect_err("refused");
+        drop(held);
+        assert_eq!(fs::read(&path).expect("read"), b"new");
+        assert_eq!(fs::read_dir(dir.path()).expect("read").count(), 1);
+    }
+
+    #[test]
+    fn a_folder_is_tried_and_left_as_it_was() {
+        let dir = tempfile::tempdir().expect("dir");
+        takes_clips(dir.path()).expect("it takes them");
+        assert_eq!(fs::read_dir(dir.path()).expect("read").count(), 0);
+        takes_clips(&dir.path().join("away")).expect_err("not there");
+        let file = dir.path().join("a file");
+        fs::write(&file, b"x").expect("written");
+        takes_clips(&file).expect_err("not a folder");
+        assert_eq!(fs::read(&file).expect("read"), b"x");
+    }
 
     #[test]
     fn a_temporary_file_is_known_by_its_maker() {

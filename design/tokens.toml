@@ -164,6 +164,9 @@ wait_beats = 4.0              # a clip whose picture never comes sets off withou
 idle_beats = 5.0              # they go once the pointer has rested this long (2.5 s), and it with them
 spring = "firm"               # they fade in and out, from wherever they are: common, no flash past the end
 
+[motion.look]         # a theme chosen: every color glides from what it is to what it will be
+glide_beats = 0.75
+
 [motion.reduced]      # travel and overshoot become short fades
 fade_beats = 0.25
 
@@ -223,6 +226,7 @@ ground_after_beats = 0.625 # from the hand-over, the ground gives way to the app
 ground_out_beats = 1.375
 app_after_beats = 0.75 # the app comes up out of the night
 app_beats = 1.5
+skip_beats = 1.0      # skipped, by any key or press at any time, whatever shows of it fades out over the app, which already takes input
 fade_beats = 0.5      # reduced motion: the mark fades in with the cue, crosses to the greeting, and all fades out
 still_beats = 1.0     # reduced motion: the greeting holds
 side = 176.0          # the mark's side, px (the default window's); less where the window is small
@@ -362,24 +366,134 @@ line_alpha = 0.12
 close = "#C42B1C"
 on_close = "#FFFFFF"
 
-# The accent: mint, and it means on, chosen, selected and progress. It was
-# kept (2026-12-12) after the Clips redesign's icy blue,
-# which is now a light (`color.<theme>.glacier`) with the lavender `halo`. The other
-# proposals stay valid, so a change is one word.
+# The accent: mint (a sage green), and it means on, chosen, selected and progress.
 [accent]
-use = "mint"
-
-[accent.options.mint]    # sage green
 dark = "#A3E4CD"
 light = "#276A56"           # 4.5 as text on its own tint (look.chosen), which is where it is read
 
-[accent.options.ice]     # mist blue
-dark = "#AACDE6"
-light = "#2C6180"
+# The themes. Midnight is the colors above; each of these gives the sky, its lights,
+# the glass and the accent their own, at night and at dawn, and leaves the rest: text,
+# strengths, the gold that warns and the red that closes read the same in all. Every
+# contrast rule holds in each.
+[themes.ice.dark]        # an arctic night: deep teal under pale blue
+bg = "#0A1219"
+sky = ["#102230", "#0A1219", "#080E14"]
+lights = ["#3F7FA6", "#2F86C8", "#3C7CA8"]
+glow = "#9CCBEE"
+ground = "#122431"
+halo = "#8FC4EE"
+glacier = "#A9D4F5"
+accent = "#AACDE6"
+tint = "#0A1E2E"
+cool = "#8CC0F0"
 
-[accent.options.violet]  # lilac
-dark = "#C4B7E8"
-light = "#5D4C9A"
+[themes.ice.light]
+bg = "#ECF2F6"
+sky = ["#D3E6F2", "#EAF2F7", "#F2F6F5"]
+lights = ["#9CCBEE", "#BFE0EA", "#FFFFFF"]
+glow = "#9CCBEE"
+ground = "#E9F0F4"
+halo = "#2F6E9C"
+glacier = "#2B6690"
+accent = "#2C6180"
+tint = "#FFFFFF"
+cool = "#2E7BC4"
+
+[themes.violet.dark]     # dusk: plum under lilac
+bg = "#120D1D"
+sky = ["#1E1436", "#120D1D", "#0D0A16"]
+lights = ["#7A5CB8", "#9A4FD0", "#6E58B4"]
+glow = "#C4A8FF"
+ground = "#1E1733"
+halo = "#D0A8F0"
+glacier = "#C9B8F8"
+accent = "#C4B7E8"
+tint = "#1A0F33"
+cool = "#B8A0FF"
+
+[themes.violet.light]
+bg = "#F2EEF7"
+sky = ["#E4DAF4", "#F1EDF8", "#F8EFF3"]
+lights = ["#C0A6F5", "#EFC2DC", "#FFFFFF"]
+glow = "#C0A6F5"
+ground = "#EEEAF4"
+halo = "#7A3FA0"
+glacier = "#5B45A8"
+accent = "#5D4C9A"
+tint = "#FFFFFF"
+cool = "#5E4BD0"
+
+[themes.rose.dark]       # wine under petal
+bg = "#1A0D14"
+sky = ["#301524", "#1A0D14", "#130A0F"]
+lights = ["#B0567E", "#D04880", "#A4587C"]
+glow = "#FFB0CC"
+ground = "#2C1722"
+halo = "#F5A8C8"
+glacier = "#F5BFD4"
+accent = "#F2B5C9"
+tint = "#300F20"
+cool = "#FF9CC4"
+
+[themes.rose.light]
+bg = "#F8EEF1"
+sky = ["#F5DAE4", "#F8EDF1", "#FAF1EA"]
+lights = ["#F5A8C4", "#F7CBA8", "#FFFFFF"]
+glow = "#F5A8C4"
+ground = "#F4EAED"
+halo = "#A83A6C"
+glacier = "#98406A"
+accent = "#8C3557"
+tint = "#FFFFFF"
+cool = "#B0386E"
+
+[themes.ember.dark]      # charcoal under coral, well apart from the gold that warns
+bg = "#17100B"
+sky = ["#2A1910", "#17100B", "#110C08"]
+lights = ["#A8683C", "#D0622C", "#A06A44"]
+glow = "#FFC08A"
+ground = "#291B12"
+halo = "#F5B488"
+glacier = "#F3C9A4"
+accent = "#FFA97A"
+tint = "#2B170A"
+cool = "#FF9A6A"
+
+[themes.ember.light]
+bg = "#F8F1EA"
+sky = ["#F5E1CE", "#F8F0E8", "#FAF3E4"]
+lights = ["#F5BC8C", "#F7D68C", "#FFFFFF"]
+glow = "#F5BC8C"
+ground = "#F4EDE6"
+halo = "#A8481E"
+glacier = "#8E4A26"
+accent = "#8A3F14"
+tint = "#FFFFFF"
+cool = "#B4441C"
+
+[themes.graphite.dark]   # no hue: silver on slate
+bg = "#0F1011"
+sky = ["#191A1C", "#0F1011", "#0B0C0D"]
+lights = ["#65686E", "#54575D", "#5E6166"]
+glow = "#C4C9D2"
+ground = "#1B1D1F"
+halo = "#B9BEC8"
+glacier = "#C9CED8"
+accent = "#D3D8E0"
+tint = "#141618"
+cool = "#B8C0CE"
+
+[themes.graphite.light]
+bg = "#F1F2F3"
+sky = ["#E3E5E8", "#F0F1F2", "#F6F5F3"]
+lights = ["#C4C9D2", "#DAD6CC", "#FFFFFF"]
+glow = "#C4C9D2"
+ground = "#EDEEEF"
+halo = "#50555E"
+glacier = "#4A5160"
+accent = "#3C4250"
+tint = "#FFFFFF"
+cool = "#47566E"
 
 # ---- Glass: liquid glass -----------------------------------------------------------
 # Clear lenses over the sky: the backdrop shows through, blurred and a little more
@@ -555,6 +669,50 @@ wrap = 300.0             # a setting's tip at its widest, px: its one sentence w
 [tray]                   # the tray's menu: Glint's own, in the overlay's light
 flyout_beats = 0.5       # the hand rests on Clips this long before its flyout opens, and on another entry this long before it closes, so a hand crossing toward the flyout never shuts it (250 ms; Windows' menus wait 400)
 
+[tour]                   # the welcome: a guide played over northern lights, always in the night's colors
+horizon = 0.74           # where the water starts, a share of the window's height
+lights = [0.9, 0.62]     # how strong the lights are under words alone, and behind the app
+across = 0.35            # the view moves this far across the lights with each scene, window heights
+words = [44.0, 34.0, 24.0] # px: the opening's words, a question's, a step's
+says = 15.0              # px: the sentence under them
+rise = 14.0              # a word rises this far as it comes, px
+word_beats = 0.75        # over this long
+word_step_beats = 0.09   # each after the one before it
+star = 30.0              # px: the guide star's height
+star_glow = 90.0         # how far its light reaches, px
+star_light = [0.6, 0.85] # how strong that is, 0 to 1: at rest, and right behind it as it flies
+fly_beats = 1.1          # its flight from one place to the next (550 ms)
+bow = 0.16               # how far its flight bows, a share of its length
+trail = 16               # lights left along its flight
+trail_beats = 0.034      # and the time between two of them
+press_beats = 0.24       # doing a step itself, it holds a press this long
+drag_beats = 1.5         # drags this long
+type_beats = 0.16        # and types a letter this often
+call_beats = 3.2         # it calls the hand to a control this often: a ring of light round it
+dwell_beats = 1.4        # it waits this long after a step is done before the next
+held_beats = 6.0         # and this long over the game, whose caught seconds stay gathered for it
+written_beats = 0.48     # the made-up clip is written this long after the keys, as one is in a game
+export_beats = 3.0       # and exported over this long
+now = 0.76               # where along the opening's frames the game comes from, a share of the width
+panel = [132.0, 1040.0]  # px: the words' note under the made-up game, high and at most this wide
+note = 372.0             # px: how wide it is in the app, beside what it speaks of
+chapter_beats = 2.75     # between two chapters the lights stand alone this long, the next one's name on them; the app goes and comes within it, each over `word_beats`
+ground = 0.42            # how dark the ground under the app is, over the lights
+card = [250.0, 236.0]    # px: an answer's card
+ring = [26.0, 4.0]       # px: the ring the answers write, its radius and width
+mark = [132.0, 92.0]     # px: Glint's mark in the last scene, and the words this far under its middle
+screen = 1200.0          # px: how wide the made-up game's screen is: the overlay is read larger on it than on a real one
+switch = 2.0             # the switch that starts Glint with Windows, against one in System
+cover_beats = 1.0        # the lights cover the window, and leave it, over this long
+hues = [                 # by scene: high above, low down, the veils' tops, their middles, their hems
+  ["#020815", "#072236", "#0C6A78", "#2FC9A6", "#A3E4CD"], # mint
+  ["#05041A", "#171245", "#4B3FC8", "#9A84F6", "#DCC8FF"], # lilac
+  ["#020718", "#08204C", "#1760B8", "#4FB0F0", "#B4E6FF"], # azure
+  ["#0A0414", "#2C0E40", "#9A3088", "#F07FB0", "#FFC8DC"], # rose
+  ["#080416", "#221046", "#7434C4", "#C184F6", "#F2CCFF"], # violet
+  ["#03061A", "#101850", "#3A4CDC", "#7C92FF", "#C4D2FF"], # periwinkle
+]
+
 # ---- The overlay: light over a game ------------------------------------------------
 # The overlay's window is clear: there is no backdrop for its glass to read. So its
 # lenses are light. A navy body thin enough for the game to show through, a deep soft
@@ -691,6 +849,7 @@ icon = 18.0
 focus = 2.0           # focus ring width
 hairline = 1.0        # a control's edge, px
 snap = 8.0            # snapping distance, screen px (Studio, the timeline)
+drag = 6.0            # how far a card held goes with the hand before its clip is dragged out, px: past a click's own shake
 nudge = 1.0           # Studio arrow-key nudge, frame px
 nudge_fast = 10.0     # with Shift
 handle = 10.0         # resize handle, screen px
@@ -698,6 +857,7 @@ preview_screen = 1920.0 # the screen width System's overlay canvas stands for wh
                       # names no display, px at 100 %: the overlay at its true size
 preview_share = 0.55  # that canvas at its tallest, a share (not px) of the page's view: it
                       # stays at the page's head while the settings scroll under it, whole at 1344 x 840
+card_review = 400.0   # and under review: large enough to judge without opening it (three across at the window's first size)
 card = 232.0          # a clip card's narrowest in the library (16:9): cards widen to fill each row, px
 game_icon = 26.0      # a game's icon beside its name over its clips (24 to 28), px
 edge = 40.0           # a scrolled list's soft top edge: what passes under the toolbar fades out over this depth, px
@@ -735,6 +895,8 @@ export_settings = 352.0 # the export page's panel at its right: where, how, and 
 export_names = 72.0   # its settings' names, at the head of their rows
 export_tile = 48.0    # a destination's tile in it, its glyph in the middle and its name under it
 export_button = 96.0  # the head row's export button: its glyph and its one word
+step_button = 96.0    # a welcome step's buttons, each its one word
+skip_button = 120.0   # and the one past the questions, which names what it skips
 
 [look]                # strengths, 0 to 1 unless noted
 theatre = "#000000"      # behind a clip full screen, day or night: a dark room

@@ -161,28 +161,27 @@ pub fn glow(cards: &mut Springs<String>, on: Option<&str>, now: Timestamp, token
     cards.hold(&levels, now, params, false);
 }
 
-/// The card of clip `on` is the one chosen, or none, at `now`: its lens
+/// The cards of the clips `on` are those chosen, or none, at `now`: their lens
 /// and edge come (0 to 1) on `motion.presence.mark_spring`, at once when the keys
-/// chose it, and every other card lets go of them the same way and
+/// chose them, and every other card lets go of them the same way and
 /// is forgotten at 0. With reduced motion, at once.
 pub fn choose(
     cards: &mut Springs<String>,
-    on: Option<&str>,
+    on: &[&str],
     now: Timestamp,
     tokens: &Tokens,
     keys: bool,
     reduced: bool,
 ) {
     let params = tokens.spring(tokens.motion.presence.mark_spring);
-    if let Some(id) = on
-        && !cards.all.iter().any(|(k, _)| k == id)
-    {
-        cards
-            .all
-            .push((id.to_owned(), Spring::new(params, Rest::UNIT, 0.0)));
+    for id in on {
+        if !cards.all.iter().any(|(k, _)| k == id) {
+            let comes = Spring::new(params, Rest::UNIT, 0.0);
+            cards.all.push(((*id).to_owned(), comes));
+        }
     }
     for (k, s) in &mut cards.all {
-        let want = f64::from(u8::from(Some(k.as_str()) == on));
+        let want = f64::from(u8::from(on.contains(&k.as_str())));
         aim(s, want, now, reduced || keys && want == 1.0);
     }
     cards

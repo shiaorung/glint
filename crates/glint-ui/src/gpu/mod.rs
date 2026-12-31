@@ -657,6 +657,11 @@ impl Renderer {
         self.content.external(&gpu.device, key, texture);
     }
 
+    /// Glyphs come from other fonts from now on: those kept are let go.
+    pub fn forget_glyphs(&mut self) {
+        self.content.forget_glyphs();
+    }
+
     /// The pixels of a texture shown by [`Renderer::show_texture`] changed: what
     /// was drawn from it is drawn again.
     pub fn repainted(&mut self) {
@@ -782,13 +787,15 @@ impl Renderer {
         self.content.begin(input.now);
         let mut under = Vec::new();
         let mut over = Vec::new();
-        for (scene, viewport) in input.scenes {
-            let mut push = |out: &mut Vec<(Instance, Bind)>, items: &[Item], fades: &[_]| {
+        // The instances of each scene within another, cut to it.
+        let (mut cut_under, mut cut_over) = (Vec::new(), Vec::new());
+        for (scene, v) in input.scenes {
+            let mut push = |out: &mut Vec<(Instance, Bind)>, items: &[Item], fades: &[_], v| {
                 push_items(
                     out,
                     items,
                     fades,
-                    *viewport,
+                    v,
                     tokens,
                     theme,
                     &mut self.content,
@@ -796,8 +803,21 @@ impl Renderer {
                     fonts.as_deref_mut(),
                 );
             };
-            push(&mut under, &scene.backdrop, &[]);
-            push(&mut over, &scene.items, &scene.fades);
+            push(&mut under, &scene.backdrop, &[], *v);
+            for i in &scene.insets {
+                let at = Viewport {
+                    x: v.x + i.x as f32 * v.scale,
+                    y: v.y + i.y as f32 * v.scale,
+                    scale: v.scale * i.scale as f32,
+                };
+                let within = scissor(place_round(i.within, *v), size);
+                let (from, to) = (under.len(), over.len());
+                push(&mut under, &i.scene.backdrop, &[], at);
+                push(&mut over, &i.scene.items, &i.scene.fades, at);
+                cut_under.push((from..under.len(), within));
+                cut_over.push((to..over.len(), within));
+            }
+            push(&mut over, &scene.items, &scene.fades, *v);
         }
         for solid in input.overlay {
             let [r, g, b, a] = solid.color;
@@ -860,10 +880,7 @@ impl Renderer {
                 rp.set_pipeline(&self.item_backdrop_pipeline);
                 rp.set_bind_group(1, &self.blank_sample, &[]);
                 rp.set_vertex_buffer(0, self.instances.slice(..));
-                for (range, bind) in runs(&binds[..split], 0) {
-                    rp.set_bind_group(3, self.content.bind(bind), &[]);
-                    rp.draw(0..6, range);
-                }
+                draw_runs(&self.content, &mut rp, &binds[..split], 0, &cut_under, size);
             }
         }
         // Down: backdrop -> d0 -> d1 ...; each pass reads the previous level.
@@ -902,10 +919,14 @@ impl Renderer {
                 rp.set_pipeline(&self.item_pipeline);
                 rp.set_bind_group(1, &blurred.sample, &[]);
                 rp.set_vertex_buffer(0, self.instances.slice(..));
-                for (range, bind) in runs(&binds[split..], split) {
-                    rp.set_bind_group(3, self.content.bind(bind), &[]);
-                    rp.draw(0..6, range);
-                }
+                draw_runs(
+                    &self.content,
+                    &mut rp,
+                    &binds[split..],
+                    split,
+                    &cut_over,
+                    size,
+                );
             }
         }
         if let Some(timer) = &mut timer {
@@ -1308,6 +1329,53 @@ fn lit_edge(
     })
 }
 
+/// Draws the instances `binds` are of, the first of them at `base`; those a cut
+/// names are drawn only within it.
+fn draw_runs(
+    content: &Content,
+    rp: &mut wgpu::RenderPass<'_>,
+    binds: &[Bind],
+    base: usize,
+    cuts: &[Cut],
+    (w, h): (u32, u32),
+) {
+    let mut at = 0;
+    let whole = [0, 0, w, h];
+    for (range, within) in cuts {
+        for (part, [x, y, w, h]) in [(at..range.start, whole), (range.clone(), *within)] {
+            if w > 0 && h > 0 {
+                rp.set_scissor_rect(x, y, w, h);
+                draw_part(content, rp, &binds[part.clone()], base + part.start);
+            }
+        }
+        at = range.end;
+    }
+    if !cuts.is_empty() {
+        rp.set_scissor_rect(0, 0, w, h);
+    }
+    draw_part(content, rp, &binds[at..], base + at);
+}
+
+fn draw_part(content: &Content, rp: &mut wgpu::RenderPass<'_>, binds: &[Bind], base: usize) {
+    for (range, bind) in runs(binds, base) {
+        rp.set_bind_group(3, content.bind(bind), &[]);
+        rp.draw(0..6, range);
+    }
+}
+
+/// Instances of a list that are drawn only within a part of the target: left, top,
+/// width, height, px.
+type Cut = (std::ops::Range<usize>, [u32; 4]);
+
+/// The part of a target `(w, h)` big that `r` (left, top, width, height) covers.
+fn scissor(r: [f32; 4], (w, h): (u32, u32)) -> [u32; 4] {
+    let x0 = (r[0].round().max(0.0) as u32).min(w);
+    let y0 = (r[1].round().max(0.0) as u32).min(h);
+    let x1 = ((r[0] + r[2]).round().max(0.0) as u32).min(w);
+    let y1 = ((r[1] + r[3]).round().max(0.0) as u32).min(h);
+    [x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)]
+}
+
 /// Consecutive instances that read the same texture, as one draw each. `base` is the
 /// index of `binds[0]` in the instance buffer.
 fn runs(binds: &[Bind], base: usize) -> Vec<(std::ops::Range<u32>, Bind)> {
@@ -1335,6 +1403,7 @@ fn flat(tokens: &Tokens, theme: Theme, which: crate::scene::Ink, alpha: f64) -> 
 #[expect(clippy::too_many_arguments, reason = "one frame's inputs")]
 #[expect(
     clippy::too_many_lines,
+    clippy::cognitive_complexity,
     reason = "one arm per item kind, each turned into its quads"
 )]
 fn push_items(
@@ -1541,6 +1610,19 @@ fn push_items(
                 // Runs are shaped at the display's scale; glyph quads land on whole pixels.
                 let ox = (v.x + *x as f32 * v.scale).round();
                 let oy = (v.y + *y as f32 * v.scale).round();
+                // On its way to the size it was shaped for, a scene's words are drawn
+                // stretched.
+                let stretch = v.scale / run.scale;
+                let still = (stretch - 1.0).abs() < crate::text::SHAPED_FOR;
+                let (ox, oy, k) = if still {
+                    (ox, oy, 1.0)
+                } else {
+                    (
+                        v.x + *x as f32 * v.scale,
+                        v.y + *y as f32 * v.scale,
+                        stretch,
+                    )
+                };
                 for glyph in &run.glyphs {
                     let Some(slot) = content.glyph(fonts, glyph.key) else {
                         continue;
@@ -1548,14 +1630,15 @@ fn push_items(
                     out.push((
                         Instance {
                             rect: [
-                                ox + (glyph.x + slot.left) as f32,
-                                oy + (glyph.y - slot.top) as f32,
-                                slot.w as f32,
-                                slot.h as f32,
+                                ox + (glyph.x + slot.left) as f32 * k,
+                                oy + (glyph.y - slot.top) as f32 * k,
+                                slot.w as f32 * k,
+                                slot.h as f32 * k,
                             ],
                             color,
                             p0: [7.0, under, 1.0, 1.0],
                             p1: [slot.x as f32, slot.y as f32, slot.w as f32, slot.h as f32],
+                            p2: [if still { 0.0 } else { k }, 0.0, 0.0, 0.0],
                             ..Instance::default()
                         },
                         Bind::Atlas,
@@ -1866,6 +1949,7 @@ fn intro(
             },
             Bind::None,
         ),
+        IntroPart::Aurora(a) => (aurora(a, o, v), Bind::None),
         IntroPart::Mark(m) => (intro_mark(m, o, rect, to), Bind::None),
         IntroPart::Line { rect, field, look } => {
             content.field(&gpu.device, &gpu.queue, field);
@@ -1901,6 +1985,21 @@ fn intro(
                 Bind::None,
             )
         }
+    }
+}
+
+/// The northern lights (kind 19): their colors in linear light, and their clock.
+fn aurora(a: &crate::aurora::Aurora, o: f32, v: Viewport) -> Instance {
+    let l = a.lit();
+    let with = |[r, g, b]: [f32; 3], w: f32| [r, g, b, w];
+    Instance {
+        rect: place_round(a.window, v),
+        color: with(l.void, l.time),
+        p0: [19.0, l.strength, o, l.horizon],
+        p1: with(l.deep, l.across),
+        p2: with(l.glow, 0.0),
+        p3: with(l.veil, 0.0),
+        fade: with(l.crest, 0.0),
     }
 }
 

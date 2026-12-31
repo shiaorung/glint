@@ -65,6 +65,8 @@ enum UserEvent {
     /// A message from one of the shell's threads: presets read, the webhook looked
     /// up, a copy or a send done, an update check answered.
     Share(Msg),
+    /// The fonts for a family chosen, loaded.
+    Fonts(String, Box<Fonts>),
     /// Windows' settings changed: what the app follows live is read again.
     #[cfg_attr(
         not(windows),
@@ -93,6 +95,18 @@ fn reveal(path: std::path::PathBuf) {
 
 #[cfg(not(windows))]
 fn reveal(_path: std::path::PathBuf) {}
+
+/// Whether a usable webhook address is stored.
+#[cfg(windows)]
+fn webhook_stored() -> bool {
+    match glint_share::win::read_secret(glint_share::webhook::CREDENTIAL) {
+        Ok(found) => found.is_some_and(|url| glint_share::webhook::discord(&url).is_some()),
+        Err(error) => {
+            tracing::warn!(%error, "webhook not read");
+            false
+        }
+    }
+}
 
 /// How long nothing of a send may move before it is given up on. One that moves goes on,
 /// however slow the line.
@@ -387,6 +401,8 @@ struct Shell {
     answer_tick: Option<Instant>,
     /// The system fonts being loaded meanwhile.
     fonts_early: Option<std::thread::JoinHandle<Fonts>>,
+    /// The font chosen: loaded, or being loaded.
+    font: String,
     /// The first frame's scene and layout, built while the GPU was opening.
     prebuilt: Option<(glint_ui::scene::Scene, Layout)>,
     /// The pointer's shape as last set.
@@ -479,11 +495,22 @@ fn log_pacing(run: &Summary, refresh_hz: Option<f64>) {
     }
 }
 
-fn theme_of(window: &Window) -> Theme {
-    match window.theme() {
+/// Dark or light, as `app` is set or as Windows is: the window is never told which, as
+/// winit goes on saying what it was made with.
+fn theme_of(
+    app: &App,
+    window: &Window,
+    tokens: &Tokens,
+    now: glint_core::clock::Timestamp,
+) -> Theme {
+    // The welcome's lights are the night's, whatever the app wears.
+    if app.covered(tokens, now) {
+        return Theme::Dark;
+    }
+    app.config.look.appearance.theme(match window.theme() {
         Some(winit::window::Theme::Light) => Theme::Light,
         _ => Theme::Dark,
-    }
+    })
 }
 
 fn key_of(code: KeyCode) -> Option<Key> {
@@ -689,9 +716,10 @@ impl Shell {
         let cache = cache::Cache {
             status: self.app.status.clone(),
             profiles: self.app.profiles.clone(),
-            welcome: cache::Welcome::at(self.app.first_run),
+            welcome: cache::Welcome::at(self.app.welcome_left()),
             tab: self.app.tab,
             left: self.left,
+            reviewed_ms: self.app.reviewed_ms,
         };
         self.writer.change(Change::Cache(Box::new(cache)));
     }
@@ -800,11 +828,7 @@ impl Shell {
                     let _ = w.drag_window();
                 }
             }
-            Cmd::PickFolder => {
-                let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
-                let picked = platform::pick_folder(hwnd);
-                self.dispatch(Msg::FolderPicked(picked));
-            }
+            Cmd::PickFolder => self.pick(platform::pick_clips_folder, Msg::FolderPicked),
             Cmd::LoadReference(exe) => {
                 let proxy = self.proxy.clone();
                 let _ = std::thread::Builder::new()
@@ -827,16 +851,8 @@ impl Shell {
                     .map(|drawn| glint_app::app::caption_picture(&key, px, drawn));
                 self.dispatch(Msg::Captioned { key, px, picture });
             }
-            Cmd::PickVideo => {
-                let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
-                let picked = platform::pick_video(hwnd);
-                self.dispatch(Msg::VideoPicked(picked));
-            }
-            Cmd::PickSlides => {
-                let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
-                let picked = platform::pick_folder(hwnd);
-                self.dispatch(Msg::SlidesPicked(picked));
-            }
+            Cmd::PickVideo => self.pick(platform::pick_video, Msg::VideoPicked),
+            Cmd::PickSlides => self.pick(platform::pick_folder, Msg::SlidesPicked),
             Cmd::ListSlides(folder) => {
                 let proxy = self.proxy.clone();
                 let _ = std::thread::Builder::new()
@@ -849,11 +865,7 @@ impl Shell {
                         let _ = proxy.send_event(UserEvent::Share(Msg::Slides { folder, files }));
                     });
             }
-            Cmd::PickImage => {
-                let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
-                let picked = platform::pick_image(hwnd);
-                self.dispatch(Msg::ImagePicked(picked));
-            }
+            Cmd::PickImage => self.pick(platform::pick_image, Msg::ImagePicked),
             Cmd::LoadImage(path) => {
                 let proxy = self.proxy.clone();
                 let _ = std::thread::Builder::new()
@@ -877,6 +889,7 @@ impl Shell {
             Cmd::SetClipsFolder(folder) => self.writer.change(Change::ClipsFolder(folder)),
             Cmd::SetOverlay(overlay) => self.writer.change(Change::Overlay(overlay)),
             Cmd::FirstRunDone => self.save_cache(),
+            Cmd::LookAtPc => self.look_at_pc(),
             Cmd::Identify(games) => {
                 let proxy = self.proxy.clone();
                 glint_app::identify::spawn(games, move |identity| {
@@ -923,7 +936,15 @@ impl Shell {
                     });
             }
             Cmd::LoadWebhook => self.load_webhook(),
-            Cmd::CopyFile(path) => self.copy_file(&path),
+            Cmd::CopyFiles(paths) => self.copy_files(paths),
+            #[cfg(windows)]
+            Cmd::DragFiles(paths) => {
+                if let Some(w) = &self.window {
+                    platform::drag_files(hwnd_of(w), paths);
+                }
+            }
+            #[cfg(not(windows))]
+            Cmd::DragFiles(_) => {}
             Cmd::Reveal(path) => reveal(path),
             Cmd::Send { clip, path } => self.send(clip, path),
             Cmd::SetSection(section) => {
@@ -939,11 +960,9 @@ impl Shell {
                 }
                 self.writer.change(Change::Section(section));
             }
-            Cmd::PickExe(pick) => {
-                let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
-                let picked = platform::pick_program(hwnd);
-                self.dispatch(Msg::ExePicked(pick, picked));
-            }
+            Cmd::PickExe(pick) => self.pick(platform::pick_program, move |picked| {
+                Msg::ExePicked(pick, picked)
+            }),
             Cmd::SetStartup(on) => {
                 if let Err(error) = platform::set_startup(on) {
                     tracing::warn!(%error, on, "start with Windows not changed");
@@ -952,10 +971,9 @@ impl Shell {
                 self.dispatch(Msg::Startup(platform::startup()));
             }
             Cmd::OpenRelease => {
-                if let Some(repo) = RELEASES.filter(|r| glint_core::update::valid_repo(r))
-                    && let Err(error) = platform::open(&glint_core::update::page(repo))
-                {
-                    tracing::warn!(%error, "releases page not opened");
+                #[cfg(windows)]
+                if let Some(repo) = RELEASES.filter(|r| glint_core::update::valid_repo(r)) {
+                    glint_service::win::open::open(glint_core::update::page(repo), "");
                 }
             }
             Cmd::PasteText => self.paste_text(),
@@ -970,10 +988,8 @@ impl Shell {
                 self.load_webhook();
             }
             Cmd::OpenLogs => {
-                let dir = glint_core::paths::log_dir();
-                if let Err(error) = platform::open(&dir.to_string_lossy()) {
-                    tracing::warn!(%error, "logs folder not opened");
-                }
+                #[cfg(windows)]
+                glint_service::win::open::open(glint_core::paths::log_dir(), "");
             }
         }
     }
@@ -1022,18 +1038,41 @@ impl Shell {
             });
     }
 
+    /// Does `work` with the clipboard on a thread of its own, and hands the app what it
+    /// says: a program that hung after it copied something holds whoever asks.
+    #[cfg(windows)]
+    fn with_clipboard(&self, work: impl FnOnce(isize) -> Option<Msg> + Send + 'static) {
+        let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
+        let proxy = self.proxy.clone();
+        let _ = std::thread::Builder::new()
+            .name("glint-clipboard".into())
+            .spawn(move || {
+                if let Some(msg) = work(hwnd) {
+                    let _ = proxy.send_event(UserEvent::Share(msg));
+                }
+            });
+    }
+
     /// Puts the clipboard's text into what is being typed, as if it were typed.
     /// It is never logged: it may be anything.
     fn paste_text(&mut self) {
         #[cfg(windows)]
         {
-            let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
-            match glint_share::win::read_text(hwnd) {
-                Ok(text) => {
+            /// As long as the clipboard may be another program's for a moment.
+            const WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+            let (read, text) = mpsc::channel();
+            self.with_clipboard(move |hwnd| {
+                let _ = read.send(glint_share::win::read_text(hwnd));
+                None
+            });
+            // Waited for: the keys behind it may leave the field it is for.
+            match text.recv_timeout(WAIT) {
+                Ok(Ok(text)) => {
                     let text = glint_app::typed::pasted(&text.unwrap_or_default());
                     self.dispatch(Msg::Text(text));
                 }
-                Err(error) => tracing::warn!(%error, "clipboard not read"),
+                Ok(Err(error)) => tracing::warn!(%error, "clipboard not read"),
+                Err(_) => tracing::warn!("the clipboard did not answer"),
             }
         }
     }
@@ -1043,23 +1082,25 @@ impl Shell {
     /// be the secret, or anything else the user copied.
     #[cfg(windows)]
     fn paste_webhook(&mut self) {
-        let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
-        let taken = match glint_share::win::read_text(hwnd) {
-            Ok(Some(text)) => {
-                let text = text.trim();
-                glint_share::webhook::discord(text).is_some()
-                    && glint_share::win::write_secret(glint_share::webhook::CREDENTIAL, text)
-                        .inspect_err(|error| tracing::warn!(%error, "webhook not stored"))
-                        .is_ok()
-            }
-            Ok(None) => false,
-            Err(error) => {
-                tracing::warn!(%error, "clipboard not read");
-                false
-            }
-        };
-        self.dispatch(Msg::Pasted(taken));
-        self.load_webhook();
+        let proxy = self.proxy.clone();
+        self.with_clipboard(move |hwnd| {
+            let taken = match glint_share::win::read_text(hwnd) {
+                Ok(Some(text)) => {
+                    let text = text.trim();
+                    glint_share::webhook::discord(text).is_some()
+                        && glint_share::win::write_secret(glint_share::webhook::CREDENTIAL, text)
+                            .inspect_err(|error| tracing::warn!(%error, "webhook not stored"))
+                            .is_ok()
+                }
+                Ok(None) => false,
+                Err(error) => {
+                    tracing::warn!(%error, "clipboard not read");
+                    false
+                }
+            };
+            let _ = proxy.send_event(UserEvent::Share(Msg::Pasted(taken)));
+            Some(Msg::Webhook(webhook_stored()))
+        });
     }
 
     #[cfg(not(windows))]
@@ -1075,16 +1116,7 @@ impl Shell {
         let _ = std::thread::Builder::new()
             .name("glint-webhook".into())
             .spawn(move || {
-                let stored = match glint_share::win::read_secret(glint_share::webhook::CREDENTIAL) {
-                    Ok(found) => {
-                        found.is_some_and(|url| glint_share::webhook::discord(&url).is_some())
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "webhook not read");
-                        false
-                    }
-                };
-                let _ = proxy.send_event(UserEvent::Share(Msg::Webhook(stored)));
+                let _ = proxy.send_event(UserEvent::Share(Msg::Webhook(webhook_stored())));
             });
     }
 
@@ -1093,18 +1125,19 @@ impl Shell {
 
     /// Puts `path` on the clipboard as a file, owned by the window.
     #[cfg(windows)]
-    fn copy_file(&mut self, path: &std::path::Path) {
-        let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
-        let copied = glint_share::win::copy_files(hwnd, &[path.to_path_buf()]);
-        if let Err(error) = &copied {
-            tracing::warn!(%error, "not copied to the clipboard");
-        }
-        self.dispatch(Msg::Copied(path.to_path_buf(), copied.is_ok()));
+    fn copy_files(&mut self, paths: Vec<std::path::PathBuf>) {
+        self.with_clipboard(move |hwnd| {
+            let copied = glint_share::win::copy_files(hwnd, &paths);
+            if let Err(error) = &copied {
+                tracing::warn!(%error, "not copied to the clipboard");
+            }
+            Some(Msg::Copied(paths, copied.is_ok()))
+        });
     }
 
     #[cfg(not(windows))]
-    fn copy_file(&mut self, path: &std::path::Path) {
-        self.dispatch(Msg::Copied(path.to_path_buf(), false));
+    fn copy_files(&mut self, paths: Vec<std::path::PathBuf>) {
+        self.dispatch(Msg::Copied(paths, false));
     }
 
     /// Sends `path` to the stored webhook on a thread of its own. The
@@ -1528,11 +1561,53 @@ impl Shell {
         }
     }
 
+    /// Puts on the look's font once a thread of its own has loaded it, if it changed.
+    /// The rest of the look comes with each frame.
+    fn follow_font(&mut self) {
+        let font = &self.app.config.look.font;
+        if *font == self.font {
+            return;
+        }
+        self.font.clone_from(font);
+        let (proxy, font) = (self.proxy.clone(), self.font.clone());
+        let load = move || {
+            let fonts = Box::new(load_fonts(&font));
+            let _ = proxy.send_event(UserEvent::Fonts(font, fonts));
+        };
+        let thread = std::thread::Builder::new().name("glint-fonts".into());
+        if let Err(error) = thread.spawn(load) {
+            tracing::warn!(%error, "the font was not loaded");
+        }
+    }
+
+    /// Finds out what this PC is made of, on a thread of its own.
+    fn look_at_pc(&self) {
+        let proxy = self.proxy.clone();
+        let look = move || {
+            let _ = proxy.send_event(UserEvent::Share(Msg::Pc(platform::pc())));
+        };
+        let thread = std::thread::Builder::new().name("glint-pc".into());
+        if let Err(error) = thread.spawn(look) {
+            tracing::warn!(%error, "the PC was not looked at");
+        }
+    }
+
+    /// Draws words in `fonts` from the next frame on.
+    fn wear_fonts(&mut self, fonts: Fonts) {
+        self.app.fonts_changed(fonts.offered());
+        self.fonts = fonts;
+        if let Some(gfx) = self.gfx.as_mut() {
+            gfx.renderer.forget_glyphs();
+        }
+        self.prebuilt = None;
+        self.shown = None;
+    }
+
     fn draw(&mut self) {
         if let Some(fonts) = self.fonts_early.take().and_then(|h| h.join().ok()) {
-            self.fonts = fonts;
-            self.shown = None;
+            self.wear_fonts(fonts);
         }
+        self.follow_font();
         let size = self.logical_size();
         // Closed, nothing of it shows.
         if self.window.is_none() || self.closing.closed() || !self.gpu_ready() {
@@ -1556,6 +1631,10 @@ impl Shell {
             self.hand([moved]);
         }
         let now = self.clock.now();
+        if let Some(colors) = self.app.colors(&self.tokens, now) {
+            self.tokens.wear(&colors);
+        }
+        self.app.tour.size = self.layout.size;
         let mut cmds = self.app.frame(now, &self.tokens);
         cmds.extend(self.app.pan_held(now, &self.layout, &self.tokens));
         for cmd in cmds {
@@ -1602,7 +1681,7 @@ impl Shell {
             return;
         };
         let scale = window.scale_factor() as f32;
-        let theme = theme_of(&window);
+        let theme = theme_of(&self.app, &window, &self.tokens, now);
         // Where the sky's lights stand follows the theme.
         self.app.theme = theme;
         let scene =
@@ -1922,15 +2001,18 @@ fn start_gpu(started: Instant) -> Option<Early> {
 /// The system fonts, loaded and used once in every weight, on a thread of their own:
 /// the first use of each reads faces from disk, which held the first frame back by
 /// about 60 ms, and a later one the first time its weight showed.
-fn start_fonts() -> Option<std::thread::JoinHandle<Fonts>> {
+fn start_fonts(font: String) -> Option<std::thread::JoinHandle<Fonts>> {
     std::thread::Builder::new()
         .name("glint-fonts".into())
-        .spawn(|| {
-            let mut fonts = Fonts::with_system();
-            fonts.warm();
-            fonts
-        })
+        .spawn(move || load_fonts(&font))
         .ok()
+}
+
+/// The fonts with words set in the family `font`, each weight used once.
+fn load_fonts(font: &str) -> Fonts {
+    let mut fonts = Fonts::with_system(font);
+    fonts.warm();
+    fonts
 }
 
 fn open_gfx(window: Arc<Window>, early: Option<Early>, started: Instant) -> Result<Gfx, String> {
@@ -1988,8 +2070,9 @@ const ICON_LARGE: u32 = 64;
 
 /// The app icon (the mark on its plate, as the installer's `glint.ico`) for the
 /// window: the programs carry no icon resource, so without it Windows shows a blank.
-fn window_icon(tokens: &Tokens, size: u32) -> Option<winit::window::Icon> {
-    let pixmap = glint_ui::identity::app_icon(tokens, size)?;
+/// It is Glint's mark, the same in every theme.
+fn window_icon(size: u32) -> Option<winit::window::Icon> {
+    let pixmap = glint_ui::identity::app_icon(&Tokens::builtin(), size)?;
     let rgba: Vec<u8> = pixmap
         .pixels()
         .iter()
@@ -2031,7 +2114,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         });
         let attributes = Window::default_attributes()
             .with_title(glint_ui::strings::APP_NAME)
-            .with_window_icon(window_icon(&self.tokens, ICON_SMALL))
+            .with_window_icon(window_icon(ICON_SMALL))
             .with_decorations(false)
             .with_visible(false)
             .with_min_inner_size(LogicalSize::new(min_w, min_h))
@@ -2047,9 +2130,11 @@ impl ApplicationHandler<UserEvent> for Shell {
         let attributes = {
             use winit::platform::windows::WindowAttributesExtWindows;
             attributes
-                .with_taskbar_icon(window_icon(&self.tokens, ICON_LARGE))
+                .with_taskbar_icon(window_icon(ICON_LARGE))
                 // The service finds the window by it, to close it when Glint quits.
                 .with_class_name(glint_core::ipc::APP_WINDOW_CLASS)
+                // It takes no files: a drag over it says so.
+                .with_drag_and_drop(false)
         };
         let started = self.started;
         let at = move |what: &str| {
@@ -2096,7 +2181,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         // While the GPU thread finishes, the first frame's scene is built here: the
         // main thread would only wait.
         if let Some(fonts) = self.fonts_early.take().and_then(|h| h.join().ok()) {
-            self.fonts = fonts;
+            self.wear_fonts(fonts);
         }
         self.window = Some(window.clone());
         self.relayout();
@@ -2106,7 +2191,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             &self.layout,
             now,
             &self.tokens,
-            theme_of(&window),
+            theme_of(&self.app, &window, &self.tokens, now),
             window.scale_factor() as f32,
             &mut self.fonts,
         );
@@ -2242,6 +2327,42 @@ impl ApplicationHandler<UserEvent> for Shell {
 }
 
 impl Shell {
+    /// Opens one of Windows' pickers over the window, on a thread of its own, and hands
+    /// the app what it gave, or that it failed. On the window's thread, winit asks for
+    /// paint after paint until the picker closes: a whole core, and a picker that waits
+    /// for the window's messages to run out never shows.
+    fn pick(
+        &self,
+        picker: fn(isize) -> platform::Picked,
+        told: impl FnOnce(Option<String>) -> Msg + Send + 'static,
+    ) {
+        /// One is open: a second press lands before Windows holds the window.
+        static OPEN: AtomicBool = AtomicBool::new(false);
+        if OPEN.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let hwnd = self.window.as_ref().map_or(0, |w| hwnd_of(w));
+        let proxy = self.proxy.clone();
+        let started = std::thread::Builder::new()
+            .name("glint-picker".into())
+            .spawn(move || {
+                let picked = picker(hwnd);
+                OPEN.store(false, Ordering::Relaxed);
+                let msg = match picked {
+                    Ok(picked) => told(picked),
+                    Err(error) => {
+                        tracing::warn!(%error, "nothing picked");
+                        Msg::PickFailed
+                    }
+                };
+                let _ = proxy.send_event(UserEvent::Share(msg));
+            });
+        if let Err(error) = started {
+            tracing::warn!(%error, "the picker did not open");
+            OPEN.store(false, Ordering::Relaxed);
+        }
+    }
+
     /// The service is there, or not, when that changed.
     fn connected(&mut self, up: bool) {
         if up != self.app.connected {
@@ -2318,12 +2439,25 @@ impl Shell {
             UserEvent::Film(from, at, picture) => Msg::Film(from, at, picture),
             UserEvent::Moment(id, at, picture) => Msg::Moment(id, at, picture),
             UserEvent::Share(msg) => msg,
+            UserEvent::Fonts(font, fonts) => {
+                // One chosen after it is on its way.
+                if font == self.font {
+                    self.wear_fonts(*fonts);
+                    if let Some(window) = &self.window {
+                        window.request_redraw();
+                    }
+                }
+                return;
+            }
             UserEvent::Settings => {
                 self.app.double_click = platform::double_click();
                 Msg::Reduced(platform::reduced_motion())
             }
             UserEvent::Show(show) => {
                 self.open_again();
+                if show == glint_core::ipc::Show::AsItWas {
+                    self.app.opened_to_look();
+                }
                 match show {
                     glint_core::ipc::Show::Clips => Msg::Show(Tab::Clips),
                     // In front, as it was.
@@ -2457,8 +2591,14 @@ impl Shell {
                     MouseScrollDelta::PixelDelta(_) => self.dispatch(Msg::Scroll(dy)),
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if event.state != ElementState::Pressed {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                // A key held as the window took the focus was pressed for another: the
+                // Enter that opened Glint would skip its intro.
+                if event.state != ElementState::Pressed || is_synthetic {
                     return;
                 }
                 // Typed text, for the library's fields; never with Ctrl or Alt held.
@@ -2541,13 +2681,13 @@ fn main() {
     // thousands a second from a fast one, would each wake the window for nothing.
     event_loop.listen_device_events(winit::event_loop::DeviceEvents::Never);
     let clock = SystemClock::new();
-    let tokens = Tokens::builtin();
-    let fonts_early = start_fonts();
     let config = std::fs::read_to_string(glint_core::paths::config_file())
         .ok()
         .and_then(|text| glint_core::schema::load::<glint_core::config::Config>(&text).ok())
         .map(|loaded| loaded.value)
         .unwrap_or_default();
+    let tokens = Tokens::of(&config.look);
+    let fonts_early = start_fonts(config.look.font.clone());
     let cached = cache::read(&cache::path());
     let configured = glint_core::paths::config_file().exists();
     let step = cache::Welcome::step(cached.as_ref().map(|c| c.welcome), configured);
@@ -2560,6 +2700,7 @@ fn main() {
         cached.tab
     };
     let left = cached.left;
+    app.reviewed_ms = cached.reviewed_ms;
     app.reduced = platform::reduced_motion();
     app.double_click = platform::double_click();
     // Every launch opens on the intro; it starts on the first frame drawn.
@@ -2568,6 +2709,7 @@ fn main() {
     app.overlay = config.clone().sanitized().overlay;
     app.config = config.clone().sanitized();
     app.studio.config_height = app.config.encode.height;
+    app.tour = glint_app::app::Tour::new(&app.config);
     app.system.startup = platform::startup();
     if !config.clips.folder.is_empty() {
         app.folder.clone_from(&config.clips.folder);
@@ -2588,6 +2730,9 @@ fn main() {
     // The wall clock against the app's own, so a clip's opening is stamped with
     // the time of day without the app reading a clock.
     app.wall = Some((clock.now(), unix_ms_now()));
+    if show == glint_core::ipc::Show::AsItWas {
+        app.opened_to_look();
+    }
 
     let proxy = event_loop.create_proxy();
     let (asks, asked) = mpsc::channel();
@@ -2616,6 +2761,7 @@ fn main() {
         // A stand-in until the warmed fonts arrive, before the first frame.
         fonts: Fonts::embedded(),
         fonts_early,
+        font: config.look.font.clone(),
         prebuilt: None,
         shape: glint_app::pointer::Shape::Arrow,
         writer: Writer::new(
@@ -2688,6 +2834,7 @@ fn main() {
     // would say that the welcome was finished.
     if shell.app.first_run.is_some() {
         shell.save_cache();
+        shell.look_at_pc();
     }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!(%error, "event loop ended");

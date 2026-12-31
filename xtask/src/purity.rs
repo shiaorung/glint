@@ -31,6 +31,7 @@ pub(crate) const CORE: &[&str] = &[
     "crates/glint-app/src/pointer.rs",
     "crates/glint-app/src/arrange.rs",
     "crates/glint-app/src/able.rs",
+    "crates/glint-app/src/advice.rs",
     "crates/glint-ui/src/blend.rs",
 ];
 

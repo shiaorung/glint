@@ -3,27 +3,45 @@
 //! and what the tab remembers between frames. Pure.
 
 use glint_core::clock::Timestamp;
-use glint_core::config::{Config, Hotkeys, limits};
+use glint_core::config::{AppTrack, Config, Hotkeys, limits};
 use glint_core::ipc::HotkeyAction;
 use glint_ui::icons::Icon;
 
 use crate::settings::Section;
 
 /// The hotkeys in the order the tab lists them, with their glyphs.
-pub const HOTKEYS: [(HotkeyAction, Icon); 6] = [
+pub const HOTKEYS: [(HotkeyAction, Icon); 7] = [
     (HotkeyAction::Save, Icon::Press),
     (HotkeyAction::SaveSecondary, Icon::PressLong),
+    (HotkeyAction::Screenshot, Icon::Image),
     (HotkeyAction::Marker, Icon::Marker),
     (HotkeyAction::Retarget, Icon::Retarget),
     (HotkeyAction::NextScene, Icon::SceneNext),
     (HotkeyAction::PreviousScene, Icon::ScenePrevious),
 ];
 
+/// Lists the app `exe` to record, once (names compare without case): in the mix on
+/// track 1, and on a track of its own while one is free. Whether it was listed.
+pub(crate) fn list_app(config: &mut Config, exe: String) -> bool {
+    let listed = |a: &AppTrack| a.exe.trim().eq_ignore_ascii_case(&exe);
+    if config.audio.apps.iter().any(listed) {
+        return false;
+    }
+    let own = glint_core::mixer::free_track(config);
+    config.audio.apps.push(AppTrack {
+        exe,
+        tracks: std::iter::once(1).chain(own).collect(),
+        ..AppTrack::default()
+    });
+    true
+}
+
 /// The `i`th hotkey's combination as the config holds it (empty: off).
 pub fn combo(hotkeys: &Hotkeys, i: usize) -> &str {
     match HOTKEYS.get(i).map(|(a, _)| *a) {
         Some(HotkeyAction::Save) => &hotkeys.save,
         Some(HotkeyAction::SaveSecondary) => &hotkeys.save_secondary,
+        Some(HotkeyAction::Screenshot) => &hotkeys.screenshot,
         Some(HotkeyAction::Marker) => &hotkeys.marker,
         Some(HotkeyAction::Retarget) => &hotkeys.retarget,
         Some(HotkeyAction::NextScene) => &hotkeys.next_scene,
@@ -37,6 +55,7 @@ pub fn set_combo(hotkeys: &mut Hotkeys, i: usize, text: &str) {
     let slot = match HOTKEYS.get(i).map(|(a, _)| *a) {
         Some(HotkeyAction::Save) => &mut hotkeys.save,
         Some(HotkeyAction::SaveSecondary) => &mut hotkeys.save_secondary,
+        Some(HotkeyAction::Screenshot) => &mut hotkeys.screenshot,
         Some(HotkeyAction::Marker) => &mut hotkeys.marker,
         Some(HotkeyAction::Retarget) => &mut hotkeys.retarget,
         Some(HotkeyAction::NextScene) => &mut hotkeys.next_scene,
@@ -48,6 +67,10 @@ pub fn set_combo(hotkeys: &mut Hotkeys, i: usize, text: &str) {
 
 /// The save lengths a save hotkey offers, seconds.
 pub const LENGTHS: [u32; 11] = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300];
+
+/// Which length ([`crate::view::Target::Length`]) is how long a clip goes on after its
+/// press; those from the next on are the games' own.
+pub const AFTER_LENGTH: usize = 2;
 
 /// The length after `current` (or before it), among [`LENGTHS`] that fit a buffer of
 /// `buffer` seconds. Going on from the longest comes round to the shortest, so a
@@ -551,14 +574,15 @@ mod tests {
             (
                 h.save.as_str(),
                 h.save_secondary.as_str(),
+                h.screenshot.as_str(),
                 h.marker.as_str()
             ),
-            ("F1", "F2", "F3")
+            ("F1", "F2", "F3", "F4")
         );
-        assert_eq!(combo(&h, 3), "F4");
+        assert_eq!(combo(&h, 4), "F5");
         assert_eq!(
             (h.next_scene.as_str(), h.previous_scene.as_str()),
-            ("F5", "F6")
+            ("F6", "F7")
         );
         assert_eq!(combo(&h, 9), "");
     }

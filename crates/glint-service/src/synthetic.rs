@@ -60,6 +60,8 @@ pub struct Log {
     pub apps_asked: u32,
     /// Folders opened.
     pub opened: Vec<PathBuf>,
+    /// Files put on the clipboard.
+    pub copied: Vec<PathBuf>,
     /// The app opened, and where it was to show.
     pub shown: Vec<Show>,
     /// Whether `quit` was called.
@@ -463,6 +465,12 @@ impl Platform for SyntheticPlatform {
         }
     }
 
+    fn copy_file(&mut self, path: PathBuf) {
+        if let Ok(mut log) = self.log.lock() {
+            log.copied.push(path);
+        }
+    }
+
     fn open_app(&mut self, show: Show) {
         if let Ok(mut log) = self.log.lock() {
             log.shown.push(show);
@@ -471,6 +479,10 @@ impl Platform for SyntheticPlatform {
 
     fn default_clips_root(&self) -> PathBuf {
         self.clips_root.clone()
+    }
+
+    fn last_clips_root(&self) -> PathBuf {
+        self.clips_root.join("Last")
     }
 
     fn profiles_path(&self) -> PathBuf {

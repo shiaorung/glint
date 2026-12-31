@@ -109,9 +109,9 @@ pub struct Opened {
 /// A delete that can be taken back.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
-    /// The clip, as it was.
-    pub entry: Entry,
-    /// When it was deleted.
+    /// The clips, as they were.
+    pub entries: Vec<Entry>,
+    /// When they were deleted.
     pub at: Timestamp,
 }
 
@@ -154,6 +154,9 @@ pub struct Clips {
     pub scroll: f64,
     /// The selected clip.
     pub selected: Option<ClipId>,
+    /// Clips picked together (Ctrl and Shift), the selected one among them: what acts
+    /// on one of them acts on all.
+    pub picked: BTreeSet<ClipId>,
     /// Where the selection was in reading order when it was deleted: the arrows go
     /// on from there.
     gone: Option<usize>,
@@ -320,7 +323,7 @@ impl Clips {
         index.sort();
         // A delete still on its toast stays out until the service agrees.
         if let Some(toast) = &self.toast {
-            index.entries.retain(|e| e.id != toast.entry.id);
+            (index.entries).retain(|e| toast.entries.iter().all(|gone| gone.id != e.id));
         }
         if self.fresh {
             for entry in &index.entries {
@@ -339,6 +342,9 @@ impl Clips {
         {
             self.selected = None;
         }
+        let index = &self.index;
+        self.picked.retain(|id| index.get(id).is_some());
+        self.review_left();
         // A name or a tag typed for a clip that went ends with it, or it would go on
         // taking every key, unseen.
         let typed = matches!(self.field, Some(Field::Title | Field::Tag));
@@ -455,6 +461,7 @@ impl Clips {
             return Vec::new();
         }
         self.query.kind = kind;
+        self.query.among = None;
         self.scroll = 0.0;
         self.selected = None;
         vec![Do::Cue(crate::app::cue::SELECT)]
@@ -467,49 +474,166 @@ impl Clips {
         vec![Do::Cue(crate::app::cue::SELECT)]
     }
 
-    /// Stars or unstars a clip.
-    pub fn toggle_star(&mut self, id: &str) -> Vec<Do> {
-        let Some(entry) = self.index.entries.iter_mut().find(|e| e.id == id) else {
-            return Vec::new();
+    /// Sets apart the clips saved after `since` (ms since 1970 UTC), to keep, star or
+    /// delete one by one, the newest chosen: when that was saved, or `None` with none.
+    pub fn review(&mut self, since: i64) -> Option<i64> {
+        let new = self.index.entries.iter().filter_map(|e| {
+            let saved = e.started_unix_ms.saturating_add_unsigned(e.duration_ms);
+            (e.kind == Kind::Clip && saved > since).then(|| (saved, e.id.clone()))
+        });
+        let (saved, ids): (Vec<i64>, BTreeSet<ClipId>) = new.unzip();
+        let newest = saved.into_iter().max()?;
+        self.query = Query {
+            among: Some(ids),
+            ..Query::default()
         };
-        let edit = ClipEdit::Favorite(!entry.favorite);
-        edit.apply_to_entry(entry);
-        vec![
-            Do::Ask(Request::EditClip {
-                id: id.to_owned(),
-                edit,
-            }),
-            Do::Cue(crate::app::cue::SELECT),
-        ]
+        self.field = None;
+        self.draft.clear();
+        self.scroll = 0.0;
+        self.choose_at(0);
+        Some(newest)
     }
 
-    /// Deletes a clip whose card is at `rect`: it collapses, and a toast offers it
-    /// back.
-    pub fn delete(&mut self, id: &str, rect: Option<Rect>, now: Timestamp) -> Vec<Do> {
-        let Some(at) = self.index.entries.iter().position(|e| e.id == id) else {
-            return Vec::new();
-        };
-        let place = self.order().iter().position(|i| *i == at);
-        let entry = self.index.entries.remove(at);
-        if let Some(rect) = rect {
-            self.collapses.push(Collapse {
-                entry: entry.clone(),
-                rect,
-                at: now,
-            });
+    /// Whether clips are under review.
+    pub fn reviewing(&self) -> bool {
+        self.query.among.is_some()
+    }
+
+    /// `ids` are decided: they leave the review and the next one is chosen in their
+    /// place. The last ends it, and the library is back.
+    pub fn decided(&mut self, ids: &[ClipId]) {
+        if !self.reviewing() {
+            return;
         }
-        if self.selected.as_deref() == Some(id) {
+        let is = |i: &usize| ids.contains(&self.index.entries[*i].id);
+        let place = self.order().iter().position(is).or(self.gone);
+        if let Some(among) = &mut self.query.among {
+            among.retain(|id| !ids.contains(id));
+        }
+        self.review_left();
+        if self.reviewing() {
+            self.choose_at(place.unwrap_or(0));
+        }
+    }
+
+    /// Ends the review once none of its clips are left.
+    fn review_left(&mut self) {
+        let Some(among) = &self.query.among else {
+            return;
+        };
+        if among.iter().all(|id| self.index.get(id).is_none()) {
+            self.query.among = None;
+            self.scroll = 0.0;
+        }
+    }
+
+    /// Chooses the clip at `place` in the order shown, or the last, as the keys do.
+    fn choose_at(&mut self, place: usize) {
+        let order = self.order();
+        if let Some(&i) = order.get(place).or(order.last()) {
+            let id = self.index.entries[i].id.clone();
+            self.picked.clear();
+            self.lensed = None;
+            self.choose(&id, true);
+        }
+    }
+
+    /// Picks the clip `id` as well, or no longer. `through`: every clip from the
+    /// selected one to it, in the order shown, and no other.
+    pub fn pick(&mut self, id: &str, through: bool) {
+        self.keyed = false;
+        if through {
+            let order = self.order();
+            let place = |id: &str| {
+                let at = |i: &usize| self.index.entries[*i].id == id;
+                order.iter().position(at)
+            };
+            let from = self.selected.as_deref().and_then(place).unwrap_or(0);
+            let Some(to) = place(id) else { return };
+            let ids = order[from.min(to)..=from.max(to)].iter();
+            self.picked = ids.map(|&i| self.index.entries[i].id.clone()).collect();
+            // The one it began at stays, so the next pick reaches from there.
+            self.selected
+                .get_or_insert_with(|| self.index.entries[order[from]].id.clone());
+            return;
+        }
+        if self.picked.is_empty() {
+            self.picked.extend(self.selected.clone());
+        }
+        if self.picked.remove(id) {
+            if self.selected.as_deref() == Some(id) {
+                self.selected = self.picked.last().cloned();
+            }
+        } else {
+            self.picked.insert(id.to_owned());
+            self.selected = Some(id.to_owned());
+        }
+    }
+
+    /// Picks every clip shown.
+    pub fn pick_all(&mut self) {
+        let ids = self.order().into_iter();
+        self.picked = ids.map(|i| self.index.entries[i].id.clone()).collect();
+        if !(self.selected.as_ref()).is_some_and(|s| self.picked.contains(s)) {
+            self.selected = self.picked.first().cloned();
+        }
+    }
+
+    /// The clips an act on `id` is for, in the order shown: all those picked, where it
+    /// is one of them.
+    pub fn acting(&self, id: &str) -> Vec<ClipId> {
+        if !self.picked.contains(id) {
+            return vec![id.to_owned()];
+        }
+        let ids = self.order().into_iter().map(|i| &self.index.entries[i].id);
+        ids.filter(|id| self.picked.contains(*id))
+            .cloned()
+            .collect()
+    }
+
+    /// Stars or unstars a clip, or those picked: starred unless they all are.
+    pub fn toggle_star(&mut self, id: &str) -> Vec<Do> {
+        let ids = self.acting(id);
+        let starred = |id: &ClipId| self.index.get(id).is_none_or(|e| e.favorite);
+        let edit = ClipEdit::Favorite(!ids.iter().all(starred));
+        self.edit_each(&ids, |_| edit.clone(), crate::app::cue::SELECT)
+    }
+
+    /// Deletes a clip, or those picked, whose cards are at `cards`: they collapse, and
+    /// a toast offers them back.
+    pub fn delete(&mut self, id: &str, cards: &[(ClipId, Rect)], now: Timestamp) -> Vec<Do> {
+        let ids = self.acting(id);
+        let is = |i: &usize| ids.contains(&self.index.entries[*i].id);
+        let place = self.order().iter().position(is);
+        let (entries, kept) = std::mem::take(&mut self.index.entries)
+            .into_iter()
+            .partition::<Vec<Entry>, _>(|e| ids.contains(&e.id));
+        self.index.entries = kept;
+        if entries.is_empty() {
+            return Vec::new();
+        }
+        for entry in &entries {
+            if let Some((_, rect)) = cards.iter().find(|(id, _)| *id == entry.id) {
+                self.collapses.push(Collapse {
+                    entry: entry.clone(),
+                    rect: *rect,
+                    at: now,
+                });
+            }
+        }
+        if self.selected.as_ref().is_some_and(|s| ids.contains(s)) {
             self.selected = None;
             self.gone = place;
         }
-        if self.opened.as_ref().is_some_and(|o| o.id == id) {
+        if self.opened.as_ref().is_some_and(|o| ids.contains(&o.id)) {
             self.opened = None;
         }
-        self.toast = Some(Toast { entry, at: now });
-        vec![
-            Do::Ask(Request::DeleteClip(id.to_owned())),
-            Do::Cue(crate::app::cue::DELETE),
-        ]
+        self.picked.clear();
+        let asks = entries.iter().map(|e| Request::DeleteClip(e.id.clone()));
+        let mut out: Vec<Do> = asks.map(Do::Ask).collect();
+        out.push(Do::Cue(crate::app::cue::DELETE));
+        self.toast = Some(Toast { entries, at: now });
+        out
     }
 
     /// Takes back the delete on the toast, while it lasts.
@@ -517,15 +641,22 @@ impl Clips {
         let Some(toast) = self.toast.take() else {
             return Vec::new();
         };
-        let id = toast.entry.id.clone();
-        self.collapses.retain(|c| c.entry.id != id);
-        self.index.entries.push(toast.entry);
+        let ids: BTreeSet<ClipId> = toast.entries.iter().map(|e| e.id.clone()).collect();
+        self.collapses.retain(|c| !ids.contains(&c.entry.id));
+        self.selected = toast.entries.first().map(|e| e.id.clone());
+        self.index.entries.extend(toast.entries);
         self.index.sort();
-        self.selected = Some(id.clone());
-        vec![
-            Do::Ask(Request::UndoDelete(id)),
-            Do::Cue(crate::app::cue::CONFIRM),
-        ]
+        // Back under review, if that is on.
+        if let Some(among) = &mut self.query.among {
+            among.extend(ids.iter().cloned());
+        }
+        let asks = ids.iter().cloned().map(Request::UndoDelete);
+        let mut out: Vec<Do> = asks.map(Do::Ask).collect();
+        out.push(Do::Cue(crate::app::cue::CONFIRM));
+        if ids.len() > 1 {
+            self.picked = ids;
+        }
+        out
     }
 
     /// Starts typing in `field`, with what it holds now. A clip gone from the library
@@ -587,20 +718,20 @@ impl Clips {
         let Some(id) = self.titled() else {
             return Vec::new();
         };
-        let edit = match field {
-            Field::Search => return Vec::new(),
-            Field::Title => ClipEdit::Title(draft),
+        let confirm = crate::app::cue::CONFIRM;
+        match field {
+            Field::Search => Vec::new(),
+            Field::Title => self.edit_each(&[id], |_| ClipEdit::Title(draft.clone()), confirm),
+            // Each keeps its own beside the new one.
             Field::Tag => {
-                let mut tags = self
-                    .index
-                    .get(&id)
-                    .map(|e| e.tags.clone())
-                    .unwrap_or_default();
-                tags.push(draft);
-                ClipEdit::Tags(tags)
+                let tagged = |e: &Entry| {
+                    let mut tags = e.tags.clone();
+                    tags.push(draft.clone());
+                    ClipEdit::Tags(tags)
+                };
+                self.edit_each(&self.acting(&id), tagged, confirm)
             }
-        };
-        self.edit(&id, &edit)
+        }
     }
 
     /// Escape: the field's text is dropped (the search is cleared).
@@ -620,21 +751,32 @@ impl Clips {
             return Vec::new();
         }
         tags.remove(tag);
-        self.edit(id, &ClipEdit::Tags(tags))
+        let edit = ClipEdit::Tags(tags);
+        let id = id.to_owned();
+        self.edit_each(&[id], |_| edit.clone(), crate::app::cue::CONFIRM)
     }
 
-    fn edit(&mut self, id: &str, edit: &ClipEdit) -> Vec<Do> {
-        let edit = edit.tidied();
-        if let Some(entry) = self.index.entries.iter_mut().find(|e| e.id == id) {
+    /// Edits each of the clips `ids`, with one cue for them all.
+    fn edit_each(
+        &mut self,
+        ids: &[ClipId],
+        edit: impl Fn(&Entry) -> ClipEdit,
+        cue: &'static str,
+    ) -> Vec<Do> {
+        let mut out = Vec::new();
+        for id in ids {
+            let Some(entry) = self.index.entries.iter_mut().find(|e| e.id == *id) else {
+                continue;
+            };
+            let edit = edit(entry).tidied();
             edit.apply_to_entry(entry);
+            let id = id.clone();
+            out.push(Do::Ask(Request::EditClip { id, edit }));
         }
-        vec![
-            Do::Ask(Request::EditClip {
-                id: id.to_owned(),
-                edit,
-            }),
-            Do::Cue(crate::app::cue::CONFIRM),
-        ]
+        if !out.is_empty() {
+            out.push(Do::Cue(cue));
+        }
+        out
     }
 
     /// Moves the selection a card `way`, in a grid of `columns`: along the reading
@@ -687,6 +829,7 @@ impl Clips {
             return Vec::new();
         }
         self.choose(id, keyboard);
+        self.picked.clear();
         self.field = None;
         self.opened = Some(Opened {
             id: id.to_owned(),
@@ -821,11 +964,8 @@ mod tests {
     #[test]
     fn a_delete_collapses_offers_undo_and_undo_puts_it_back_selected() {
         let mut c = clips();
-        let cmds = c.delete(
-            "Clips/Roblox/b.mp4",
-            Some(Rect::new(0.0, 0.0, 10.0, 10.0)),
-            at(5),
-        );
+        let card = ("Clips/Roblox/b.mp4".into(), Rect::new(0.0, 0.0, 10.0, 10.0));
+        let cmds = c.delete("Clips/Roblox/b.mp4", &[card], at(5));
         assert!(cmds.contains(&Do::Ask(Request::DeleteClip("Clips/Roblox/b.mp4".into()))));
         assert_eq!(c.order().len(), 2);
         assert_eq!(c.collapses.len(), 1);
@@ -844,9 +984,82 @@ mod tests {
     }
 
     #[test]
+    fn several_are_picked_one_by_one_through_and_all() {
+        let (a, b, halo) = (
+            "Clips/Roblox/a.mp4",
+            "Clips/Roblox/b.mp4",
+            "Clips/Halo/c.mp4",
+        );
+        let mut c = clips();
+        let shown: Vec<ClipId> = (c.order().into_iter())
+            .map(|i| c.index.entries[i].id.clone())
+            .collect();
+        c.choose(a, false);
+        c.pick(b, false);
+        assert_eq!(c.picked, [a, b].map(String::from).into());
+        assert_eq!(c.selected.as_deref(), Some(b));
+        c.pick(b, false);
+        assert_eq!(c.picked, [a].map(String::from).into());
+        assert_eq!(c.selected.as_deref(), Some(a));
+        // Through: from the one selected, either way, and from it again.
+        c.choose(&shown[1], false);
+        c.pick(&shown[2], true);
+        assert_eq!(c.picked, shown[1..].iter().cloned().collect());
+        c.pick(&shown[0], true);
+        assert_eq!(c.picked, shown[..2].iter().cloned().collect());
+        assert_eq!(c.selected.as_ref(), Some(&shown[1]));
+        c.pick_all();
+        assert_eq!(c.acting(halo), shown, "in the order shown");
+        // Another card's act is its own.
+        c.pick(halo, false);
+        assert_eq!(c.acting(halo), [halo]);
+        // One the service no longer has is picked no more.
+        let mut index = c.index.clone();
+        index.entries.retain(|e| e.id != a);
+        c.take_index(index, at(1), &[]);
+        assert_eq!(c.picked, [b].map(String::from).into());
+    }
+
+    #[test]
+    fn what_acts_on_one_picked_acts_on_all_with_one_cue() {
+        let mut c = clips();
+        let cues = |dos: &[Do]| dos.iter().filter(|d| matches!(d, Do::Cue(_))).count();
+        c.index.entries[0].favorite = true;
+        c.index.entries[1].tags = vec!["old".into()];
+        c.pick_all();
+        let all = c.acting("Clips/Roblox/a.mp4");
+        let dos = c.toggle_star(&all[0]);
+        assert_eq!((dos.len(), cues(&dos)), (4, 1));
+        assert!(c.index.entries.iter().all(|e| e.favorite));
+        c.toggle_star(&all[0]);
+        assert!(c.index.entries.iter().all(|e| !e.favorite));
+        c.type_in(Field::Tag);
+        c.typed("clutch");
+        let dos = c.commit();
+        assert_eq!((dos.len(), cues(&dos)), (4, 1));
+        let tagged = |e: &Entry| e.tags.contains(&"clutch".into());
+        assert!(c.index.entries.iter().all(tagged));
+        let old = |e: &&Entry| e.tags.contains(&"old".into());
+        assert_eq!(c.index.entries.iter().filter(old).count(), 1);
+
+        let before = c.index.entries.clone();
+        let dos = c.delete(&all[1], &[], at(5));
+        assert_eq!((dos.len(), cues(&dos)), (4, 1));
+        assert!(c.index.entries.is_empty() && c.picked.is_empty());
+        let mut stale = c.index.clone();
+        stale.entries.clone_from(&before);
+        c.take_index(stale, at(6), &[]);
+        assert!(c.index.entries.is_empty(), "all of them stay out");
+        let dos = c.undo();
+        assert_eq!((dos.len(), cues(&dos)), (4, 1));
+        assert_eq!(c.index.entries, before);
+        assert_eq!(c.acting(&all[0]), all, "picked again");
+    }
+
+    #[test]
     fn the_toast_leaves_when_its_time_is_over() {
         let mut c = clips();
-        c.delete("Clips/Roblox/a.mp4", None, at(0));
+        c.delete("Clips/Roblox/a.mp4", &[], at(0));
         let undo = std::time::Duration::from_secs(6);
         let glide = std::time::Duration::from_millis(250);
         c.settle(at(5_999), glide, glide, glide, undo);
@@ -942,7 +1155,7 @@ mod tests {
         ] {
             let mut c = clips();
             c.choose(&ids[1], true);
-            c.delete(&ids[1], None, at(0));
+            c.delete(&ids[1], &[], at(0));
             assert_eq!(c.selected, None);
             c.select_toward(way, 5);
             assert_eq!(c.selected.as_ref(), Some(&ids[lands]), "{way:?}");
@@ -950,7 +1163,7 @@ mod tests {
         // The last one gone: the one before it, either way.
         let mut c = clips();
         c.choose(&ids[2], true);
-        c.delete(&ids[2], None, at(0));
+        c.delete(&ids[2], &[], at(0));
         c.select_toward(Way::Right, 5);
         assert_eq!(c.selected.as_ref(), Some(&ids[1]));
     }

@@ -21,7 +21,7 @@ pub(crate) const RUN: usize = 6;
 /// and the Clips redesign, 1,930 once one pair of sRGB transfer functions served all,
 /// 1,898 once every item's kinds were matched in one place and the page drawn once,
 /// 1,886 once the MP4 preset's seed went with it).
-pub(crate) const COPIED_LINES_BUDGET: usize = 1838;
+pub(crate) const COPIED_LINES_BUDGET: usize = 1687;
 
 /// Public items allowed to go unused, each with its reason.
 pub(crate) const UNUSED_ALLOWED: &[(&str, &str)] = &[];

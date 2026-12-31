@@ -3,7 +3,7 @@
 //! picks it up. Pure.
 
 use glint_core::clock::Timestamp;
-use glint_core::config::Config;
+use glint_core::config::{Config, limits};
 use glint_core::hotkey::Modifiers;
 use glint_core::tokens::Tokens;
 
@@ -15,7 +15,8 @@ use crate::coast::Scroller;
 use crate::context::{Context, Entry};
 use crate::settings::Section;
 use crate::system::{
-    DISPLAY_LIST, Dial, Pick, combo, games, games_mut, set_combo, step_length, toggle_track,
+    AFTER_LENGTH, DISPLAY_LIST, Dial, Pick, combo, games, games_mut, set_combo, step_length,
+    toggle_track,
 };
 use crate::view::{Layout, Target};
 use crate::writer::Change;
@@ -63,6 +64,7 @@ impl App {
         now: Timestamp,
         tokens: &Tokens,
     ) -> Option<Vec<Cmd>> {
+        let reviewed = self.unix_ms(now);
         let c = &mut self.config;
         let cmds = match target {
             Target::Bind(i) => {
@@ -109,12 +111,27 @@ impl App {
                 write(vec![Section::Games(c.games.clone())], cue::DELETE)
             }
             Target::Startup => turn_startup(self.system.startup),
+            Target::Review => {
+                c.system.review = !c.system.review;
+                // The clips from here on, not every one there is.
+                self.reviewed_ms = reviewed;
+                write(vec![Section::System(c.system.clone())], cue::SELECT)
+            }
             Target::UpdateCheck => {
                 c.system.update_check = !c.system.update_check;
                 if !c.system.update_check {
                     self.system.release = None;
                 }
                 write(vec![Section::System(c.system.clone())], cue::SELECT)
+            }
+            Target::After | Target::PerGame | Target::CopySaved => {
+                let on = match target {
+                    Target::After => &mut c.save.after,
+                    Target::PerGame => &mut c.save.per_game,
+                    _ => &mut c.save.copy,
+                };
+                *on = !*on;
+                write(vec![Section::Save(c.save.clone())], cue::SELECT)
             }
             Target::CleanUp => {
                 c.storage.clean = !c.storage.clean;
@@ -131,6 +148,13 @@ impl App {
                 }
                 c.window.arrangement = arrangement;
                 write(vec![Section::Window(c.window.clone())], cue::SELECT)
+            }
+            Target::Appearance(appearance) => {
+                if c.look.appearance == appearance {
+                    return Some(Vec::new());
+                }
+                c.look.appearance = appearance;
+                write(vec![Section::Look(c.look.clone())], cue::SELECT)
             }
             Target::CanvasRuns(runs) => {
                 if c.studio.canvas == runs {
@@ -237,23 +261,54 @@ impl App {
         vec![Cmd::Cue(cue::SELECT)]
     }
 
-    /// The next (or previous) save length for save hotkey `i`, written.
+    /// The games seen or set up, the most recently captured first.
+    pub fn known_games(&self) -> Vec<glint_core::profiles::Seen> {
+        self.profiles
+            .as_ref()
+            .map(glint_core::profiles::Profiles::known)
+            .unwrap_or_default()
+    }
+
+    /// Length `i` ([`Target::Length`]) as it runs: the buffer caps what is saved of it.
+    pub fn length(&self, i: usize) -> u32 {
+        let c = &self.config;
+        match i {
+            0 => c.saves().seconds,
+            1 => c.saves().secondary_seconds,
+            AFTER_LENGTH => c.save.after_seconds,
+            _ => {
+                let games = self.known_games();
+                let game = games.get(i - AFTER_LENGTH - 1);
+                c.save_seconds(game.map_or("", |g| &g.exe))
+            }
+        }
+    }
+
+    /// The next (or previous) length `i`, written.
     fn step_length(&mut self, i: usize, forward: bool) -> Vec<Cmd> {
-        let c = &mut self.config;
-        let buffer = c.buffer.seconds;
-        let slot = if i == 0 {
-            &mut c.save.seconds
-        } else {
-            &mut c.save.secondary_seconds
-        };
         // Steps from the length shown, which the buffer may cap below the one chosen.
-        let shown = (*slot).min(buffer);
-        let next = step_length(shown, buffer, forward);
+        let shown = self.length(i);
+        let most = if i == AFTER_LENGTH {
+            limits::AFTER_S.1
+        } else {
+            self.config.buffer.seconds
+        };
+        let next = step_length(shown, most, forward);
         if next == shown {
             return Vec::new();
         }
-        *slot = next;
-        write(vec![Section::Save(c.save.clone())], cue::SELECT)
+        let game = (i > AFTER_LENGTH)
+            .then(|| self.known_games().into_iter().nth(i - AFTER_LENGTH - 1))
+            .flatten();
+        let save = &mut self.config.save;
+        match (i, game) {
+            (0, _) => save.seconds = next,
+            (1, _) => save.secondary_seconds = next,
+            (AFTER_LENGTH, _) => save.after_seconds = next,
+            (_, Some(game)) => save.set_game(&game.exe, next),
+            (_, None) => return Vec::new(),
+        }
+        write(vec![Section::Save(save.clone())], cue::SELECT)
     }
 
     /// A slider was let go: write what it moved.
@@ -264,25 +319,10 @@ impl App {
         write(dial.sections(&self.config), cue::SELECT)
     }
 
-    /// Lists the app `exe` to record, once (names compare without case): in
-    /// the mix on track 1, and on a track of its own while one is free. The section
-    /// to write, if it was listed.
+    /// Lists the app `exe` to record. The section to write, if it was listed.
     pub(super) fn list_app(&mut self, exe: String) -> Option<Section> {
-        let c = &mut self.config;
-        if c.audio
-            .apps
-            .iter()
-            .any(|a| a.exe.trim().eq_ignore_ascii_case(&exe))
-        {
-            return None;
-        }
-        let own = glint_core::mixer::free_track(c);
-        c.audio.apps.push(glint_core::config::AppTrack {
-            exe,
-            tracks: std::iter::once(1).chain(own).collect(),
-            ..glint_core::config::AppTrack::default()
-        });
-        Some(Section::Audio(c.audio.clone()))
+        crate::system::list_app(&mut self.config, exe)
+            .then(|| Section::Audio(self.config.audio.clone()))
     }
 
     /// A program came back from the picker: list it once (names compare without case).
@@ -364,16 +404,12 @@ impl App {
     /// The games seen that game list `list` does not hold yet, the most recently
     /// captured first: what its menu offers.
     pub fn addable_games(&self, list: usize) -> Vec<glint_core::profiles::Seen> {
-        let Some(profiles) = &self.profiles else {
-            return Vec::new();
-        };
         let held: &[String] = if list == DISPLAY_LIST {
-            &profiles.display
+            self.profiles.as_ref().map_or(&[], |p| &p.display)
         } else {
             games(&self.config, list)
         };
-        profiles
-            .known()
+        self.known_games()
             .into_iter()
             .filter(|g| !held.iter().any(|h| h.eq_ignore_ascii_case(&g.exe)))
             .collect()

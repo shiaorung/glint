@@ -4,10 +4,13 @@
 use glint_core::tokens::{Theme, Tokens};
 use tiny_skia::{Pixmap, Transform};
 
-use super::{blend, each_pixel};
+use super::{blend, each_pixel, to_linear_lut, to_srgb_lut, to_srgb_u8};
 use crate::blend::cover;
 use crate::scene::{Field, IntroPart, Rect};
 use crate::welcome::{self, LineLook};
+
+/// How many pixels apart the northern lights are lit.
+const AURORA_STEP: i64 = 3;
 
 /// Draws `part` at `opacity`.
 pub(super) fn draw(
@@ -34,12 +37,16 @@ pub(super) fn draw(
     };
     let (xs, ys) = lit.span(&lit.device(&part.bounds()));
     match part {
+        IntroPart::Aurora(look) => aurora(pixmap, look, (xs, ys), opacity),
         IntroPart::Ground(look) => {
             let flat = linear(lit.night);
             each_pixel(pixmap, xs, ys, |at, px| {
-                blend(px, flat, (look.night * opacity) as f32);
-                let c = welcome::ground(lit.logical(at), look, i, night);
-                blend(px, linear(c), (look.strength * opacity) as f32);
+                // Laid down as one, so a fade takes it with all that is over it.
+                let (s, n) = (look.strength, look.night * (1.0 - look.strength));
+                let c = linear(welcome::ground(lit.logical(at), look, i, night));
+                let share = (s / (s + n).max(1e-9)) as f32;
+                let whole = [0, 1, 2].map(|k| flat[k] + (c[k] - flat[k]) * share);
+                blend(px, whole, ((s + n) * opacity) as f32);
             });
         }
         IntroPart::Mark(look) => each_pixel(pixmap, xs, ys, |at, px| {
@@ -90,10 +97,43 @@ pub(super) fn draw(
         IntroPart::Light(l) => each_pixel(pixmap, xs, ys, |at, px| {
             let v = welcome::light(lit.logical(at), l.at, l.radius) * l.strength * opacity;
             if v > 0.0 {
-                add(px, l.color, v);
+                add(px, l.color, v, lit.night);
             }
         }),
     }
+}
+
+/// The northern lights over the pixels `xs` by `ys`.
+fn aurora(
+    pixmap: &mut Pixmap,
+    look: &crate::aurora::Aurora,
+    (xs, ys): ((i64, i64), (i64, i64)),
+    opacity: f64,
+) {
+    // Its veils have no fine detail but their rays: lit once every few pixels
+    // and spread smoothly, which keeps goldens quick.
+    let (w, h) = (xs.1 - xs.0, ys.1 - ys.0);
+    let (cols, rows) = (w / AURORA_STEP + 2, h / AURORA_STEP + 2);
+    let sky = look.lit();
+    let mut seen = vec![[0.0_f32; 3]; (cols * rows).max(0) as usize];
+    let n = cols.max(1) as usize;
+    super::par_rows(&mut seen, n, n * rows.max(0) as usize * 512, |y, line| {
+        for (x, c) in line.iter_mut().enumerate() {
+            let at = |i: usize, all: i64| (i as i64 * AURORA_STEP) as f32 / all.max(1) as f32;
+            *c = sky.at(at(x, w), at(y, h));
+        }
+    });
+    each_pixel(pixmap, xs, ys, |(px, py), out| {
+        let step = AURORA_STEP as f64;
+        let (x, y) = ((px - xs.0 as f64) / step, (py - ys.0 as f64) / step);
+        let (i, j) = (x.floor() as usize, y.floor() as usize);
+        let (fx, fy) = (x.fract() as f32, y.fract() as f32);
+        let of = |x: usize, y: usize| seen.get(y * n + x).copied().unwrap_or_default();
+        let mix = |a: [f32; 3], b: [f32; 3], t: f32| [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t);
+        let top = mix(of(i, j), of(i + 1, j), fx);
+        let bottom = mix(of(i, j + 1), of(i + 1, j + 1), fx);
+        blend(out, mix(top, bottom, fy), opacity as f32);
+    });
 }
 
 /// A line's cover where its field reads `texel`: over the letters it adds only what
@@ -184,10 +224,13 @@ fn linear(c: [f64; 3]) -> [f32; 3] {
     c.map(|v| glint_core::srgb::decode(v) as f32)
 }
 
-/// Light `c` (sRGB) laid on at `v`, added in sRGB as the preview added it.
-fn add(px: &mut [u8; 4], c: [f64; 3], v: f64) {
+/// Light `c` (sRGB) laid on at `v`: as much light as it adds to the `night` in sRGB,
+/// whatever it lies on, as the window adds it.
+fn add(px: &mut [u8; 4], c: [f64; 3], v: f64, night: [f64; 3]) {
+    let lit = linear([0, 1, 2].map(|k| (night[k] + c[k] * v).min(1.0)));
+    let (night, under) = (linear(night), to_linear_lut());
     for ch in 0..3 {
-        let lift = (c[ch] * v.min(1.0) * 255.0).round();
-        px[ch] = (f64::from(px[ch]) + lift).min(255.0) as u8;
+        let sum = under[usize::from(px[ch])] + lit[ch] - night[ch];
+        px[ch] = to_srgb_u8(to_srgb_lut(), sum.min(1.0));
     }
 }

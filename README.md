@@ -14,6 +14,8 @@ Glint keeps the last few minutes of your game in memory. Press **Alt+F10** and t
 - Games are captured through Windows Graphics Capture. Glint never injects code into a game or hooks it.
 - Encoding runs on the GPU: AMD through AMF, NVIDIA and Intel through Windows Media Foundation, in H.264, HEVC or AV1 where the GPU supports it.
 - Saving is instant because nothing is re-encoded.
+- Clips can go on for a few seconds after the key is pressed, and each game can have a length of its own. Both are off until turned on.
+- A key takes a full-size screenshot of the game.
 - Game audio, the microphone and individual apps such as Discord are recorded as separate tracks.
 - The buffer is released a few minutes after the last game closes. The delay is a setting.
 
@@ -30,6 +32,9 @@ Glint keeps the last few minutes of your game in memory. Press **Alt+F10** and t
 
 - The library is grouped by game, newest first. Resting the pointer on a clip scrubs through it.
 - Search, favorites, tags and titles.
+- Clips can be dragged out into Discord, Explorer or any other program, several at once.
+- An optional review shows the new clips first when Glint is opened after a game: one key each to keep, star or delete.
+- The Storage page shows how much space each game takes.
 - Clips play in the app, full screen too. HEVC and AV1 play without a codec from the Microsoft Store.
 - Deleted clips go to the Recycle Bin and can be restored with Undo.
 - Old clips can be cleaned up automatically by age and total size. Starred clips are always kept.
@@ -48,12 +53,23 @@ Glint keeps the last few minutes of your game in memory. Press **Alt+F10** and t
 
 - Exports are lossless when nothing needs re-encoding. Otherwise only the changed parts are re-encoded.
 - Presets for Discord, Shorts, TikTok, Reels and X. A Discord export is fitted to the chosen size limit automatically.
-- A clip can be copied and pasted straight into Discord, or posted through a Discord webhook.
+- A clip can be copied and pasted straight into Discord, or posted through a Discord webhook. New clips can be put on the clipboard as they are saved.
 
 ### Overlay
 
 - A small overlay and a sound cue confirm every save. In exclusive fullscreen, where no window can draw, the sound still confirms it.
 - Glint never shows Windows notifications.
+
+### Appearance
+
+- Six themes, each dark and light, following Windows or fixed to one.
+- The font can be any of the common ones installed on the PC.
+
+### First start
+
+- A short welcome explains Glint, asks six questions and recommends settings for the PC, with a reason for each. Nothing changes until it is accepted.
+- A guided tour of the app follows, with example clips to try everything on.
+- The questions and the tour can each be skipped, and opened again from the General page.
 
 ## Default keys
 
@@ -61,6 +77,7 @@ Glint keeps the last few minutes of your game in memory. Press **Alt+F10** and t
 | --- | --- |
 | Save the last 30 seconds | Alt+F10 |
 | Save the last 2 minutes | Alt+Shift+F10 |
+| Take a screenshot | Alt+F8 |
 | Mark a moment | Alt+F9 |
 | Capture the window in front | Alt+F11 |
 

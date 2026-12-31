@@ -68,8 +68,10 @@ pub enum Open {
     Page(crate::system::Page),
     /// The undo toast, by when its clip was deleted.
     Toast(Timestamp),
-    /// A first-run step.
-    Step(crate::app::FirstRun),
+    /// A page of the welcome: its step, and which question.
+    Step(crate::app::FirstRun, usize),
+    /// The words of a step of the guide.
+    Words(usize),
 }
 
 /// The place in the view something of a kind is drawn at, where what of that kind
@@ -102,8 +104,10 @@ pub enum Slot {
     Page,
     /// The undo toast.
     Toast,
-    /// A first-run step.
+    /// A page of the welcome.
     Step,
+    /// The words of a step of the guide.
+    Words,
 }
 
 /// How something comes.
@@ -143,7 +147,8 @@ impl Open {
             Open::Tip(_) => Slot::Tip,
             Open::Page(_) => Slot::Page,
             Open::Toast(_) => Slot::Toast,
-            Open::Step(_) => Slot::Step,
+            Open::Step(..) => Slot::Step,
+            Open::Words(_) => Slot::Words,
         }
     }
 
@@ -151,7 +156,9 @@ impl Open {
         match self.slot() {
             Slot::Menu | Slot::Popover | Slot::Context | Slot::Knob | Slot::Lens => Entry::Grows,
             Slot::Selection | Slot::Pointed | Slot::Readout | Slot::Gain => Entry::Marks,
-            Slot::Export | Slot::Tip | Slot::Page | Slot::Toast | Slot::Step => Entry::Own,
+            Slot::Export | Slot::Tip | Slot::Page | Slot::Toast | Slot::Step | Slot::Words => {
+                Entry::Own
+            }
         }
     }
 
@@ -168,9 +175,13 @@ impl Open {
                 from: open_from,
             },
             Slot::Selection | Slot::Toast | Slot::Export => mark,
-            Slot::Pointed | Slot::Readout | Slot::Gain | Slot::Tip | Slot::Page | Slot::Step => {
-                Way::Fade
-            }
+            Slot::Pointed
+            | Slot::Readout
+            | Slot::Gain
+            | Slot::Tip
+            | Slot::Page
+            | Slot::Step
+            | Slot::Words => Way::Fade,
         }
     }
 

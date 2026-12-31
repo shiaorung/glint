@@ -78,8 +78,8 @@ impl CaptureSource for Resizing {
         }
     }
 
-    fn thumbnail(&mut self, image: &Bgra) -> Option<Reading> {
-        Some(read(image.clone()))
+    fn thumbnail(&mut self, image: &Bgra, least: (u32, u32)) -> Option<Reading> {
+        Some(read(image.fit(least.0, least.1)))
     }
 }
 
@@ -199,8 +199,8 @@ impl CaptureSource for Synthetic {
         }))
     }
 
-    fn thumbnail(&mut self, image: &Bgra) -> Option<Reading> {
-        Some(read(image.clone()))
+    fn thumbnail(&mut self, image: &Bgra, least: (u32, u32)) -> Option<Reading> {
+        Some(read(image.fit(least.0, least.1)))
     }
 }
 

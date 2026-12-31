@@ -78,6 +78,8 @@ pub struct CardLens {
     /// Whether it is an export's: made to be taken somewhere, so it is copied and
     /// shown in its folder where a clip is starred and shared.
     pub export: bool,
+    /// Whether its clip is under review: what is asked is whether it stays.
+    pub review: bool,
     /// Its glass.
     pub rect: Rect,
     /// Star, or copy an export.
@@ -99,9 +101,14 @@ impl CardLens {
         } else {
             (Target::CardStar(i), Target::CardShare(i))
         };
+        let (first, second) = if self.review {
+            (Target::CardKeep(i), Target::CardStar(i))
+        } else {
+            (first, Target::CardRename(i))
+        };
         [
             (self.star, first),
-            (self.rename, Target::CardRename(i)),
+            (self.rename, second),
             (self.share, third),
             (self.trash, Target::CardTrash(i)),
         ]
@@ -579,6 +586,8 @@ pub struct TrackSpot {
 pub struct ClipsLayout {
     /// The search field.
     pub search: Rect,
+    /// The way out of a review, while one is on.
+    pub review: Option<Rect>,
     /// Clips and exports.
     pub kinds: [(Kind, Rect); 2],
     /// Starred only.
@@ -734,6 +743,7 @@ impl ClipsLayout {
         }
         out.push((self.starred, Target::Starred));
         out.push((self.arrange, Target::Sort));
+        out.extend(self.review.map(|r| (r, Target::ReviewEnd)));
         // A card fading out under its game's name takes the pointer only below
         // where it starts to fade, and never above the list's top: the
         // name and the toolbar keep it above.
@@ -800,6 +810,8 @@ pub fn layout(app: &App, content: Rect, tokens: &Tokens) -> ClipsLayout {
         Rect::new(l.kinds[1].1.x - s.xs - t.row, y, t.row, t.row),
     );
     l.search = Rect::new(l.kinds[0].1.x - s.md - t.row, y, t.row, t.row);
+    // Under review, the way out of it leads the row, lit as a filter that is on is.
+    l.review = (clips.reviewing()).then(|| Rect::new(l.search.x - s.md - t.row, y, t.row, t.row));
     let list_top = y + t.row + s.md;
     l.list = Rect::new(c.x, list_top, c.w, (bottom - list_top).max(0.0));
     // What scrolls up under the toolbar fades out toward it: gone at
@@ -817,9 +829,14 @@ pub fn layout(app: &App, content: Rect, tokens: &Tokens) -> ClipsLayout {
     // The list: each game under its name, its clips newest first in one grid of
     // cards as wide as the row allows, each with when it was taken under it. Only
     // what is in view is kept.
-    let usable = (c.w - 2.0 * s.xl).max(t.card);
+    let least = if clips.reviewing() {
+        t.card_review
+    } else {
+        t.card
+    };
+    let usable = (c.w - 2.0 * s.xl).max(least);
     let gap = s.lg;
-    let columns = (((usable + gap) / (t.card + gap)).floor() as usize).max(1);
+    let columns = (((usable + gap) / (least + gap)).floor() as usize).max(1);
     let card_w = (usable - (columns - 1) as f64 * gap) / columns as f64;
     let card_h = card_w * 9.0 / 16.0;
     let caption_h = ty.body * ty.line;
@@ -929,7 +946,7 @@ pub fn layout(app: &App, content: Rect, tokens: &Tokens) -> ClipsLayout {
     {
         let entry = clips.index.entries.get(spot.entry);
         let export = entry.is_some_and(|e| e.kind == Kind::Export);
-        l.lens = Some(card_lens_layout(spot, export, tokens));
+        l.lens = Some(card_lens_layout(spot, export, clips.reviewing(), tokens));
     }
     if clips.showing().is_none()
         && clips.field == Some(Field::Title)
@@ -1025,7 +1042,7 @@ pub fn arrange_layout(
 /// apart, so each reaches the hit size without overlapping the next;
 /// delete stands twice as far apart, so a hand going for the others never lands
 /// on it.
-fn card_lens_layout(spot: &Spot, export: bool, tokens: &Tokens) -> CardLens {
+fn card_lens_layout(spot: &Spot, export: bool, review: bool, tokens: &Tokens) -> CardLens {
     let (t, s) = (&tokens.layout, &tokens.space);
     let card = spot.rect;
     let b = t.bead;
@@ -1036,6 +1053,7 @@ fn card_lens_layout(spot: &Spot, export: bool, tokens: &Tokens) -> CardLens {
     CardLens {
         entry: spot.entry,
         export,
+        review,
         rect,
         star: bead(0.0),
         rename: bead(b + gap),
@@ -2013,6 +2031,10 @@ fn toolbar(p: &mut Painter<'_>, app: &App, l: &ClipsLayout) {
         if on { Ink::Accent } else { Ink::Secondary },
         1.0,
     );
+    if let Some(r) = l.review {
+        p.chip(r, true, app.hover == Target::ReviewEnd);
+        p.icon("review end", Icon::Close, r.center(), Ink::Accent, 1.0);
+    }
     // The arrangement: lit while its popover is open.
     let open = app.arranger.open;
     p.chip(l.arrange, open, app.hover == Target::Sort);
@@ -2033,6 +2055,7 @@ fn toolbar(p: &mut Painter<'_>, app: &App, l: &ClipsLayout) {
             (Target::Starred, l.starred),
             (Target::Sort, l.arrange),
         ])
+        .chain(l.review.map(|r| (Target::ReviewEnd, r)))
         .find(|(t, _)| app.focus == Some(*t));
     if let Some((_, r)) = focused {
         p.focus_ring(r, tokens.shape.radius_sm);
@@ -2270,7 +2293,8 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
         // card, but only the chosen one is what F2 renames, so only its caption
         // shows a title being typed.
         let chosen = clips.selected.as_deref() == Some(entry.id.as_str());
-        let selected = chosen || app.focus == Some(Target::Card(spot.entry));
+        let picked = clips.picked.contains(&entry.id);
+        let selected = chosen || picked || app.focus == Some(Target::Card(spot.entry));
         let hover = app.hover == Target::Card(spot.entry);
         // Its edge and its glass brighten with its light.
         let lit = glowing(app, entry, now);
@@ -2351,7 +2375,12 @@ fn list(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) {
             if k <= 0.0 {
                 continue;
             }
-            let lens = card_lens_layout(spot, entry.kind == Kind::Export, tokens);
+            let lens = card_lens_layout(
+                spot,
+                entry.kind == Kind::Export,
+                app.clips.reviewing(),
+                tokens,
+            );
             let mark = p.mark();
             lens_at(p, app, entry, &lens, k, now);
             p.fade_toward(mark, band(spot.group));
@@ -2644,6 +2673,21 @@ fn card(
         );
         p.icon("starred", Icon::Starred, r.center(), Ink::Accent, star);
     }
+    // Picked with others, it is checked too: an edge alone could be one card's.
+    let picked = app.clips.picked.contains(&entry.id);
+    if picked {
+        let r = Rect::new(inner.x + pad, inner.y + inner.h - pad - h, h, h);
+        p.fill("card picked", r, h / 2.0, Ink::Accent, chose);
+        let icon = tokens.layout.fact_icon;
+        p.icon_sized(
+            "picked",
+            Icon::Check,
+            r.center(),
+            icon,
+            Ink::OnAccent,
+            chose,
+        );
+    }
     // Selected, its edge is the accent, coming and going with its choosing;
     // come to with Tab, the keyboard's ring stands off it too, and
     // glides.
@@ -2661,7 +2705,7 @@ fn card(
     if focused {
         p.outline("selected", rect, radius, Ink::Accent, 1.0, t.focus);
         p.focus_ring(rect, radius);
-    } else if chose > 0.0 && !on_cards {
+    } else if chose > 0.0 && (picked || !on_cards) {
         p.outline("selected", rect, radius, Ink::Accent, chose, t.focus);
     }
     // The accent edge takes the lit one's place as it comes.
@@ -2776,7 +2820,9 @@ fn caption(
             1.0,
         );
     }
-    let typing = selected && app.clips.showing().is_none() && app.clips.field == Some(Field::Title);
+    let typing = selected
+        && app.clips.showing().is_none()
+        && matches!(app.clips.field, Some(Field::Title | Field::Tag));
     let (text, weight, ink) = if typing {
         (app.clips.draft.as_str(), Weight::SemiBold, Ink::Primary)
     } else if entry.has_title() {
@@ -2851,6 +2897,7 @@ fn card_lens(p: &mut Painter<'_>, app: &App, entry: &Entry, lens: &CardLens, now
         let (icon, on) = match target {
             Target::CardStar(_) if entry.favorite => (Icon::Starred, true),
             Target::CardStar(_) => (Icon::Star, false),
+            Target::CardKeep(_) => (Icon::Check, false),
             Target::CardRename(_) => (Icon::Text, renaming),
             Target::CardShare(_) => (Icon::Send, false),
             Target::CardCopy(_) => (Icon::Copy, false),
@@ -2940,10 +2987,26 @@ fn toast_pill(p: &mut Painter<'_>, app: &App, l: &ClipsLayout, now: Timestamp) -
         Ink::Secondary,
         1.0,
     );
-    if let Some(picture) = toast
-        .entry
-        .thumbnail
-        .as_ref()
+    // Several: how many, beside the first one's picture.
+    if toast.entries.len() > 1 {
+        let count = toast.entries.len().to_string();
+        let end = l.undo.x - tokens.space.md;
+        let size = tokens.type_.body;
+        let w = p.text_width(&count, size, Weight::Medium);
+        let weight = Weight::Medium;
+        p.text(
+            "toast count",
+            &count,
+            size,
+            weight,
+            end - w,
+            cy,
+            Ink::Primary,
+            1.0,
+        );
+    }
+    if let Some(picture) = (toast.entries.first())
+        .and_then(|e| e.thumbnail.as_ref())
         .and_then(|path| app.clips.thumbs.get(path))
         .and_then(|p| p.as_ref())
     {

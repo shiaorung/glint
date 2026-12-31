@@ -1,7 +1,7 @@
 //! The service's decisions, pure: inputs in, effects out. No threads, clocks, files
 //! or pipelines; each test reads as a script of what happened and what Glint did.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use glint_core::clock::Timestamp;
@@ -71,6 +71,7 @@ fn game(exe: &str, pid: u32) -> Window {
 fn env() -> Env {
     Env {
         default_clips_root: PathBuf::from("clips"),
+        last_clips_root: PathBuf::from("last"),
         undo: UNDO,
         reference_dir: PathBuf::from("reference"),
         pace: Pace::of(&Tokens::builtin()),
@@ -90,10 +91,10 @@ fn machine_with(edit: impl FnOnce(&mut Config)) -> Machine {
     assert!(
         startup
             .iter()
-            .any(|e| matches!(e, Effect::RegisterHotkeys(k) if k.len() == 4))
+            .any(|e| matches!(e, Effect::RegisterHotkeys(k) if k.len() == 5))
     );
     assert!(startup.contains(&Effect::Tray(TrayState::Idle)));
-    machine.step(Input::HotkeysGranted(vec![true; 4]), facts(true));
+    machine.step(Input::HotkeysGranted(vec![true; 5]), facts(true));
     machine
 }
 
@@ -286,6 +287,196 @@ fn a_save_plays_the_press_cue_first_then_orders_the_clip() {
         }]
     );
     assert_eq!(m.status(&status_at(at(2000))).last_save, Some(saved));
+}
+
+/// `action` pressed at `ms`, handled then.
+fn pressed(m: &mut Machine, action: HotkeyAction, ms: u64) -> Vec<Effect> {
+    let hotkey = Input::Hotkey {
+        action,
+        at: at(ms),
+        focused: None,
+    };
+    m.step(hotkey, facts_at(ms))
+}
+
+/// The clips ordered: how many seconds each, and until when.
+fn orders(effects: &[Effect]) -> Vec<(u32, Timestamp)> {
+    let order = |e: &Effect| {
+        if let Effect::Save(order) = e {
+            Some((order.seconds, order.pressed))
+        } else {
+            None
+        }
+    };
+    effects.iter().filter_map(order).collect()
+}
+
+/// The wait for a clip that goes on after its press, and its press's number.
+fn tail_of(effects: &[Effect]) -> Option<(Duration, u64)> {
+    effects.iter().find_map(|e| {
+        if let Effect::Schedule {
+            after,
+            timer: Timer::Tail(generation),
+        } = e
+        {
+            Some((*after, *generation))
+        } else {
+            None
+        }
+    })
+}
+
+/// A clip that goes on is heard and seen at its press, holds its own length before
+/// and what came after it, and takes the markers of both.
+#[test]
+fn a_clip_can_go_on_after_its_press() {
+    let mut m = machine_with(|c| c.save.after = true);
+    armed_on(&mut m, "Aniimo.exe", 7);
+    let fx = pressed(&mut m, HotkeyAction::Save, 40_000);
+    assert_eq!(fx[0], Effect::Cue(cue::PRESS));
+    let [OverlayEvent::SavePressed { requested_ms, .. }] = overlay(&fx)[..] else {
+        panic!("{fx:?}");
+    };
+    assert_eq!(requested_ms, 40_000);
+    assert_eq!(orders(&fx), []);
+    let (after, press) = tail_of(&fx).expect("a wait");
+    assert_eq!(after, Duration::from_secs(10));
+    pressed(&mut m, HotkeyAction::Marker, 45_000);
+    let fx = m.step(Input::Tail(press), facts_at(50_000));
+    assert_eq!(orders(&fx), [(40, at(50_000))]);
+    let marked = |e: &Effect| matches!(e, Effect::Save(o) if o.markers == [at(45_000)]);
+    assert!(fx.iter().any(marked), "{fx:?}");
+    assert_eq!(cues(&fx), [] as [&str; 0], "heard at the press");
+    assert_eq!(m.step(Input::Tail(press), facts_at(50_100)), [], "once");
+    // Asked for by a program, a clip ends when it is asked for.
+    let fx = m.step(
+        Input::Request(1, Request::Save { seconds: 0 }),
+        facts_at(60_000),
+    );
+    assert_eq!(orders(&fx), [(30, at(60_000))]);
+}
+
+/// Whatever ends the recording, or a second press, ends a clip that goes on there,
+/// before anything it needs is gone.
+#[test]
+fn a_clip_that_goes_on_is_never_lost() {
+    let ends: [(&str, Input); 4] = [
+        ("a pause", Input::Tray(TrayCommand::Pause)),
+        ("quitting", Input::Quit),
+        ("the game closing", Input::Foreground(None)),
+        ("another encoder", {
+            let mut config = Config::default();
+            config.save.after = true;
+            config.encode.codec = Codec::Hevc;
+            config.encode.fps = 30;
+            Input::Config(Ok(Box::new(config)))
+        }),
+    ];
+    for (what, input) in ends {
+        let mut m = machine_with(|c| c.save.after = true);
+        armed_on(&mut m, "Aniimo.exe", 7);
+        let press = tail_of(&pressed(&mut m, HotkeyAction::Save, 40_000)).expect("a wait");
+        let gone = Facts {
+            now: at(43_500),
+            target_alive: what != "the game closing",
+        };
+        let fx = m.step(input, gone);
+        assert_eq!(orders(&fx), [(34, at(43_500))], "{what}: {fx:?}");
+        let place = |is: fn(&Effect) -> bool| fx.iter().position(is);
+        let saved = place(|e| matches!(e, Effect::Save(_)));
+        let stopped = place(|e| matches!(e, Effect::StopPipeline(_) | Effect::ClearBuffer));
+        assert!(saved < stopped, "{what}: {fx:?}");
+        let late = m.step(Input::Tail(press.1), facts_at(50_000));
+        assert_eq!(orders(&late), [], "{what}");
+    }
+    let mut m = machine_with(|c| c.save.after = true);
+    armed_on(&mut m, "Aniimo.exe", 7);
+    pressed(&mut m, HotkeyAction::Save, 40_000);
+    let fx = pressed(&mut m, HotkeyAction::Save, 44_000);
+    assert_eq!(orders(&fx), [(34, at(44_000))], "the first ends");
+    let (_, press) = tail_of(&fx).expect("the second goes on");
+    let fx = m.step(Input::Tail(press), facts_at(54_000));
+    assert_eq!(orders(&fx), [(40, at(54_000))]);
+}
+
+/// With nothing left to record there is nothing to wait for.
+#[test]
+fn a_press_after_the_game_closed_does_not_wait() {
+    let mut m = machine_with(|c| c.save.after = true);
+    armed_on(&mut m, "Aniimo.exe", 7);
+    m.step(Input::Foreground(None), facts(false));
+    let fx = pressed(&mut m, HotkeyAction::Save, 40_000);
+    assert_eq!(orders(&fx), [(30, at(40_000))]);
+}
+
+#[test]
+fn each_game_can_have_its_own_length() {
+    let mut m = machine_with(|c| {
+        c.save.per_game = true;
+        c.save.set_game("aniimo.exe", 60);
+    });
+    armed_on(&mut m, "Aniimo.exe", 7);
+    let fx = pressed(&mut m, HotkeyAction::Save, 1000);
+    assert_eq!(orders(&fx), [(60, at(1000))]);
+    let fx = pressed(&mut m, HotkeyAction::SaveSecondary, 2000);
+    assert_eq!(
+        orders(&fx),
+        [(120, at(2000))],
+        "the other key keeps its own"
+    );
+    let mut other = machine_with(|c| {
+        c.save.per_game = true;
+        c.save.set_game("aniimo.exe", 60);
+    });
+    armed_on(&mut other, "Roblox.exe", 8);
+    let fx = pressed(&mut other, HotkeyAction::Save, 1000);
+    assert_eq!(orders(&fx), [(30, at(1000))]);
+}
+
+#[test]
+fn the_screenshot_key_needs_a_game_and_says_what_it_saved() {
+    let mut m = machine();
+    let fx = pressed(&mut m, HotkeyAction::Screenshot, 500);
+    assert_eq!(fx, [Effect::Cue(cue::FAILED)], "nothing is captured");
+    armed_on(&mut m, "Aniimo.exe", 7);
+    let fx = pressed(&mut m, HotkeyAction::Screenshot, 1000);
+    assert_eq!(fx[0], Effect::Cue(cue::PRESS));
+    let to =
+        |e: &Effect| matches!(e, Effect::Screenshot { root, .. } if root == Path::new("clips"));
+    assert!(fx.iter().any(to), "{fx:?}");
+    let fx = m.step(
+        Input::ScreenshotDone(Ok(("clips/a.png".into(), filed("Aniimo")))),
+        facts(true),
+    );
+    assert_eq!(cues(&fx), [cue::SAVED]);
+    assert_eq!(
+        overlay(&fx),
+        [OverlayEvent::Screenshot {
+            game: "Aniimo".into(),
+            file: "clips/a.png".into(),
+        }]
+    );
+    let fx = m.step(Input::ScreenshotDone(Err("full".into())), facts(true));
+    assert_eq!(cues(&fx), [cue::FAILED]);
+}
+
+/// Only where it is asked for: what the user copied is theirs.
+#[test]
+fn a_saved_clip_goes_on_the_clipboard_where_asked() {
+    for copy in [false, true] {
+        let mut m = machine_with(|c| c.save.copy = copy);
+        let done = Input::SaveDone {
+            request: None,
+            game: filed("Aniimo"),
+            result: Ok(Saved {
+                path: "clips/x.mp4".into(),
+                ..Saved::default()
+            }),
+        };
+        let fx = m.step(done, facts(true));
+        let copied = fx.contains(&Effect::CopyFile("clips/x.mp4".into()));
+        assert_eq!(copied, copy, "{fx:?}");
+    }
 }
 
 /// The game a clip is filed under, as the shell reports it.
@@ -1138,9 +1329,12 @@ fn hotkey_problems_are_reported() {
     else {
         panic!("{startup:?}");
     };
-    assert_eq!(wanted.len(), 3, "the invalid one is not registered");
+    assert_eq!(wanted.len(), 4, "the invalid one is not registered");
     // Windows refuses the secondary save combination.
-    let fx = m.step(Input::HotkeysGranted(vec![true, false, true]), facts(true));
+    let fx = m.step(
+        Input::HotkeysGranted(vec![true, false, true, true]),
+        facts(true),
+    );
     assert_eq!(
         fx,
         [Effect::Signal(Signal::HotkeyTaken {
@@ -1156,6 +1350,45 @@ fn hotkey_problems_are_reported() {
             Problem::HotkeyTaken(HotkeyAction::SaveSecondary)
         ]
     );
+}
+
+/// The guide has the save keys pressed in the app's own window: they are lent to it, and
+/// come back once it no longer asks, or as soon as another window is seen in front.
+#[test]
+fn the_save_keys_are_lent_to_the_guide_and_come_back() {
+    let mut m = machine();
+    // Whether the save keys are among those asked for, if any are.
+    let held = |fx: &[Effect]| {
+        let asked = |e: &Effect| {
+            let Effect::RegisterHotkeys(keys) = e else {
+                return None;
+            };
+            Some(keys.iter().any(|(a, _)| *a == HotkeyAction::Save))
+        };
+        fx.iter().find_map(asked)
+    };
+    let app = || {
+        let window = game("glint-app.exe", 4);
+        Input::Foreground(Some(window))
+    };
+    let lend = |m: &mut Machine, ms| {
+        let fx = m.step(Input::Request(1, Request::LendKeys), facts_at(ms));
+        assert!(fx.contains(&Effect::Reply(1, Response::Done)), "{fx:?}");
+        held(&fx)
+    };
+    assert_eq!(lend(&mut m, 1000), Some(false));
+    // The others are had still, and nothing is said of any.
+    let four = Input::HotkeysGranted(vec![true; 4]);
+    assert_eq!(m.step(four, facts_at(1000)), []);
+    assert!(m.status(&status_at(T0)).problems.is_empty());
+    assert_eq!(held(&m.step(app(), facts_at(2000))), None);
+    assert_eq!(lend(&mut m, 3000), None, "once is enough");
+    assert_eq!(held(&m.step(app(), facts_at(5500))), None);
+    assert_eq!(held(&m.step(app(), facts_at(6100))), Some(true));
+    // Away from the window, a press is a save at once.
+    assert_eq!(lend(&mut m, 7000), Some(false));
+    let fx = m.step(Input::Foreground(None), facts_at(7100));
+    assert_eq!(held(&fx), Some(true));
 }
 
 /// Another program held a key when Glint started, and is closed later. Glint asks for
@@ -1176,7 +1409,7 @@ fn a_hotkey_another_program_let_go_is_taken_up() {
             }
         })
     };
-    let refused = Input::HotkeysGranted(vec![false, true, true, true]);
+    let refused = Input::HotkeysGranted(vec![false, true, true, true, true]);
     let fx = m.step(refused.clone(), facts_at(1000));
     assert!(matches!(
         fx.as_slice(),
@@ -1185,15 +1418,15 @@ fn a_hotkey_another_program_let_go_is_taken_up() {
     let retry = HOTKEY_RETRY.as_millis() as u64;
     let tick = |m: &mut Machine, ms| asked(&m.step(Input::Foreground(None), facts_at(ms)));
     assert_eq!(tick(&mut m, 999 + retry), None, "not every tick");
-    assert_eq!(tick(&mut m, 1000 + retry), Some(4));
+    assert_eq!(tick(&mut m, 1000 + retry), Some(5));
     // Still taken: nothing new to say.
     assert_eq!(m.step(refused, facts_at(1000 + retry)), []);
     assert_eq!(m.status(&status_at(T0)).problems.len(), 1);
     // Let go meanwhile, with Glint paused: saving works then too.
     m.step(Input::Tray(TrayCommand::Pause), facts_at(1000 + retry));
-    assert_eq!(tick(&mut m, 1000 + 2 * retry), Some(4));
+    assert_eq!(tick(&mut m, 1000 + 2 * retry), Some(5));
     let fx = m.step(
-        Input::HotkeysGranted(vec![true; 4]),
+        Input::HotkeysGranted(vec![true; 5]),
         facts_at(1000 + 2 * retry),
     );
     let combo = "Ctrl+F9".to_owned();
@@ -2245,6 +2478,23 @@ fn the_overlay_gets_its_settings_at_start_and_when_they_change() {
     changed.save.seconds = 45;
     let fx = m.step(Input::Config(Ok(Box::new(changed))), facts(true));
     assert!(!fx.iter().any(|e| matches!(e, Effect::OverlaySettings(..))));
+}
+
+#[test]
+fn the_overlay_and_the_tray_get_the_look_at_start_and_when_it_changes() {
+    let config = Config::default();
+    let (mut m, startup) = Machine::new(config.clone(), env(), T0);
+    let look = |fx: &[Effect]| fx.iter().position(|e| matches!(e, Effect::Look(_)));
+    let settings = |e: &Effect| matches!(e, Effect::OverlaySettings(..));
+    // Before the overlay starts, so it starts in it.
+    assert!(look(&startup) < startup.iter().position(settings));
+    let mut changed = config;
+    changed.look.theme = glint_core::config::ThemeName::Rose;
+    let fx = m.step(Input::Config(Ok(Box::new(changed.clone()))), facts(true));
+    assert!(fx.contains(&Effect::Look(Box::new(changed.look.clone()))));
+    changed.save.seconds = 45;
+    let fx = m.step(Input::Config(Ok(Box::new(changed))), facts(true));
+    assert_eq!(look(&fx), None);
 }
 
 #[test]
@@ -3428,6 +3678,14 @@ fn an_edit_that_waited_reaches_a_clip_whose_delete_is_undone() {
 
 /// The old clip folder, on a share that is off, says that it cannot be read only once
 /// another one is: that one's own read goes on.
+/// Explorer takes no path with a `/` in it, and the folder may be typed by hand.
+#[test]
+#[cfg(windows)]
+fn a_folder_typed_with_slashes_is_a_windows_path() {
+    let m = machine_with(|c| c.clips.folder = "D:/My Clips/".into());
+    assert_eq!(m.clips_root().as_os_str(), "D:\\My Clips");
+}
+
 #[test]
 fn a_late_word_of_the_old_folder_leaves_the_new_one_alone() {
     let (mut m, _) = Machine::new(Config::default(), env(), T0);

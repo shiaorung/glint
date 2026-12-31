@@ -125,6 +125,7 @@ impl App {
                 Target::Card(i)
                 | Target::CardStar(i)
                 | Target::CardRename(i)
+                | Target::CardTag(i)
                 | Target::CardShare(i)
                 | Target::CardCopy(i)
                 | Target::CardReveal(i)
@@ -217,6 +218,10 @@ impl App {
             Thing::Card(i) => {
                 if let Some(id) = self.clips.index.entries.get(i).map(|e| e.id.clone()) {
                     self.clips.choose(&id, false);
+                    // On one of those picked it is for them all; on another, for it.
+                    if !self.clips.picked.contains(&id) {
+                        self.clips.picked.clear();
+                    }
                 }
             }
             Thing::Clip | Thing::Game(_) => {}
@@ -255,15 +260,38 @@ impl App {
                 } else {
                     Icon::Star
                 };
-                vec![
-                    Entry::press(Icon::Play, strings::OPEN, Target::Card(i)),
-                    Entry::press(star, strings::STAR, Target::CardStar(i)).on(entry.favorite),
-                    Entry::press(Icon::Text, strings::RENAME, Target::CardRename(i)),
-                    Entry::press(Icon::Send, strings::SHARE, Target::CardShare(i)),
-                    Entry::press(Icon::Copy, strings::COPY, Target::CardCopy(i)),
-                    Entry::press(Icon::Folder, strings::REVEAL, Target::CardReveal(i)),
-                    Entry::press(Icon::Trash, strings::DELETE, Target::CardTrash(i)),
+                // Several have what can be done to them all.
+                let many = self.clips.acting(&entry.id).len() > 1;
+                let one = |entry| (!many).then_some(entry);
+                [
+                    one(Entry::press(Icon::Play, strings::OPEN, Target::Card(i))),
+                    Some(Entry::press(star, strings::STAR, Target::CardStar(i)).on(entry.favorite)),
+                    one(Entry::press(
+                        Icon::Text,
+                        strings::RENAME,
+                        Target::CardRename(i),
+                    )),
+                    Some(Entry::press(Icon::Tag, strings::TAG, Target::CardTag(i))),
+                    one(Entry::press(
+                        Icon::Send,
+                        strings::SHARE,
+                        Target::CardShare(i),
+                    )),
+                    Some(Entry::press(Icon::Copy, strings::COPY, Target::CardCopy(i))),
+                    one(Entry::press(
+                        Icon::Folder,
+                        strings::REVEAL,
+                        Target::CardReveal(i),
+                    )),
+                    Some(Entry::press(
+                        Icon::Trash,
+                        strings::DELETE,
+                        Target::CardTrash(i),
+                    )),
                 ]
+                .into_iter()
+                .flatten()
+                .collect()
             }
             Thing::Clip => {
                 let Some(entry) = self.opened_entry() else {

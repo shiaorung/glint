@@ -20,7 +20,7 @@ pub mod mask;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use glint_capture::{CaptureError, CaptureSource, Frame, Reading};
+use glint_capture::{CaptureError, CaptureSource, Frame, Reading, THUMBNAIL};
 use glint_core::clock::{Clock, Timestamp};
 use glint_core::media::Bgra;
 use glint_core::scene::{self, Kind, Layer, Source};
@@ -584,21 +584,21 @@ where
         }))
     }
 
-    fn thumbnail(&mut self, image: &Self::Image) -> Option<Reading> {
-        self.capture.thumbnail(image)
+    fn thumbnail(&mut self, image: &Self::Image, least: (u32, u32)) -> Option<Reading> {
+        self.capture.thumbnail(image, least)
     }
 
-    fn source_thumbnail(&mut self) -> Option<Reading> {
+    fn source_thumbnail(&mut self, least: (u32, u32)) -> Option<Reading> {
         let image = self.game.as_ref()?.image.clone();
-        self.capture.thumbnail(&image)
+        self.capture.thumbnail(&image, least)
     }
 
     fn capture_thumbnail(&mut self, key: &str) -> Option<Reading> {
         let screen = self.screens.get_mut(key)?;
         let image = screen.frame.as_ref()?.image.clone();
         match screen.capture.as_mut() {
-            Some(capture) => capture.thumbnail(&image),
-            None => self.capture.thumbnail(&image),
+            Some(capture) => capture.thumbnail(&image, THUMBNAIL),
+            None => self.capture.thumbnail(&image, THUMBNAIL),
         }
     }
 }

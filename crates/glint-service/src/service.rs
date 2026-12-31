@@ -20,7 +20,9 @@ use glint_compose::Stage;
 use glint_core::audio_ring::AudioRing;
 use glint_core::calendar::WallClock;
 use glint_core::clock::{Clock, Timestamp};
-use glint_core::config::{Config, EncoderChoice, Overlay as OverlaySettings, Priority, Webcam};
+use glint_core::config::{
+    Config, EncoderChoice, Look, Overlay as OverlaySettings, Priority, Webcam,
+};
 use glint_core::events::{Hud, OverlayEvent};
 use glint_core::fsx::{atomic_write, rewrite};
 use glint_core::hotkey::Hotkey;
@@ -68,6 +70,9 @@ const PROGRESS_STEP: f32 = 0.01;
 
 /// Longest a preview waits for the pipeline's frame (it answers between frames).
 const PREVIEW_WAIT: Duration = Duration::from_millis(250);
+/// Longest a screenshot waits for it: asked for once, and the card may be busy with a
+/// game.
+const SCREENSHOT_WAIT: Duration = Duration::from_secs(2);
 /// Foreground ticks (one a second) between checks of free disk space.
 const DISK_EVERY: u64 = 10;
 /// Games whose last frame is kept for the thumbnail of a clip of them saved after
@@ -111,6 +116,10 @@ pub enum Event {
     Retry(u64),
     /// Time to save pipeline `id`'s reference frame.
     Reference(u64),
+    /// Time to save the clip of press `generation`.
+    Tail(u64),
+    /// A picture of the game was written, or why not.
+    ScreenshotDone(Result<(PathBuf, Game), String>),
     /// The library as the last service left it, before it is read.
     LibraryCached(Box<Index>),
     /// The library as read from disk.
@@ -236,6 +245,9 @@ pub trait Platform: Send {
     /// Shows an event on the overlay; a saved clip's thumbnail is read here.
     fn overlay(&mut self, event: OverlayEvent);
 
+    /// The theme and the font the overlay and the tray's menu are drawn in.
+    fn look(&mut self, _look: &Look) {}
+
     /// The overlay's settings; `reduced` is reduced motion, or `None` to follow the
     /// system.
     fn overlay_settings(&mut self, settings: &OverlaySettings, reduced: Option<bool>);
@@ -309,11 +321,16 @@ pub trait Platform: Send {
     /// Opens a folder in the file manager.
     fn open_folder(&mut self, path: &Path);
 
+    /// Puts a file on the clipboard, to be pasted as one.
+    fn copy_file(&mut self, path: PathBuf);
+
     /// Starts the app showing `show`; one already open comes forward there.
     fn open_app(&mut self, show: Show);
 
     /// The clip root when the config leaves it empty (`Videos\Glint`).
     fn default_clips_root(&self) -> PathBuf;
+    /// The clip root when that one cannot be written either.
+    fn last_clips_root(&self) -> PathBuf;
 
     /// Whether `target`'s window still exists.
     fn is_alive(&self, target: &Window) -> bool;
@@ -435,6 +452,7 @@ impl<P: Platform> Service<P> {
         let library_file = platform.library_file();
         let env = Env {
             default_clips_root: platform.default_clips_root(),
+            last_clips_root: platform.last_clips_root(),
             undo: tokens.beats(tokens.motion.library.undo_beats),
             reference_dir: platform.reference_dir(),
             pace: glint_overlay::preview::Pace::of(&tokens),
@@ -542,6 +560,8 @@ impl<P: Platform> Service<P> {
             Event::Retry(generation) => Input::Retry(generation),
             Event::Release(generation) => Input::Release(generation),
             Event::Reference(id) => Input::Reference(id),
+            Event::Tail(generation) => Input::Tail(generation),
+            Event::ScreenshotDone(result) => Input::ScreenshotDone(result),
             Event::Preview(generation) => Input::Preview(generation),
             Event::LibraryCached(index) => Input::LibraryCached(index),
             Event::Library(index) => {
@@ -886,6 +906,7 @@ impl<P: Platform> Service<P> {
                 held,
             } => self.run_pipeline(id, &target, &config, &profile, held),
             Effect::Overlay(event) => self.platform.overlay(event),
+            Effect::Look(look) => self.platform.look(&look),
             Effect::OverlaySettings(settings, reduced) => {
                 self.platform.overlay_settings(&settings, reduced);
             }
@@ -947,6 +968,8 @@ impl<P: Platform> Service<P> {
             Effect::ClearBuffer => self.clear_buffers(),
             Effect::BufferLimits(limits) => self.set_buffer_limits(limits),
             Effect::Save(order) => return self.save(*order),
+            Effect::Screenshot { root, spares } => self.screenshot(root, spares),
+            Effect::CopyFile(path) => self.platform.copy_file(path),
             Effect::Reply(id, response) => self.reply(id, response),
             Effect::ReplyStatus { id, sources } => self.reply_status(id, sources),
             Effect::OpenFolder(path) => self.write(move || {
@@ -1123,6 +1146,25 @@ impl<P: Platform> Service<P> {
         }
     }
 
+    /// Writes the game's newest frame, at its own size, off the control thread.
+    fn screenshot(&self, root: PathBuf, spares: [PathBuf; 2]) {
+        let frame = self
+            .pipeline
+            .as_ref()
+            .and_then(PipelineHandle::game_picture);
+        let game = self.pipeline_game.clone();
+        let time = self.deps.wall.now().local;
+        self.write(move || {
+            let roots = [vec![root], spares.to_vec()].concat();
+            let written = caught(|| {
+                let frame = frame.and_then(|rx| rx.recv_timeout(SCREENSHOT_WAIT).ok());
+                let frame = frame.ok_or("no frame came")?;
+                crate::saver::write_screenshot(&frame, &game.name, &roots, &time)
+            });
+            Event::ScreenshotDone(written.flatten().map(|file| (file, game)))
+        });
+    }
+
     /// Writes `profiles.toml` and says how it went; a failure is logged.
     fn write_profiles(&self, profiles: &Profiles) -> Input {
         let path = self.platform.profiles_path();
@@ -1289,6 +1331,7 @@ impl<P: Platform> Service<P> {
         let job = SaveJob {
             parts,
             root: order.root,
+            spares: order.spares,
             wall: self.deps.wall.now(),
             pressed: order.pressed,
             press_cue: self.press.take().unwrap_or_else(Played::never),
@@ -1383,6 +1426,7 @@ impl<P: Platform> Service<P> {
         let event = match timer {
             Timer::Retry(generation) => Event::Retry(generation),
             Timer::Reference(id) => Event::Reference(id),
+            Timer::Tail(generation) => Event::Tail(generation),
             Timer::Preview(generation) => Event::Preview(generation),
             Timer::UndoOver(id) => Event::UndoOver(id),
             Timer::RecycleRest(id) => Event::RecycleRest(id),
@@ -1458,6 +1502,7 @@ fn log(signal: &Signal) {
             tracing::warn!("the encoder keeps failing; the software encoder takes over");
         }
         Signal::SaveFailed(failure) => tracing::warn!(?failure, "save failed"),
+        Signal::ScreenshotFailed(error) => tracing::warn!(%error, "screenshot not saved"),
         Signal::NothingCaptured { focused, why } => {
             tracing::info!(?focused, ?why, "nothing captured to save");
         }

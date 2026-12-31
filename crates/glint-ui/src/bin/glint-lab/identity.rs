@@ -1,5 +1,5 @@
-//! `glint-lab identity <dir>`: the mark as SVG (in the accent in use) and a proposal
-//! sheet with every accent option on dark and light, to choose from.
+//! `glint-lab identity <dir>`: the mark as SVG (in the accent) and a sheet of it in
+//! every theme, dark and light.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -22,13 +22,13 @@ pub(crate) fn run(tokens: &Tokens, dir: &Path) -> ExitCode {
     if atomic_write(&dir.join("glint-mark.svg"), svg.as_bytes()).is_err() {
         return ExitCode::from(1);
     }
-    let names: Vec<String> = tokens.accent.options.keys().cloned().collect();
+    let names = glint_core::config::ThemeName::ALL;
     let Some(mut sheet) = Pixmap::new(TILE.0 * names.len() as u32, TILE.1 * 2) else {
         return ExitCode::from(1);
     };
-    for (col, name) in names.iter().enumerate() {
+    for (col, name) in names.into_iter().enumerate() {
         let mut t = tokens.clone();
-        t.accent.use_ = name.clone();
+        t.wear(&tokens.themed(name));
         for (row, theme) in [Theme::Dark, Theme::Light].into_iter().enumerate() {
             let Some(mut tile) = Pixmap::new(TILE.0, TILE.1) else {
                 return ExitCode::from(1);
@@ -36,6 +36,7 @@ pub(crate) fn run(tokens: &Tokens, dir: &Path) -> ExitCode {
             let scene = Scene {
                 pointer: None,
                 backdrop: Vec::new(),
+                insets: Vec::new(),
                 fades: Vec::new(),
                 sky: glint_ui::sky::Sky::default(),
                 width: f64::from(TILE.0),
@@ -102,13 +103,13 @@ pub(crate) fn run(tokens: &Tokens, dir: &Path) -> ExitCode {
     match sheet
         .encode_png()
         .ok()
-        .map(|png| atomic_write(&dir.join("accent-proposals.png"), &png))
+        .map(|png| atomic_write(&dir.join("themes.png"), &png))
     {
         Some(Ok(())) => {
             println!(
                 "identity: {} (columns: {})",
                 dir.display(),
-                names.join(", ")
+                names.map(glint_core::config::ThemeName::as_str).join(", ")
             );
             ExitCode::SUCCESS
         }

@@ -690,6 +690,22 @@ pub const LINES: &str = "p";
 // lengths beside them tell them apart.
 pub const SAVE: &str = "Save";
 
+/// A setting: the screenshot hotkey, and its event over a game.
+// why: a picture icon could be the gallery; the keycap beside it is what is set.
+pub const SCREENSHOT: &str = "Screenshot";
+
+/// A setting: how long a clip goes on past its press.
+// why: a length beside a switch; no icon says which side of the press it is on.
+pub const AFTER: &str = "After";
+
+/// A setting: a save length for each game.
+// why: the games listed under it are its icons; the switch over them needs a name.
+pub const PER_GAME: &str = "Per game";
+
+/// Storage: the room clips and exports take.
+// why: a figure over the games' own; without it the sum has no name.
+pub const USED: &str = "Used";
+
 /// A setting: the marker hotkey.
 // why: as Save's.
 pub const MARKER: &str = "Marker";
@@ -790,6 +806,10 @@ pub const BUFFER: &str = "Replay buffer";
 // why: as Show's.
 pub const MEMORY: &str = "Memory";
 
+/// A setting: Glint opens on the clips of the game played.
+// why: what is done with them; its tip says when.
+pub const REVIEW: &str = "Review";
+
 /// A setting: how long the buffer is kept once capture stops.
 // why: one verb names it beside the buffer's length and memory; its tip says when.
 pub const KEEP: &str = "Keep";
@@ -813,6 +833,54 @@ pub const IGNORE: &str = "Ignore";
 /// A setting: games captured by their display, not their window.
 // why: as Record's.
 pub const BY_DISPLAY: &str = "Display";
+
+/// A setting: the set of colors.
+// why: what every program calls it.
+pub const THEME: &str = "Theme";
+
+/// A theme: navy and mint.
+// why: a set of colors has no other name; each is one word for what it looks like.
+pub const MIDNIGHT: &str = "Midnight";
+
+/// A theme: teal and pale blue.
+// why: as Midnight's.
+pub const ICE: &str = "Ice";
+
+/// A theme: plum and lilac.
+// why: as Midnight's.
+pub const VIOLET: &str = "Violet";
+
+/// A theme: wine and petal.
+// why: as Midnight's.
+pub const ROSE: &str = "Rose";
+
+/// A theme: charcoal and coral.
+// why: as Midnight's.
+pub const EMBER: &str = "Ember";
+
+/// A theme: slate and silver.
+// why: as Midnight's.
+pub const GRAPHITE: &str = "Graphite";
+
+/// A setting: dark or light.
+// why: Windows' own name for it ("Choose your mode").
+pub const MODE: &str = "Mode";
+
+/// Dark or light as Windows' apps are.
+// why: the choice follows Windows' own; its name says whose.
+pub const WINDOWS: &str = "Windows";
+
+/// Always dark.
+// why: as Windows names it.
+pub const DARK: &str = "Dark";
+
+/// Always light.
+// why: as Windows names it.
+pub const LIGHT: &str = "Light";
+
+/// A setting: the typeface of the app's words.
+// why: what every program calls it.
+pub const FONT: &str = "Font";
 
 /// A setting: the window's arrangement.
 // why: as Show's.
@@ -1254,10 +1322,6 @@ pub const KEY_F11: &str = "F11";
 // why: as Space's.
 pub const KEY_F2: &str = "F2";
 
-/// A key in a tooltip: Enter.
-// why: as Space's.
-pub const KEY_ENTER: &str = "Enter";
-
 /// A key in a tooltip: Alt.
 // why: as Space's.
 pub const KEY_ALT: &str = "Alt";
@@ -1452,6 +1516,18 @@ pub const ABOUT_INTERACT: &str =
 pub const ABOUT_CLEAN_UP: &str =
     "Old clips go to the Recycle Bin, except starred ones; exports stay.";
 
+/// After's tip.
+// why: the word does not say after what.
+pub const ABOUT_AFTER: &str = "A clip goes on this long after the save key is pressed.";
+
+/// Per game's tip.
+// why: the words do not say what each game has.
+pub const ABOUT_PER_GAME: &str = "Each game has its own length for the first save key.";
+
+/// Copy's tip, among the hotkeys.
+// why: it says what is copied and when; pasted, it is a file.
+pub const ABOUT_COPY_SAVED: &str = "Each saved clip goes on the clipboard, ready to paste.";
+
 /// The clean-up's age limit's tip.
 // why: "Age" alone does not say what happens at it.
 pub const ABOUT_CLEAN_AGE: &str = "Clips older than this go.";
@@ -1469,6 +1545,11 @@ pub const ABOUT_BUFFER: &str =
 // why: it says which wins when the cap and the length disagree.
 pub const ABOUT_MEMORY: &str =
     "The most memory the replay buffer may use; when it is full, it keeps fewer seconds.";
+
+/// Review's tip.
+// why: the word does not say of what, nor when.
+pub const ABOUT_REVIEW: &str =
+    "Opened after a game, Glint shows its clips first, to keep, star or delete.";
 
 /// How long the buffer is kept's tip.
 // why: "Keep" alone does not say after what, nor what happens then.
@@ -1556,6 +1637,530 @@ pub const ABOUT_DELAY: &str =
 // for, and which holds the mix.
 pub const ABOUT_TRACKS: &str =
     "Which of the clip's sound tracks this sound is recorded on; track 1 holds the mix.";
+
+/// A setting that is on, in the welcome's list.
+// why: the list says what a switch becomes, where no switch is drawn.
+pub const ON: &str = "On";
+
+/// What Glint does.
+// why: the first start is where the user asks to be told.
+pub const HELLO_WHAT: &str =
+    "Glint keeps the last moments of your game in memory. Press a key, and they become a clip.";
+
+/// It records from outside.
+// why: names what a player with an anti-cheat asks first.
+pub const HELLO_OUTSIDE: &str = "Outside the game";
+
+/// What recording from outside means.
+// why: it says what the name means for the game.
+pub const HELLO_OUTSIDE_SAYS: &str =
+    "It records what is on screen. Nothing is loaded into the game.";
+
+/// Clips stay on the PC.
+// why: names where the clips are.
+pub const HELLO_HERE: &str = "On your PC";
+
+/// What staying on the PC means.
+// why: it says what other clippers ask for and this one does not.
+pub const HELLO_HERE_SAYS: &str =
+    "No account and no ads. Clips stay in your folder until you send one.";
+
+/// The original is kept.
+// why: names what happens to a clip that is edited.
+pub const HELLO_KEPT: &str = "Originals kept";
+
+/// What keeping the original means.
+// why: it says that an edit costs nothing.
+pub const HELLO_KEPT_SAYS: &str =
+    "Trim, crop and mix as often as you like. The clip you saved is never changed.";
+
+/// The save keys' step.
+// why: a keycap alone does not say that it waits for keys, nor what they will do.
+pub const HOTKEY_OFFER: &str = "Press the keys that should save a clip, or keep these.";
+
+/// A question: where clips go.
+// why: the question the size of a clip hangs on.
+pub const ASK_SENT: &str = "Where do your clips go?";
+
+/// A question: what matters most.
+// why: the question the encoder's effort hangs on.
+pub const ASK_FIRST: &str = "What matters most?";
+
+/// A question: how long a clip is.
+// why: the question the clip's length hangs on.
+pub const ASK_MOMENT: &str = "How long is a good moment?";
+
+/// An answer: clips go to Discord.
+// why: an answer: where friends are sent clips.
+pub const DISCORD: &str = "Discord";
+
+/// An answer: clips go to YouTube.
+// why: an answer: where clips are published.
+pub const YOUTUBE: &str = "YouTube";
+
+/// An answer: clips stay.
+// why: an answer: they stay with the user.
+pub const NOWHERE: &str = "Nowhere";
+
+/// An answer: yes.
+// why: an answer.
+pub const YES: &str = "Yes";
+
+/// An answer: no.
+// why: an answer.
+pub const NO: &str = "No";
+
+/// A question: when the keys are pressed.
+// why: the question a clip's end hangs on.
+pub const ASK_WHEN: &str = "When do you press the keys?";
+
+/// The keys are pressed once the moment is over.
+// why: an answer.
+pub const WHEN_AFTER: &str = "Once it is over";
+
+/// The keys are pressed as the moment happens.
+// why: an answer.
+pub const WHEN_DURING: &str = "As it happens";
+
+/// A question: whose voices are recorded.
+// why: the question the sound tracks hang on.
+pub const ASK_VOICE: &str = "Whose voices are in them?";
+
+/// No voices.
+// why: an answer.
+pub const VOICE_NONE: &str = "Just the game";
+
+/// The user's own voice.
+// why: an answer.
+pub const VOICE_MINE: &str = "Mine";
+
+/// Everyone's voices.
+// why: an answer; the one program friends are recorded from is named.
+pub const VOICE_ALL: &str = "Friends on Discord too";
+
+/// A question: whether clips are looked at after a game.
+// why: the question the review hangs on.
+pub const ASK_REVIEW: &str = "Look back after a game?";
+
+/// The recommendations' heading.
+// why: says that these are offered, not set.
+pub const ADVICE: &str = "Recommended settings";
+/// With nothing to change.
+// why: an empty list would read as one not done.
+pub const ADVICE_NONE: &str = "Your settings already suit this PC and your answers.";
+
+/// The graphics card, over its name.
+// why: names the graphics card found.
+pub const GRAPHICS: &str = "Graphics";
+
+/// The processor, over its name.
+// why: names the processor found.
+pub const PROCESSOR: &str = "Processor";
+
+/// How long a clip the save keys make.
+// why: names the length the save keys make.
+pub const CLIP_LENGTH: &str = "Clip length";
+/// From what a setting was to what it becomes.
+// why: both are shown, and which is which is plain at a glance.
+pub const BECOMES: &str = "\u{2192}";
+
+/// A recommendation's reason.
+// why: the reason a smaller picture is recommended where the processor encodes.
+pub const WHY_PIXELS_PROCESSOR: &str =
+    "The processor encodes here: smaller frames are lighter on it.";
+
+/// A recommendation's reason.
+// why: the reason a smaller picture is recommended for the game's sake.
+pub const WHY_PIXELS_GAME: &str = "Fewer pixels leave more of the graphics card to your game.";
+
+/// A recommendation's reason; its gap is a number.
+// why: the reason a smaller picture is recommended for clips that are sent.
+pub const WHY_PIXELS_SENT: &str = "Smaller files than at {}p, so clips upload sooner.";
+
+/// A recommendation's reason; its gap is a number.
+// why: the reason a smaller picture is recommended for a very large display.
+pub const WHY_PIXELS_BIG: &str = "Under half the pixels of your {}p display, and still sharp.";
+
+/// A recommendation's reason; its gap is a number.
+// why: the reason the display's own size is recommended.
+pub const WHY_PIXELS_ALL: &str = "Clips keep every pixel of your {}p display.";
+
+/// A recommendation's reason.
+// why: the reason a lower rate is recommended where the processor encodes.
+pub const WHY_FRAMES_PROCESSOR: &str = "Fewer frames for the processor to encode.";
+
+/// A recommendation's reason.
+// why: the reason 60 is recommended for the game's sake.
+pub const WHY_FRAMES_GAME: &str = "Smooth in a clip, and light on the game.";
+
+/// A recommendation's reason.
+// why: the reason a higher rate is recommended where the graphics card encodes.
+pub const WHY_FRAMES_SMOOTH: &str = "Smoother motion, from your graphics card's own encoder.";
+
+/// A recommendation's reason.
+// why: the reason the fastest preset is recommended where the processor encodes.
+pub const WHY_PRESET_PROCESSOR: &str = "The least work on each frame, as the processor does it.";
+
+/// A recommendation's reason.
+// why: the reason the fastest preset is recommended for the game's sake.
+pub const WHY_PRESET_GAME: &str = "The encoder does the least work on each frame.";
+
+/// A recommendation's reason.
+// why: the reason the middle preset is recommended.
+pub const WHY_PRESET_BALANCED: &str = "Midway between the lightest and the finest.";
+
+/// A recommendation's reason.
+// why: the reason a finer preset is recommended.
+pub const WHY_PRESET_PICTURE: &str = "More time on each frame, for a cleaner picture.";
+
+/// A recommendation's reason.
+// why: the reason H.264 is recommended for clips that are sent.
+pub const WHY_CODEC: &str = "It plays nearly everywhere, whoever you send it to.";
+
+/// A recommendation's reason; its gap is a number.
+// why: the reason a smaller buffer is recommended.
+pub const WHY_MEMORY: &str = "The replay buffer leaves more of your {} GB to the game.";
+
+/// A recommendation's reason.
+// why: the reason a longer buffer is recommended.
+pub const WHY_BUFFER: &str = "Long enough to hold the whole of a good moment.";
+
+/// A recommendation's reason.
+// why: the reason a clip's length is recommended.
+pub const WHY_LENGTH: &str = "As long as a good moment, as you answered.";
+
+/// A recommendation's reason.
+// why: the reason the mic is turned on.
+pub const WHY_MIC_ON: &str = "Your voice is recorded with the game.";
+
+/// A recommendation's reason.
+// why: the reason the mic is turned off.
+pub const WHY_MIC_OFF: &str = "You want no voice in your clips.";
+
+/// A recommendation's reason.
+// why: the reason each clip is put on the clipboard.
+pub const WHY_COPY: &str = "Each new clip is copied, so Ctrl+V in Discord sends it.";
+
+/// Why friends are recorded.
+// why: the list gives each change its reason.
+pub const WHY_FRIENDS: &str = "Your friends are recorded on a track of their own.";
+
+/// Why a clip goes on.
+// why: the list gives each change its reason.
+pub const WHY_AFTER: &str = "A clip goes on for {} seconds after you press.";
+
+/// Why a clip ends at its press.
+// why: the list gives each change its reason.
+pub const WHY_AFTER_NOT: &str = "A clip ends as you press.";
+
+/// Why the review is on.
+// why: the list gives each change its reason.
+pub const WHY_REVIEW: &str = "Opened after a game, Glint shows its new clips one by one.";
+
+/// Why the review is off.
+// why: the list gives each change its reason.
+pub const WHY_REVIEW_NOT: &str = "Glint opens on all of your clips.";
+
+/// The guide's heading.
+// why: says that this is how to use it.
+pub const GUIDE: &str = "Guide";
+
+/// The opening's first line.
+// why: the welcome opens on what Glint is for.
+pub const HELLO_FIRST: &str = "You can't plan the moment.";
+
+/// The opening's second line.
+// why: it answers the first.
+pub const HELLO_THEN: &str = "Glint keeps it.";
+
+/// Starts the welcome.
+// why: a button's one word.
+pub const BEGIN: &str = "Begin";
+
+/// The save keys' step.
+// why: names what is chosen here.
+pub const KEYS_WORDS: &str = "Choose your save keys";
+
+/// The clips folder's step.
+// why: names what is chosen here.
+pub const FOLDER_WORDS: &str = "Choose where clips are kept";
+
+/// What a clips folder holds.
+// why: it says that clips are plain files, and that none leaves by itself.
+pub const FOLDER_SAYS: &str =
+    "Clips are files in a folder you choose, and stay there until you send one.";
+
+/// The guide's chapter over the game.
+// why: a chapter's name.
+pub const TOUR_CATCH: &str = "Catch";
+
+/// The chapter on exporting.
+// why: a chapter's name.
+pub const TOUR_SHARE: &str = "Send";
+
+/// The chapter on closing.
+// why: a chapter's name.
+pub const TOUR_AWAY: &str = "Away";
+
+/// Step: the replay buffer.
+// why: the guide shows what it is before it is used.
+pub const TOUR_KEEPS: &str = "Glint remembers";
+
+/// What the replay buffer does.
+// why: the frames under the game are the buffer: this says so.
+pub const TOUR_KEEPS_SAYS: &str =
+    "While you play, the last moments are held in memory. Nothing is written until you ask.";
+
+/// Step: the save keys.
+// why: asks for the one thing Glint is used for.
+pub const TOUR_PRESS: &str = "Press your save keys";
+
+/// What the save keys do.
+// why: it says how far back they reach.
+pub const TOUR_PRESS_SAYS: &str = "The last {} seconds become a clip, after they happened.";
+
+/// Step: the overlay.
+// why: names what appeared over the game.
+pub const TOUR_TELLS: &str = "Caught";
+
+/// What the overlay says.
+// why: says what appeared, and that it is not in the clip.
+pub const TOUR_TELLS_SAYS: &str =
+    "This tells you it worked. It shows over your game and is never in the clip.";
+
+/// Step: the other keys.
+// why: names the list.
+pub const TOUR_KEYS: &str = "More keys";
+
+/// What the other keys do.
+// why: says where they are changed.
+pub const TOUR_KEYS_SAYS: &str = "These work in a game too. Change any of them in System.";
+
+/// Step: a card.
+// why: names what is tried.
+pub const TOUR_LIBRARY: &str = "Look without opening";
+
+/// How a card is scrubbed.
+// why: nothing on a card shows that it can be, and nobody deletes a clip to try it
+// before they know that it is not theirs.
+pub const TOUR_LIBRARY_SAYS: &str =
+    "Every clip lands here. Move across one to see it all. These are made up: try anything.";
+
+/// Step: the star.
+// why: names what is tried.
+pub const TOUR_STAR: &str = "Star the good ones";
+
+/// What a star does.
+// why: says what it protects a clip from.
+pub const TOUR_STAR_SAYS: &str = "Cleaning up never takes a starred clip.";
+
+/// Step: several clips.
+// why: names what is tried.
+pub const TOUR_PICK: &str = "Choose several";
+
+/// How several are chosen.
+// why: nothing shows that Ctrl does it.
+pub const TOUR_PICK_SAYS: &str = "Hold Ctrl and click. Then star, copy or delete them together.";
+
+/// Step: dragging a clip out.
+// why: names what is tried.
+pub const TOUR_DRAG: &str = "Drag it to a friend";
+
+/// Where a clip can be dragged.
+// why: nothing shows that a card can leave the window.
+pub const TOUR_DRAG_SAYS: &str =
+    "Drop a clip into Discord, a folder or anything else that takes a video.";
+
+/// Step: the library's search.
+// why: names what is tried.
+pub const TOUR_FIND: &str = "Find it later";
+
+/// What the search looks in.
+// why: says what may be typed.
+pub const TOUR_FIND_SAYS: &str = "Type a game, a name or a date.";
+
+/// Step: deleting.
+// why: names what is tried.
+pub const TOUR_DELETE: &str = "Let one go";
+
+/// Where a deleted clip goes.
+// why: says that nothing is lost.
+pub const TOUR_DELETE_SAYS: &str = "A deleted clip goes to the Recycle Bin.";
+
+/// Step: undo.
+// why: names what is tried.
+pub const TOUR_UNDO: &str = "Changed your mind?";
+
+/// What undo does.
+// why: says how long it is offered.
+pub const TOUR_UNDO_SAYS: &str = "For a few seconds, one press brings it back.";
+
+/// Step: opening a clip.
+// why: names what is tried.
+pub const TOUR_OPEN: &str = "Open a clip";
+
+/// What opening a clip does.
+// why: says that the player edits too.
+pub const TOUR_OPEN_SAYS: &str = "It plays, and it can be cut right there.";
+
+/// Step: trimming.
+// why: names what is tried.
+pub const TOUR_TRIM: &str = "Trim it";
+
+/// How a clip is trimmed.
+// why: says that the original is safe.
+pub const TOUR_TRIM_SAYS: &str =
+    "Click the clip, then drag an end inward. What you saved is never changed.";
+
+/// Step: cutting.
+// why: names what is tried.
+pub const TOUR_SPLIT: &str = "Cut it in two";
+
+/// What the razor does.
+// why: says where it cuts.
+pub const TOUR_SPLIT_SAYS: &str = "The razor cuts at the line. Remove the part you do not need.";
+
+/// Step: a piece's speed.
+// why: names what is tried.
+pub const TOUR_SLOW: &str = "Slow it down";
+
+/// What a piece's speed does.
+// why: says that each piece has its own.
+pub const TOUR_SLOW_SAYS: &str = "Click a piece to give it its own speed.";
+
+/// Step: a title.
+// why: names what is tried.
+pub const TOUR_WORDS: &str = "Put words on it";
+
+/// How a title is made.
+// why: says what to do after the press.
+pub const TOUR_WORDS_SAYS: &str = "Type them, then press Enter. Drag them anywhere on the picture.";
+
+/// Step: a clip's sound tracks.
+// why: names what is tried.
+pub const TOUR_MIX: &str = "Mix the voices";
+
+/// What the sound tracks are.
+// why: says that the sounds were kept apart.
+pub const TOUR_MIX_SAYS: &str =
+    "Game, mic and friends were recorded apart, so each has its own volume.";
+
+/// Step: the export panel.
+// why: names what is tried.
+pub const TOUR_EXPORT: &str = "Make it fit";
+
+/// What the export panel does.
+// why: says what the choices are for.
+pub const TOUR_EXPORT_SAYS: &str = "Choose where it goes, and the size and shape are set for it.";
+
+/// Step: exporting.
+// why: names what is tried.
+pub const TOUR_SEND: &str = "Export";
+
+/// What exporting does.
+// why: says where the result is.
+pub const TOUR_SEND_SAYS: &str = "The finished video is copied too, so Ctrl+V sends it.";
+
+/// Step: from Clips to Studio.
+// why: names what is tried.
+pub const TOUR_TO_STUDIO: &str = "Go to Studio";
+
+/// What the places are.
+// why: the Island shows one of them until it is opened.
+pub const TOUR_TO_STUDIO_SAYS: &str = "Glint is three places: Clips, Studio, System.";
+
+/// Step: Studio's canvas.
+// why: names what is tried.
+pub const TOUR_STUDIO: &str = "Arrange the picture";
+
+/// What Studio does.
+// why: says that each game has its own.
+pub const TOUR_STUDIO_SAYS: &str =
+    "Studio is what your clips look like. Drag your camera anywhere. Each game keeps its own.";
+
+/// Step: adding a source.
+// why: names what is tried.
+pub const TOUR_ADD: &str = "Add to it";
+
+/// What can be added.
+// why: says what the button holds.
+pub const TOUR_ADD_SAYS: &str = "Pictures, words, a window, a second screen, a slideshow.";
+
+/// Step: the mixer.
+// why: names what is tried.
+pub const TOUR_FADER: &str = "Set the levels";
+
+/// What a fader sets.
+// why: says that it is what gets recorded.
+pub const TOUR_FADER_SAYS: &str = "How loud each sound is recorded. The meters move as you speak.";
+
+/// Step: from Studio to System.
+// why: names what is tried.
+pub const TOUR_TO_SYSTEM: &str = "Go to System";
+
+/// What System holds.
+// why: says where to look later, and that what is set in the guide does not stay set.
+pub const TOUR_TO_SYSTEM_SAYS: &str =
+    "Every setting is in here. Try any of them: the guide keeps only your look.";
+
+/// Step: a theme.
+// why: names what is tried.
+pub const TOUR_THEME: &str = "Make it yours";
+
+/// What a theme changes.
+// why: says that the choice made here is kept.
+pub const TOUR_THEME_SAYS: &str =
+    "Themes and fonts change all of Glint. Pick one here and it stays.";
+
+/// Step: cleaning up.
+// why: names what is tried.
+pub const TOUR_ROOM: &str = "Never run out of room";
+
+/// What cleaning up does.
+// why: says that it is off until asked for, which the guide itself cannot do.
+pub const TOUR_ROOM_SAYS: &str =
+    "Old clips can go by themselves, once you turn this on after the guide.";
+
+/// Step: the search over everything.
+// why: names what is tried.
+pub const TOUR_SEARCH: &str = "Find anything";
+
+/// What the search finds.
+// why: the keys are shown nowhere else in the guide.
+pub const TOUR_SEARCH_SAYS: &str = "Ctrl+K finds any setting or clip by its name.";
+
+/// Step: closing the window.
+// why: names what is tried.
+pub const TOUR_CLOSE: &str = "Now close it";
+
+/// What closing the window does.
+// why: says that recording goes on.
+pub const TOUR_CLOSE_SAYS: &str =
+    "Glint stays by the clock and goes on recording. Its icon opens it again.";
+
+/// The guide's last words.
+// why: it ends on what comes next.
+pub const TOUR_END: &str = "Go play.";
+
+/// The guide's last sentence.
+// why: says where the guide is found again.
+pub const TOUR_END_SAYS: &str = "This guide is in System whenever you want it.";
+
+/// Leaves the welcome's pages.
+// why: the way past them is in sight.
+pub const SKIP: &str = "Skip";
+/// Leaves the questions, and what is recommended from them.
+// why: beside a question, "Skip" alone could mean only that one.
+pub const SKIP_QUESTIONS: &str = "Skip questions";
+/// Leaves the guide.
+// why: beside a step, "Skip" alone could mean only that one.
+pub const SKIP_TUTORIAL: &str = "Skip tutorial";
+/// Lets the recommendations be changed.
+// why: one word for the button that turns the list into controls.
+pub const EDIT: &str = "Edit";
+/// Makes the recommended changes.
+// why: one word for the button that sets them.
+pub const PROCEED: &str = "Proceed";
 
 #[cfg(test)]
 mod tests {

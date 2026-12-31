@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 use serde::Deserialize;
 
 use crate::clock::Timestamp;
+use crate::config::ThemeName;
 
 /// The tokens file shipped in this build.
 const BUILTIN: &str = include_str!("../../../design/tokens.toml");
@@ -33,8 +34,10 @@ pub struct Tokens {
     pub motion: Motions,
     /// Base palettes.
     pub color: Colors,
-    /// Accent choice and options.
+    /// The accent.
     pub accent: Accent,
+    /// The themes' colors: those of the file, and the ones above under their own name.
+    pub themes: BTreeMap<ThemeName, Themed>,
     /// Glass material.
     pub glass: Glass,
     /// The sky's lights and their drift.
@@ -49,6 +52,8 @@ pub struct Tokens {
     pub tooltip: Tooltip,
     /// The tray's menu.
     pub tray: Tray,
+    /// The welcome's stage.
+    pub tour: TourStage,
     /// The overlay's light over a game.
     pub overlay: OverlayLight,
     /// Corner shapes.
@@ -179,6 +184,8 @@ pub struct Layout {
     pub hairline: f64,
     /// Snapping distance, screen px (Studio's canvas, the timeline).
     pub snap: f64,
+    /// How far a card held moves before its clip is dragged out, px.
+    pub drag: f64,
     /// Studio keyboard nudge, frame px; with Shift, `nudge_fast`.
     pub nudge: f64,
     /// Studio keyboard nudge with Shift, frame px.
@@ -191,6 +198,8 @@ pub struct Layout {
     /// That canvas at its tallest, a share of the page's view: it stays at the
     /// page's head while the settings scroll under it.
     pub preview_share: f64,
+    /// The same of a clip under review, px.
+    pub card_review: f64,
     /// A clip card's narrowest in the library, px; cards are 16:9 and widen to
     /// fill each row.
     pub card: f64,
@@ -277,6 +286,10 @@ pub struct Layout {
     pub export_settings: f64,
     /// The head row's export button's width, px.
     pub export_button: f64,
+    /// A welcome step's buttons' width, px.
+    pub step_button: f64,
+    /// The width of the button that skips the questions.
+    pub skip_button: f64,
 }
 
 /// Why tokens were rejected.
@@ -308,6 +321,13 @@ impl Tokens {
         PARSED.clone()
     }
 
+    /// The embedded tokens in `look`'s theme.
+    pub fn of(look: &crate::config::Look) -> Self {
+        let mut tokens = Self::builtin();
+        tokens.wear(&tokens.themed(look.theme));
+        tokens
+    }
+
     /// Path of the source file in this checkout, for hot reload in development.
     pub fn source_path() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/tokens.toml")
@@ -315,8 +335,9 @@ impl Tokens {
 
     /// Parses and validates tokens.
     pub fn parse(text: &str) -> Result<Self, TokenError> {
-        let tokens: Tokens =
+        let mut tokens: Tokens =
             toml::from_str(text).map_err(|error| TokenError::Parse(error.to_string()))?;
+        tokens.themes.insert(ThemeName::default(), tokens.worn());
         let problems = tokens.problems();
         if problems.is_empty() {
             Ok(tokens)
@@ -366,18 +387,57 @@ impl Tokens {
         }
     }
 
-    /// The accent color in use for `theme`.
+    /// The accent color for `theme`.
     pub fn accent(&self, theme: Theme) -> Color {
-        let pair = self
-            .accent
-            .options
-            .get(&self.accent.use_)
+        theme.pick(self.accent.dark, self.accent.light)
+    }
+
+    /// The colors of the theme `name`.
+    pub fn themed(&self, name: ThemeName) -> Themed {
+        self.themes
+            .get(&name)
             .copied()
-            .unwrap_or(AccentPair {
-                dark: self.color.dark.text_primary,
-                light: self.color.light.text_primary,
-            });
-        theme.pick(pair.dark, pair.light)
+            .unwrap_or_else(|| self.worn())
+    }
+
+    /// The colors a theme sets, as they are now.
+    pub fn worn(&self) -> Themed {
+        let shade = |theme| {
+            let p = self.palette(theme);
+            Shade {
+                bg: p.bg,
+                sky: p.sky,
+                lights: p.lights,
+                glow: p.glow,
+                ground: p.ground,
+                halo: p.halo,
+                glacier: p.glacier,
+                accent: self.accent(theme),
+                tint: self.glass_theme(theme).tint,
+                cool: self.island_theme(theme).cool,
+            }
+        };
+        Themed {
+            dark: shade(Theme::Dark),
+            light: shade(Theme::Light),
+        }
+    }
+
+    /// Takes on `colors`: everything drawn from these tokens is in them from now on.
+    pub fn wear(&mut self, colors: &Themed) {
+        for (p, s) in [
+            (&mut self.color.dark, &colors.dark),
+            (&mut self.color.light, &colors.light),
+        ] {
+            (p.bg, p.sky, p.lights) = (s.bg, s.sky, s.lights);
+            (p.glow, p.ground, p.halo, p.glacier) = (s.glow, s.ground, s.halo, s.glacier);
+        }
+        self.accent = Accent {
+            dark: colors.dark.accent,
+            light: colors.light.accent,
+        };
+        (self.glass.dark.tint, self.glass.light.tint) = (colors.dark.tint, colors.light.tint);
+        (self.island.dark.cool, self.island.light.cool) = (colors.dark.cool, colors.light.cool);
     }
 
     /// The base palette for `theme`.
@@ -418,9 +478,23 @@ impl Tokens {
         self.stage_problems(&mut check);
         self.mixer_problems(&mut check);
         self.glass_problems(&mut check);
-        self.contrast_problems(&mut check);
+        let glide = self.motion.look.glide_beats;
+        check(
+            glide > 0.0 && glide <= self.tiers.common.max_beats,
+            "motion.look.glide_beats: 0 to the common tier's max".into(),
+        );
+        for name in ThemeName::ALL {
+            check(
+                self.themes.contains_key(&name),
+                format!("themes.{} is missing", name.as_str()),
+            );
+            let mut tokens = self.clone();
+            tokens.wear(&self.themed(name));
+            tokens.contrast_problems(name, &mut check);
+        }
         self.intro_problems(&mut check);
         self.light_problems(&mut check);
+        self.tour_problems(&mut check);
         self.sound_problems(&mut check);
         out
     }
@@ -886,21 +960,21 @@ impl Tokens {
         );
     }
 
-    /// Contrast in both themes, for every accent proposal.
-    fn contrast_problems(&self, check: &mut impl FnMut(bool, String)) {
+    /// Contrast in the colors worn, those of the theme `name`, dark and light.
+    fn contrast_problems(&self, name: ThemeName, check: &mut impl FnMut(bool, String)) {
         // Contrast: WCAG ratios against the plain background.
         for theme in [Theme::Dark, Theme::Light] {
             let p = self.palette(theme);
-            let t = theme.as_str();
+            let t = format!("{}, {}", name.as_str(), theme.as_str());
             let text = p.text_primary.contrast(p.bg);
             check(
                 text >= 7.0,
-                format!("color.{t}: primary text contrast {text:.2} < 7"),
+                format!("{t}: primary text contrast {text:.2} < 7"),
             );
             let secondary = p.text_secondary.contrast(p.bg);
             check(
                 secondary >= 4.5,
-                format!("color.{t}: secondary text contrast {secondary:.2} < 4.5"),
+                format!("{t}: secondary text contrast {secondary:.2} < 4.5"),
             );
             // A glyph on the scrim, over the brightest or darkest picture: 3:1, as
             // WCAG asks of graphics.
@@ -914,41 +988,29 @@ impl Tokens {
                 let glyph = p.text_secondary.contrast(back);
                 check(
                     glyph >= 3.0,
-                    format!("color.{t}: a glyph on look.scrim over {under} reads {glyph:.2} < 3"),
+                    format!("{t}: a glyph on look.scrim over {under} reads {glyph:.2} < 3"),
                 );
             }
-            // The lights that mark focus and hover: graphics, 3:1.
-            for (name, light) in [("glacier", p.glacier), ("halo", p.halo)] {
+            // The lights that mark focus and hover, and the accent: graphics, 3:1.
+            let accent = self.accent(theme);
+            for (name, light) in [("glacier", p.glacier), ("halo", p.halo), ("accent", accent)] {
                 let ratio = light.contrast(p.bg);
                 check(
                     ratio >= 3.0,
-                    format!("color.{t}.{name}: contrast with the background {ratio:.2} < 3"),
+                    format!("{t}: {name}'s contrast with the background {ratio:.2} < 3"),
                 );
             }
-            // Every proposal, not just the one in use, so switching is always safe.
-            for (name, pair) in &self.accent.options {
-                let accent = theme.pick(pair.dark, pair.light);
-                let accent_bg = accent.contrast(p.bg);
-                check(
-                    accent_bg >= 3.0,
-                    format!(
-                        "accent.options.{name}.{t}: contrast with the background {accent_bg:.2} < 3"
-                    ),
-                );
-                // Chosen, a word is in the accent on its own tint.
-                let chosen = accent.contrast(accent.over(p.bg, self.look.chosen));
-                check(
-                    chosen >= 4.5,
-                    format!(
-                        "accent.options.{name}.{t}: on a chosen ground it reads {chosen:.2} < 4.5"
-                    ),
-                );
-                let label = p.on_accent.contrast(accent);
-                check(
-                    label >= 4.5,
-                    format!("accent.options.{name}.{t}: on_accent contrast {label:.2} < 4.5"),
-                );
-            }
+            // Chosen, a word is in the accent on its own tint.
+            let chosen = accent.contrast(accent.over(p.bg, self.look.chosen));
+            check(
+                chosen >= 4.5,
+                format!("{t}: the accent on a chosen ground reads {chosen:.2} < 4.5"),
+            );
+            let label = p.on_accent.contrast(accent);
+            check(
+                label >= 4.5,
+                format!("{t}: on_accent contrast {label:.2} < 4.5"),
+            );
         }
     }
 
@@ -978,6 +1040,7 @@ impl Tokens {
             ("outline_fade_beats", i.outline_fade_beats),
             ("ground_out_beats", i.ground_out_beats),
             ("app_beats", i.app_beats),
+            ("skip_beats", i.skip_beats),
             ("still_beats", i.still_beats),
         ] {
             check(
@@ -1038,8 +1101,53 @@ impl Tokens {
         );
     }
 
-    /// The sky's lights and their places, the palettes' light, the accent in use and
-    /// the surfaces.
+    /// The welcome's stage.
+    fn tour_problems(&self, check: &mut impl FnMut(bool, String)) {
+        let t = &self.tour;
+        let sizes = [
+            t.says,
+            t.star,
+            t.star_glow,
+            t.word_beats,
+            t.fly_beats,
+            t.trail_beats,
+            t.press_beats,
+            t.drag_beats,
+            t.type_beats,
+            t.call_beats,
+            t.dwell_beats,
+            t.held_beats,
+            t.written_beats,
+            t.export_beats,
+            t.cover_beats,
+            t.screen,
+            t.switch,
+            t.note,
+            t.chapter_beats,
+        ];
+        let pairs = [t.panel, t.card, t.ring, t.mark];
+        check(
+            sizes
+                .iter()
+                .chain(&t.words)
+                .chain(pairs.as_flattened())
+                .all(|v| *v > 0.0)
+                && [t.horizon, t.ground, t.bow, t.now]
+                    .iter()
+                    .chain(&t.star_light)
+                    .all(|v| (0.0..=1.0).contains(v)),
+            "tour: sizes and beats > 0; horizon, ground, bow, now and star_light 0 to 1".into(),
+        );
+        let rare = self.tiers.rare.max_beats;
+        check(
+            [t.fly_beats, t.word_beats, t.cover_beats, t.drag_beats]
+                .iter()
+                .all(|b| *b <= rare),
+            "tour: each of its motions ends within the rare tier".into(),
+        );
+    }
+
+    /// The sky's lights and their places, the palettes' light and the surfaces.
     fn light_problems(&self, check: &mut impl FnMut(bool, String)) {
         let k = &self.sky;
         check(
@@ -1091,14 +1199,6 @@ impl Tokens {
                 ),
             );
         }
-        check(
-            self.accent.options.contains_key(&self.accent.use_),
-            format!(
-                "accent.use = {:?} is not one of accent.options",
-                self.accent.use_
-            ),
-        );
-
         for (name, surface) in self.glass.surface.all() {
             check(
                 (0.0..=1.0).contains(&surface.alpha)
@@ -1542,6 +1642,8 @@ pub struct Motions {
     pub card_to_player: CardToPlayer,
     /// The controls over a clip full screen.
     pub theatre: Theatre,
+    /// A theme chosen.
+    pub look: LookMotion,
     /// Reduced-motion replacements.
     pub reduced: Reduced,
     /// The Clips tab.
@@ -1781,6 +1883,8 @@ pub struct IntroMotion {
     pub app_after_beats: f64,
     /// The app coming up.
     pub app_beats: f64,
+    /// Skipped, it fades out over the app.
+    pub skip_beats: f64,
     /// Reduced motion: each fade (the mark in, the cross to the greeting, all out).
     pub fade_beats: f64,
     /// Reduced motion: the greeting holding.
@@ -2077,6 +2181,14 @@ pub struct CardToPlayer {
     pub chrome_shift: f64,
 }
 
+/// A theme chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LookMotion {
+    /// Every color glides to the new theme's over this many beats.
+    pub glide_beats: f64,
+}
+
 /// Reduced motion.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2221,25 +2333,80 @@ pub struct Colors {
     pub light: Palette,
 }
 
-/// Accent in use and the proposals.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Accent {
-    /// Key of the option in use.
-    #[serde(rename = "use")]
-    pub use_: String,
-    /// Proposals by name.
-    pub options: BTreeMap<String, AccentPair>,
-}
-
-/// An accent for both themes.
+/// The accent in both appearances.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AccentPair {
+pub struct Accent {
     /// On dark.
     pub dark: Color,
     /// On light.
     pub light: Color,
+}
+
+/// The colors a theme sets, dark and light.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Themed {
+    /// Dark appearance.
+    pub dark: Shade,
+    /// Light appearance.
+    pub light: Shade,
+}
+
+impl Themed {
+    /// `k` of the way from these colors to `other`'s.
+    pub fn toward(&self, other: &Themed, k: f64) -> Themed {
+        Themed {
+            dark: self.dark.toward(&other.dark, k),
+            light: self.light.toward(&other.light, k),
+        }
+    }
+}
+
+/// The colors a theme sets in one appearance, each as in [`Palette`] but the last
+/// three.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shade {
+    /// Window background.
+    pub bg: Color,
+    /// Sky gradient, top to bottom.
+    pub sky: [Color; 3],
+    /// The sky's lights.
+    pub lights: [Color; 3],
+    /// The cool light, inside the glass.
+    pub glow: Color,
+    /// What text mostly stands on.
+    pub ground: Color,
+    /// The light just outside a lit card's edge.
+    pub halo: Color,
+    /// The keyboard's focus and a card's hover edge.
+    pub glacier: Color,
+    /// On, chosen, selected and progress.
+    pub accent: Color,
+    /// The glass.
+    pub tint: Color,
+    /// The Island's cool light.
+    pub cool: Color,
+}
+
+impl Shade {
+    fn toward(&self, to: &Shade, k: f64) -> Shade {
+        let mix = |a: Color, b: Color| b.over(a, k);
+        let three = |a: [Color; 3], b: [Color; 3]| [0, 1, 2].map(|i| mix(a[i], b[i]));
+        Shade {
+            bg: mix(self.bg, to.bg),
+            sky: three(self.sky, to.sky),
+            lights: three(self.lights, to.lights),
+            glow: mix(self.glow, to.glow),
+            ground: mix(self.ground, to.ground),
+            halo: mix(self.halo, to.halo),
+            glacier: mix(self.glacier, to.glacier),
+            accent: mix(self.accent, to.accent),
+            tint: mix(self.tint, to.tint),
+            cool: mix(self.cool, to.cool),
+        }
+    }
 }
 
 // ---- glass and shape -------------------------------------------------------------------
@@ -2544,6 +2711,87 @@ pub struct Tray {
     /// The hand rests on Clips this long before its flyout opens, and on another
     /// entry this long before it closes, beats.
     pub flyout_beats: f64,
+}
+
+/// The welcome: a guide played over northern lights.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TourStage {
+    /// Where the water starts, a share of the window's height from the top.
+    pub horizon: f64,
+    /// How strong the lights are where only words lie over them, and behind the copy of
+    /// the app; 1 is as they are drawn.
+    pub lights: [f64; 2],
+    /// How far the view moves across them with each scene, in window heights.
+    pub across: f64,
+    /// A scene's words, px: the opening's, a question's and a step's.
+    pub words: [f64; 3],
+    /// The sentence under them, px.
+    pub says: f64,
+    /// A word rises this far as it comes, px.
+    pub rise: f64,
+    /// Over this long, beats.
+    pub word_beats: f64,
+    /// Each after the one before it, beats.
+    pub word_step_beats: f64,
+    /// The guide star's height, px.
+    pub star: f64,
+    /// How far its light reaches, px.
+    pub star_glow: f64,
+    /// How strong its light is, 0 to 1: at rest, and right behind it as it flies.
+    pub star_light: [f64; 2],
+    /// Its flight, beats.
+    pub fly_beats: f64,
+    /// How far its flight bows, a share of its length.
+    pub bow: f64,
+    /// Lights left along its flight, and beats between two of them.
+    pub trail: usize,
+    /// Beats between two of them.
+    pub trail_beats: f64,
+    /// Doing a step itself, it holds a press this long, drags this long, and types a
+    /// letter this often, beats.
+    pub press_beats: f64,
+    /// Drags this long.
+    pub drag_beats: f64,
+    /// Types a letter this often.
+    pub type_beats: f64,
+    /// It calls the hand to a control this often, beats.
+    pub call_beats: f64,
+    /// It waits this long after it has done something, beats.
+    pub dwell_beats: f64,
+    /// And this long over the game, whose caught seconds stay gathered for it, beats.
+    pub held_beats: f64,
+    /// The made-up clip is written this long after the keys, beats.
+    pub written_beats: f64,
+    /// And exported over this long, beats.
+    pub export_beats: f64,
+    /// Where along the opening's frames the game comes from, a share of the width.
+    pub now: f64,
+    /// The words' note under the made-up game, px high and at most this wide.
+    pub panel: [f64; 2],
+    /// How wide it is in the app, px.
+    pub note: f64,
+    /// The lights stand alone this long between two chapters, beats.
+    pub chapter_beats: f64,
+    /// How dark the ground under it is, 0 to 1.
+    pub ground: f64,
+    /// An answer's card, px: wide and high.
+    pub card: [f64; 2],
+    /// The ring the answers write, its radius and width, px.
+    pub ring: [f64; 2],
+    /// Glint's mark in the last scene, its side, and the words' distance under its
+    /// middle, px.
+    pub mark: [f64; 2],
+    /// How wide the made-up game's screen is, px: the overlay is read larger on it than
+    /// on a real one.
+    pub screen: f64,
+    /// The switch that starts Glint with Windows, against one in System.
+    pub switch: f64,
+    /// The lights cover the window, or leave it, over this long, beats.
+    pub cover_beats: f64,
+    /// The lights' colors by scene, each from the night high above to the brightest:
+    /// `void`, `deep`, `glow`, `veil`, `crest`.
+    pub hues: [[Color; 5]; 6],
 }
 
 /// Studio's stage: how much of the content the canvas

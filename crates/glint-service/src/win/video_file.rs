@@ -141,7 +141,7 @@ impl CaptureSource for VideoFile {
         }))
     }
 
-    fn thumbnail(&mut self, image: &ID3D11Texture2D) -> Option<Reading> {
-        glint_capture::d3d::thumbnail(&self.device, &self.context, image)
+    fn thumbnail(&mut self, image: &ID3D11Texture2D, least: (u32, u32)) -> Option<Reading> {
+        glint_capture::d3d::thumbnail(&self.device, &self.context, image, least)
     }
 }

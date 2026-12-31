@@ -19,21 +19,28 @@ use crate::app::FirstRun;
 /// kept.
 /// 3: the protocol is stamped.
 /// 4: where the window was left.
-const VERSION: u32 = 4;
+/// 5: up to when clips were reviewed.
+const VERSION: u32 = 5;
 
 /// How far the welcome has come. It takes the one byte that said before whether it was
 /// done, no (0) or yes (1), and those mean what they did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Welcome {
-    /// At the save keys, its first step.
+    /// At the save keys.
     #[default]
     Keys,
     /// Finished.
     Done,
-    /// At the clips folder, its second.
+    /// At the clips folder.
     Folder,
-    /// At starting with Windows, its third.
+    /// At starting with Windows.
     Startup,
+    /// At what Glint does, before them.
+    Hello,
+    /// At the questions, or what is recommended from them: the answers are not kept.
+    Ask,
+    /// At the guide, after them.
+    Guide,
 }
 
 impl Welcome {
@@ -43,6 +50,9 @@ impl Welcome {
             Some(FirstRun::Hotkey) => Self::Keys,
             Some(FirstRun::Folder) => Self::Folder,
             Some(FirstRun::Startup) => Self::Startup,
+            Some(FirstRun::Hello) => Self::Hello,
+            Some(FirstRun::Ask | FirstRun::Advice) => Self::Ask,
+            Some(FirstRun::Guide) => Self::Guide,
             None => Self::Done,
         }
     }
@@ -55,8 +65,11 @@ impl Welcome {
             Some(Self::Keys) => Some(FirstRun::Hotkey),
             Some(Self::Folder) => Some(FirstRun::Folder),
             Some(Self::Startup) => Some(FirstRun::Startup),
+            Some(Self::Hello) => Some(FirstRun::Hello),
+            Some(Self::Ask) => Some(FirstRun::Ask),
+            Some(Self::Guide) => Some(FirstRun::Guide),
             Some(Self::Done) => None,
-            None => (!configured).then_some(FirstRun::Hotkey),
+            None => (!configured).then_some(FirstRun::Hello),
         }
     }
 }
@@ -74,6 +87,8 @@ pub struct Cache {
     pub tab: crate::app::Tab,
     /// Where the window was left, to open there again.
     pub left: Option<crate::place::Left>,
+    /// Clips saved after this were not under review yet, ms since 1970 UTC.
+    pub reviewed_ms: Option<i64>,
 }
 
 /// Where the cache lives.
@@ -125,6 +140,7 @@ mod tests {
                 size: [1200.0, 700.0],
                 maximized: true,
             }),
+            reviewed_ms: Some(1_790_000_000_000),
         };
         write(&file, &cache).expect("written");
         assert_eq!(read(&file), Some(cache));
@@ -137,14 +153,17 @@ mod tests {
     /// there, it never does.
     #[test]
     fn a_welcome_closed_halfway_comes_back_until_it_is_finished() {
-        use FirstRun::{Folder, Hotkey, Startup};
-        for step in [Some(Hotkey), Some(Folder), Some(Startup), None] {
+        use FirstRun::{Advice, Ask, Folder, Guide, Hello, Hotkey, Startup};
+        let steps = [Hello, Ask, Hotkey, Folder, Startup, Guide].map(Some);
+        for step in steps.into_iter().chain([None]) {
             for configured in [false, true] {
                 let kept = Some(Welcome::at(step));
                 assert_eq!(Welcome::step(kept, configured), step, "{configured}");
             }
         }
-        assert_eq!(Welcome::step(None, false), Some(Hotkey), "a first start");
+        let asked = Welcome::step(Some(Welcome::at(Some(Advice))), true);
+        assert_eq!(asked, Some(Ask), "the answers are asked for again");
+        assert_eq!(Welcome::step(None, false), Some(Hello), "a first start");
         assert_eq!(Welcome::step(None, true), None, "an update");
     }
 
@@ -160,6 +179,7 @@ mod tests {
                 done,
                 crate::app::Tab::Clips,
                 None::<crate::place::Left>,
+                None::<i64>,
             );
             let mut bytes = stamp_now().to_vec();
             bytes.extend(postcard::to_allocvec(&before).expect("encoded"));

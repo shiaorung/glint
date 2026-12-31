@@ -476,6 +476,7 @@ fn unit_peak(params: glint_core::tokens::SpringParams) -> f64 {
 pub fn feels(target: Target) -> bool {
     match target {
         Target::None
+        | Target::Practice
         | Target::Drag
         | Target::Island
         | Target::Canvas
@@ -554,6 +555,14 @@ pub fn feels(target: Target) -> bool {
         | Target::Link(_)
         | Target::Folder
         | Target::Confirm
+        | Target::Skip
+        | Target::Back
+        | Target::Press
+        | Target::Chapter(_)
+        | Target::Edit
+        | Target::Answer(..)
+        | Target::Become(..)
+        | Target::Guide
         | Target::OverlayOn
         | Target::Hud
         | Target::Orbit
@@ -566,8 +575,11 @@ pub fn feels(target: Target) -> bool {
         | Target::Sorted(_)
         | Target::SearchClear
         | Target::CardStar(_)
+        | Target::CardKeep(_)
+        | Target::ReviewEnd
         | Target::CardTrash(_)
         | Target::CardRename(_)
+        | Target::CardTag(_)
         | Target::CardShare(_)
         | Target::CardCopy(_)
         | Target::CardReveal(_)
@@ -620,12 +632,17 @@ pub fn feels(target: Target) -> bool {
         | Target::DropGame(..)
         | Target::Startup
         | Target::UpdateCheck
+        | Target::Review
         | Target::CleanUp
+        | Target::After
+        | Target::PerGame
+        | Target::CopySaved
         | Target::Release
         | Target::PasteWebhook
         | Target::ClearWebhook
         | Target::Logs
         | Target::Arrange(_)
+        | Target::Appearance(_)
         | Target::IslandOpens(_)
         | Target::Meters(_)
         | Target::CanvasRuns(_)

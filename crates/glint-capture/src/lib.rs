@@ -23,6 +23,9 @@ use glint_core::media::Bgra;
 /// Thumbnails fit within this, pixels (16:9, sharp on a library card at 150%).
 pub const THUMBNAIL: (u32, u32) = (480, 270);
 
+/// A copy at least this size is the whole frame: no frame is as large.
+pub const WHOLE: (u32, u32) = (u32::MAX, u32::MAX);
+
 /// One captured frame.
 #[derive(Clone, Debug)]
 pub struct Frame<I> {
@@ -87,16 +90,17 @@ pub trait CaptureSource: Send {
     /// The newest frame since the last call, if the content changed. Never blocks.
     fn latest(&mut self) -> Result<Option<Frame<Self::Image>>, CaptureError>;
 
-    /// Asks for a CPU copy of `image` at least [`THUMBNAIL`] in size where the source
-    /// can make one cheaply; the caller fits it exactly. `None` when it cannot.
-    fn thumbnail(&mut self, _image: &Self::Image) -> Option<Reading> {
+    /// Asks for a CPU copy of `image`, shrunk as far as is cheap but no smaller than
+    /// `least` ([`WHOLE`]: not at all); the caller fits it exactly. `None` when the
+    /// source cannot make one.
+    fn thumbnail(&mut self, _image: &Self::Image, _least: (u32, u32)) -> Option<Reading> {
         None
     }
 
     /// Like [`CaptureSource::thumbnail`], of the newest frame of the source itself
     /// before anything was drawn over it. Only a compositing source differs from
     /// its frames; the rest have none.
-    fn source_thumbnail(&mut self) -> Option<Reading> {
+    fn source_thumbnail(&mut self, _least: (u32, u32)) -> Option<Reading> {
         None
     }
 

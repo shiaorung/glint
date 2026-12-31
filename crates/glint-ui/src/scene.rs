@@ -475,6 +475,8 @@ pub enum IntroPart {
     Outline(crate::welcome::OutlineLook),
     /// A soft light laid on.
     Light(crate::welcome::LightLook),
+    /// Northern lights over water: what the welcome plays on.
+    Aurora(crate::aurora::Aurora),
 }
 
 impl IntroPart {
@@ -482,6 +484,7 @@ impl IntroPart {
     pub fn bounds(&self) -> Rect {
         match self {
             IntroPart::Ground(g) => g.window,
+            IntroPart::Aurora(a) => a.window,
             IntroPart::Mark(m) => {
                 let k = &m.mark;
                 // The mark lies within its side about its middle; grown and blurred
@@ -524,6 +527,7 @@ impl IntroPart {
             }
             IntroPart::Outline(o) => *o = o.mapped(f, k),
             IntroPart::Light(l) => *l = l.mapped(f, k),
+            IntroPart::Aurora(a) => *a = a.mapped(f, k),
         }
     }
 
@@ -1025,6 +1029,10 @@ pub struct Scene {
     /// only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub backdrop: Vec<Item>,
+    /// Scenes drawn over the backdrop and under the items, each at a place and a size
+    /// of its own. What is in their backdrops lies over this one's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub insets: Vec<Inset>,
     /// Items, painted in order.
     pub items: Vec<Item>,
     /// Runs of `items` that fade toward a soft edge, in order, apart.
@@ -1035,6 +1043,21 @@ pub struct Scene {
     /// The pointer as a light on the glass, where it is over the stage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pointer: Option<Pointer>,
+}
+
+/// A scene within another: the window the welcome's guide is tried in.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Inset {
+    /// What it shows. Its sky, its pointer's light and its own insets are not drawn.
+    pub scene: Scene,
+    /// Its left edge on the stage, px.
+    pub x: f64,
+    /// Its top edge, px.
+    pub y: f64,
+    /// Stage px for each of its own.
+    pub scale: f64,
+    /// The part of the stage it shows in; the rest of it is cut away.
+    pub within: Rect,
 }
 
 /// The pointer as a light: where it is on the stage and how strongly it
@@ -1056,6 +1079,7 @@ impl Scene {
             width,
             height,
             backdrop: Vec::new(),
+            insets: Vec::new(),
             items,
             fades: Vec::new(),
             sky: crate::sky::Sky::default(),

@@ -291,9 +291,9 @@ impl CaptureSource for Wgc {
     }
 
     /// The frame shrunk on the GPU: copied into a mipmapped texture, mips
-    /// generated, and the smallest level still at least [`THUMBNAIL`] read back.
-    fn thumbnail(&mut self, image: &ID3D11Texture2D) -> Option<Reading> {
-        crate::d3d::thumbnail(&self.device, &self.context, image)
+    /// generated, and the smallest level still at least `least` read back.
+    fn thumbnail(&mut self, image: &ID3D11Texture2D, least: (u32, u32)) -> Option<Reading> {
+        crate::d3d::thumbnail(&self.device, &self.context, image, least)
     }
 }
 

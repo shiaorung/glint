@@ -19,7 +19,9 @@ use windows::Win32::Security::Credentials::{
     CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
     CredReadW, CredWriteW,
 };
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, IDataObject,
+};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
     SetClipboardData,
@@ -27,8 +29,14 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
-use windows::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT};
-use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+use windows::Win32::System::Ole::{
+    self as ole, CF_HDROP, CF_UNICODETEXT, OleInitialize, OleUninitialize,
+};
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows::Win32::UI::Shell::{
+    BHID_DataObject, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
+    SHOpenFolderAndSelectItems,
+};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use crate::ShareError;
@@ -63,6 +71,48 @@ pub fn copy_files(owner: isize, paths: &[PathBuf]) -> Result<(), ShareError> {
     // SAFETY: closes the clipboard this function opened.
     let _ = unsafe { CloseClipboard() };
     result
+}
+
+/// Drags `paths` with the pointer from `owner`, this thread's window, until the main
+/// button comes up or Escape cancels. Only copying is offered: whatever takes them
+/// leaves the originals as they are.
+pub fn drag_files(owner: isize, paths: &[PathBuf]) -> Result<(), ShareError> {
+    // SAFETY: counted per thread, and given back below once it succeeded.
+    unsafe { OleInitialize(None) }.map_err(failed("start a drag"))?;
+    let dragged = data_object(paths).and_then(|data| {
+        let owner = HWND(owner as *mut _);
+        // SAFETY: the window and the data live through the call, which returns once
+        // the drag is over. What the drop says it did is not acted on.
+        unsafe { SHDoDragDrop(Some(owner), &data, None, ole::DROPEFFECT_COPY) }
+            .map(|_| ())
+            .map_err(failed("drag"))
+    });
+    // SAFETY: pairs with the call above; the data object is gone.
+    unsafe { OleUninitialize() };
+    dragged
+}
+
+/// `paths` as Explorer hands files over: their list, for any program that takes files.
+/// The thread has COM.
+fn data_object(paths: &[PathBuf]) -> Result<IDataObject, ShareError> {
+    let ids: Vec<*const ITEMIDLIST> = (paths.iter())
+        // SAFETY: the path is terminated and lives through the call.
+        .map(|p| unsafe { ILCreateFromPathW(&HSTRING::from(p.as_path())) }.cast_const())
+        .collect();
+    let data = if ids.iter().any(|id| id.is_null()) {
+        Err(ShareError::Windows("a file to drag is gone".into()))
+    } else {
+        // SAFETY: every id is a live list, freed below; the array keeps its own.
+        unsafe { SHCreateShellItemArrayFromIDLists(&ids) }
+            // SAFETY: a live array, asked for the data object it can make.
+            .and_then(|files| unsafe { files.BindToHandler(None, &BHID_DataObject) })
+            .map_err(failed("gather the files"))
+    };
+    for id in ids {
+        // SAFETY: made above and not used again; null is allowed.
+        unsafe { ILFree(Some(id)) };
+    }
+    data
 }
 
 /// Opens the clipboard for `owner`, waiting a moment if another program holds it.
@@ -400,6 +450,58 @@ mod tests {
             port,
             path: "/hooks/secret".into(),
         }
+    }
+
+    /// Files of two folders go as one list, by their own paths. The drag itself needs a
+    /// hand.
+    #[test]
+    fn what_is_dragged_lists_the_files() {
+        use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
+        use windows::Win32::System::Ole::ReleaseStgMedium;
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+        let dir = tempfile::tempdir().expect("dir");
+        let files = ["one", "tw\u{f6}"].map(|name| {
+            let folder = dir.path().join(name);
+            std::fs::create_dir(&folder).expect("folder");
+            let file = folder.join(format!("{name} clip.mp4"));
+            std::fs::write(&file, name).expect("file");
+            file
+        });
+        // SAFETY: this test's thread; given back at its end.
+        unsafe { OleInitialize(None) }.expect("OLE");
+        let data = data_object(&files).expect("a data object");
+        let format = FORMATETC {
+            cfFormat: CF_HDROP.0,
+            ptd: std::ptr::null_mut(),
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+        };
+        // SAFETY: the list is read into buffers of their own length, then released.
+        let listed: Vec<PathBuf> = unsafe {
+            let mut medium = data.GetData(&format).expect("a list of files");
+            let drop = HDROP(medium.u.hGlobal.0);
+            let count = DragQueryFileW(drop, u32::MAX, None);
+            let path = |i| {
+                let mut name = [0; 1024];
+                let len = DragQueryFileW(drop, i, Some(&mut name)) as usize;
+                PathBuf::from(String::from_utf16_lossy(&name[..len]))
+            };
+            let paths = (0..count).map(path).collect();
+            ReleaseStgMedium(&mut medium);
+            paths
+        };
+        assert_eq!(listed.len(), files.len());
+        for (listed, file) in listed.iter().zip(&files) {
+            // Windows may say a folder's short name another way.
+            let whole = |p: &Path| p.canonicalize().expect("there");
+            assert_eq!(whole(listed), whole(file));
+        }
+        let gone = [files[0].clone(), dir.path().join("gone.mp4")];
+        assert!(data_object(&gone).is_err());
+        drop(data);
+        // SAFETY: pairs with the call above.
+        unsafe { OleUninitialize() };
     }
 
     /// Bytes that say where they belong.

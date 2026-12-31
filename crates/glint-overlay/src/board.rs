@@ -266,6 +266,8 @@ impl Board {
         self.revision += 1;
         let hold = Duration::from_secs_f32(settings.seconds.max(0.1));
         self.reduced = reduced;
+        // What gave up waiting is over: its answer then arrives as a new one does.
+        self.prune(now, tokens);
         // A result goes to the drawer card waiting for it; otherwise, as Convergence,
         // to the composition, pressed first if its press was not seen.
         let drawer = self.catch.as_ref().is_some_and(CatchRun::waiting);
@@ -785,7 +787,7 @@ impl Board {
     }
 
     /// A click on `hit` at `now`: a chip leaves (wrong target's and the display
-    /// offer's also retarget), the card reveals its clip.
+    /// offer's also retarget, a picture's reveals it), the card reveals its clip.
     pub fn act(&mut self, hit: Hit, now: Timestamp) -> Option<Action> {
         self.revision += 1;
         self.pressed = Some((hit, now));
@@ -805,6 +807,9 @@ impl Board {
                 let chip = self.chips.iter_mut().find(|c| c.event.name() == name)?;
                 chip.until = chip.until.min(now);
                 chip.forced = true;
+                if let OverlayEvent::Screenshot { file, .. } = &chip.event {
+                    return (!file.is_empty()).then(|| Action::Reveal(file.clone()));
+                }
                 matches!(name, "wrong_target" | "display").then_some(Action::Retarget)
             }
         }
@@ -1454,6 +1459,7 @@ fn chip_tone(event: &OverlayEvent) -> Tone {
         | OverlayEvent::SavePressed { .. }
         | OverlayEvent::Saved { .. }
         | OverlayEvent::SaveFailed(_)
+        | OverlayEvent::Screenshot { .. }
         | OverlayEvent::Retargeted { .. }
         | OverlayEvent::MicMuted(_)
         | OverlayEvent::WebcamToggled(_) => Tone::Accent,
@@ -1480,6 +1486,7 @@ fn chip_key(event: &OverlayEvent) -> Option<&str> {
 fn chip_content(event: &OverlayEvent) -> (Glyph, Option<String>) {
     match event {
         OverlayEvent::Armed { game } => (Glyph::Icon(Icon::Target), Some(game.clone())),
+        OverlayEvent::Screenshot { game, .. } => (Glyph::Icon(Icon::Image), Some(game.clone())),
         OverlayEvent::Retargeted { game } => (Glyph::Icon(Icon::Retarget), Some(game.clone())),
         OverlayEvent::WrongTarget { focused, .. } => (
             Glyph::Icon(Icon::WrongTarget),

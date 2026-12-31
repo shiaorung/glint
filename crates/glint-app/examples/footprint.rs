@@ -107,7 +107,7 @@ fn main() {
     let target = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let out = args.get(4);
     let tokens = Tokens::builtin();
-    let mut fonts = Fonts::with_system();
+    let mut fonts = Fonts::with_system("");
     let mut app = App::new(None, Some(Profiles::default()), false, Timestamp::ZERO);
     library(&mut app);
     report("library", &stop, &gpu);

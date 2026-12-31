@@ -1724,12 +1724,12 @@ impl App {
     /// or did not. What was asked for is said once it is done; a share's cue has
     /// sounded as it finished. Copy shows the check while the last render is what
     /// was copied last: not another clip's share that finished meanwhile.
-    pub(super) fn copied(&mut self, path: &Path, done: bool, now: Timestamp) -> Vec<Cmd> {
+    pub(super) fn copied(&mut self, paths: &[PathBuf], done: bool, now: Timestamp) -> Vec<Cmd> {
         let asked = std::mem::take(&mut self.copying);
         if !done {
             return vec![Cmd::Cue(cue::FAILED)];
         }
-        let copied = self.made_path().is_some_and(|made| made == path);
+        let copied = self.made_path().is_some_and(|made| paths == [made]);
         if let Some(e) = self.editor.as_mut() {
             e.copied = copied;
         }
@@ -1920,7 +1920,7 @@ impl App {
     fn export_made(&self, made: &str, shared: bool) -> Vec<Cmd> {
         let mut out = vec![Cmd::Cue(EXPORT_CUE)];
         if shared && let Some(path) = self.clip_path(made) {
-            out.push(Cmd::CopyFile(path));
+            out.push(Cmd::CopyFiles(vec![path]));
         }
         out
     }
@@ -2005,7 +2005,7 @@ impl App {
             Target::Copy => {
                 let path = self.made_path()?;
                 self.copying = true;
-                vec![Cmd::CopyFile(path)]
+                vec![Cmd::CopyFiles(vec![path])]
             }
             Target::Reveal => match self.made_path() {
                 Some(path) => vec![Cmd::Reveal(path), Cmd::Cue(cue::SELECT)],

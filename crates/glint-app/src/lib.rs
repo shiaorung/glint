@@ -26,6 +26,7 @@
 
 pub mod able;
 pub mod about;
+pub mod advice;
 pub mod app;
 pub mod arrange;
 pub mod cache;
@@ -66,7 +67,9 @@ pub mod system_view;
 pub mod theatre;
 pub mod tooltip;
 pub mod touch;
+pub mod tour;
 pub mod typed;
 pub mod view;
 pub mod widgets;
+pub mod worn;
 pub mod writer;

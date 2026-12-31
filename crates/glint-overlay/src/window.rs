@@ -35,7 +35,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use glint_core::clock::{Clock, Timestamp};
-use glint_core::config::{Corner, Overlay as Settings};
+use glint_core::config::{Corner, Look, Overlay as Settings};
 use glint_core::events::{Hud, OverlayEvent};
 use glint_core::hotkey::Hold;
 use glint_core::tokens::Tokens;
@@ -80,6 +80,8 @@ pub enum Command {
     Settings(Box<Settings>, bool),
     /// The mini HUD's state, or `None` while there is nothing to show.
     Hud(Option<Hud>),
+    /// A new theme or font.
+    Look(Box<Look>),
 }
 
 thread_local! {
@@ -104,7 +106,7 @@ impl OverlayHandle {
     /// Starts the overlay thread; its window is created hidden. `on_action` is
     /// called on that thread when a click asks for something.
     pub fn start(
-        tokens: Tokens,
+        look: Look,
         clock: Arc<dyn Clock>,
         settings: Settings,
         reduced: bool,
@@ -125,7 +127,7 @@ impl OverlayHandle {
                 run(
                     &rx,
                     wake_raw,
-                    &tokens,
+                    look,
                     &*clock,
                     settings,
                     reduced,
@@ -316,7 +318,7 @@ fn cursor() -> Option<(i32, i32)> {
 fn run(
     rx: &Receiver<Command>,
     wake: isize,
-    tokens: &Tokens,
+    mut look: Look,
     clock: &dyn Clock,
     mut settings: Settings,
     mut reduced: bool,
@@ -327,8 +329,9 @@ fn run(
     // held its first frame back by about 400 ms (system fonts, for any game's
     // name), past the 100 ms acknowledgement.
     let loading = std::time::Instant::now();
-    let mut fonts = Fonts::with_system();
+    let mut fonts = Fonts::with_system(&look.font);
     tracing::info!(ms = loading.elapsed().as_millis(), "overlay fonts loaded");
+    let mut tokens = Tokens::of(&look);
     let mut board = Board::new();
     let mut monitor = 0isize;
     let mut window: Option<Layered> = None;
@@ -350,9 +353,9 @@ fn run(
     loop {
         let watching = visible
             && settings.interact_keys().is_some()
-            && (board.held() || board.interactive(seen, tokens));
+            && (board.held() || board.interactive(seen, &tokens));
         let after = pace
-            .wakes(watching, board.next_change(seen, tokens))
+            .wakes(watching, board.next_change(seen, &tokens))
             .map(|at| at.saturating_since(clock.now()));
         match after {
             Some(after) => timer.arm(after),
@@ -382,12 +385,12 @@ fn run(
                     if shows && exclusive_fullscreen() {
                         // No window can draw over it; the cue already sounded.
                         tracing::info!(event = event.name(), "exclusive fullscreen: sound only");
-                        board.unshown(&event, clock.now(), tokens);
+                        board.unshown(&event, clock.now(), &tokens);
                         continue;
                     }
                     begins |= shows;
                     let picture = shows.then(|| thumbnail(&event)).flatten();
-                    board.push(event, picture, clock.now(), tokens, &settings, reduced);
+                    board.push(event, picture, clock.now(), &tokens, &settings, reduced);
                 }
                 Ok(Command::Hud(reading)) => {
                     let reading = reading.filter(|_| settings.hud);
@@ -395,6 +398,14 @@ fn run(
                 }
                 Ok(Command::Monitor(m)) => {
                     monitor = m;
+                    drawn = None;
+                }
+                Ok(Command::Look(l)) => {
+                    if l.font != look.font {
+                        fonts = Fonts::with_system(&l.font);
+                    }
+                    look = *l;
+                    tokens = Tokens::of(&look);
                     drawn = None;
                 }
                 Ok(Command::Settings(s, r)) => {
@@ -408,7 +419,7 @@ fn run(
                     if !settings.hud {
                         board.hud(None, clock.now(), reduced);
                     }
-                    board.release(clock.now(), tokens);
+                    board.release(clock.now(), &tokens);
                     window = None;
                     visible = false;
                     drawn = None;
@@ -426,7 +437,7 @@ fn run(
                 f64::from(x) / scale.max(1e-6),
                 f64::from(y) / scale.max(1e-6),
             );
-            if let Some(hit) = board.hit(point, now, tokens, &settings, &mut fonts) {
+            if let Some(hit) = board.hit(point, now, &tokens, &settings, &mut fonts) {
                 tracing::info!(?hit, "overlay clicked");
                 if let Some(action) = board.act(hit, now) {
                     on_action(action);
@@ -436,7 +447,7 @@ fn run(
         if !pace.looks(now) {
             continue;
         }
-        let still = !board.changed(seen, now, tokens);
+        let still = !board.changed(seen, now, &tokens);
         seen = now;
 
         // Hold to interact: only while something shows, so a hidden overlay
@@ -444,12 +455,12 @@ fn run(
         if visible && let (Some(keys), Some(w)) = (settings.interact_keys(), window.as_ref()) {
             // Only while something takes clicks: over the HUD alone, the game keeps
             // them.
-            let down = keys_down(keys) && (board.held() || board.interactive(now, tokens));
+            let down = keys_down(keys) && (board.held() || board.interactive(now, &tokens));
             if down != board.held() {
                 if down {
-                    board.hold(now, tokens);
+                    board.hold(now, &tokens);
                 } else {
-                    board.release(now, tokens);
+                    board.release(now, &tokens);
                 }
                 w.set_interactive(down);
             }
@@ -460,10 +471,10 @@ fn run(
                         f64::from(y - w.y) / scale.max(1e-6),
                     )
                 });
-                board.point(pointer, now, tokens, &settings, &mut fonts);
+                board.point(pointer, now, &tokens, &settings, &mut fonts);
                 let k = scale;
                 let regions = board
-                    .regions(now, tokens, &settings, &mut fonts)
+                    .regions(now, &tokens, &settings, &mut fonts)
                     .iter()
                     .map(|(r, _)| RECT {
                         left: w.x + (r.x * k).floor() as i32,
@@ -476,11 +487,11 @@ fn run(
             }
         }
 
-        if board.idle(now, tokens) {
+        if board.idle(now, &tokens) {
             if board.held() {
-                board.release(now, tokens);
+                board.release(now, &tokens);
             }
-            board.prune(now, tokens);
+            board.prune(now, &tokens);
             if visible {
                 if let Some(w) = &window {
                     w.set_interactive(false);
@@ -492,7 +503,7 @@ fn run(
             continue;
         }
         // A display that changes wakes this thread through its window.
-        let (rect, k) = placement(monitor, tokens, &settings);
+        let (rect, k) = placement(monitor, &tokens, &settings);
         let next = Drawn {
             revision: board.revision(),
             rect,
@@ -524,17 +535,17 @@ fn run(
         };
         w.x = rect.left;
         w.y = rect.top;
-        let Some(scene) = board.scene(now, tokens, &settings, scale as f32, &mut fonts) else {
+        let Some(scene) = board.scene(now, &tokens, &settings, scale as f32, &mut fonts) else {
             continue;
         };
         // What could not be drawn is not in the window: the next look draws it.
         drawn = None;
-        if w.render(&scene, tokens, scale, &mut fonts).is_ok() {
+        if w.render(&scene, &tokens, scale, &mut fonts).is_ok() {
             frames += 1;
             drawn = Some(next);
             draws.store(frames, Ordering::Relaxed);
             pace.drew(clock.now());
-            if board.next_change(now, tokens) != Some(now) {
+            if board.next_change(now, &tokens) != Some(now) {
                 tracing::debug!(draws = frames, "overlay still frame");
             }
             match front(visible, std::mem::take(&mut begins)) {

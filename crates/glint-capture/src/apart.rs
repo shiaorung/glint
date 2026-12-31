@@ -61,8 +61,8 @@ impl<S: CaptureSource + 'static> CaptureSource for Apart<S> {
             .map_or(Err(CaptureError::Closed), CaptureSource::latest)
     }
 
-    fn thumbnail(&mut self, image: &S::Image) -> Option<Reading> {
-        self.source.as_mut()?.thumbnail(image)
+    fn thumbnail(&mut self, image: &S::Image, least: (u32, u32)) -> Option<Reading> {
+        self.source.as_mut()?.thumbnail(image, least)
     }
 }
 

@@ -278,9 +278,15 @@ impl Content {
         self.now = now;
         self.staged = 0;
         if self.shelf.y > ATLAS * 3 / 4 {
-            self.glyphs.clear();
-            self.shelf = Shelf::default();
+            self.forget_glyphs();
         }
+    }
+
+    /// Starts the atlas over: a glyph's key names its face by its place among the fonts
+    /// loaded, so in other fonts it is another glyph's.
+    pub(crate) fn forget_glyphs(&mut self) {
+        self.glyphs.clear();
+        self.shelf = Shelf::default();
     }
 
     /// Ends a frame: its new glyphs go to the atlas, and pictures unused for a while,

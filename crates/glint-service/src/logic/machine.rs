@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use glint_core::clock::Timestamp;
 use glint_core::config::{
-    CaptureMode, Config, Overlay as OverlaySettings, Priority, ReducedMotion, TrackRole, Webcam,
+    CaptureMode, Config, Look, Overlay as OverlaySettings, Priority, ReducedMotion, TrackRole,
+    Webcam,
 };
 use glint_core::edits::EditList;
 use glint_core::events::{Hud, OverlayEvent};
@@ -17,7 +18,7 @@ use glint_core::games::{DESKTOP, Foreground, Reason, Verdict, can_retarget, clas
 use glint_core::hotkey::{Hotkey, HotkeyError};
 use glint_core::ipc::{
     AppWindow, BufferStatus, Display, EncoderStatus, ExportState, Failure, HotkeyAction,
-    HotkeyStatus, Perf, Problem, Request, Response, Saved, Show, State, Status, Target,
+    HotkeyStatus, LENT, Perf, Problem, Request, Response, Saved, Show, State, Status, Target,
     TrackStatus, WebcamStatus,
 };
 use glint_core::layout::ClipPaths;
@@ -260,6 +261,9 @@ pub struct Facts {
 pub struct Env {
     /// The clip root when the config leaves it empty (`Videos\Glint`).
     pub default_clips_root: PathBuf,
+    /// Where a clip goes that the default root does not take either (`Local\Glint`,
+    /// Glint's own data): protection against ransomware may keep all of Videos.
+    pub last_clips_root: PathBuf,
     /// How long a deleted clip can be taken back (the app's undo toast).
     pub undo: Duration,
     /// Where each game's reference frame is: the overlay's preview shows
@@ -303,6 +307,11 @@ pub enum Input {
         /// The clip, or why not. With more than one game in the span, the newest.
         result: Result<Saved, Failure>,
     },
+    /// Time to save the clip of press `generation`, which went on until now.
+    Tail(u64),
+    /// Answer to [`Effect::Screenshot`]: the picture's file and the game it shows, or
+    /// why there is none.
+    ScreenshotDone(Result<(PathBuf, Game), String>),
     /// `config.toml` changed: the new config, or why it cannot be used.
     Config(Result<Box<Config>, String>),
     /// `profiles.toml` changed (or was read at start): the profiles, or why they
@@ -450,6 +459,8 @@ pub struct SaveOrder {
     pub pressed: Timestamp,
     /// Clips root.
     pub root: PathBuf,
+    /// Where a clip goes that `root` does not take, in order.
+    pub spares: [PathBuf; 2],
     /// Encoder backend, for the sidecar.
     pub encoder: String,
     /// Encoder settings, for the sidecar.
@@ -467,6 +478,8 @@ impl SaveOrder {
 /// Something worth knowing happened: the shell logs it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signal {
+    /// A picture of the game was not saved. Carries the reason.
+    ScreenshotFailed(String),
     /// A game's window could not be captured; its display was offered.
     DisplayOffered {
         /// Its executable.
@@ -653,6 +666,8 @@ pub enum Timer {
     Retry(u64),
     /// Save the game's reference frame, if pipeline `id` still runs.
     Reference(u64),
+    /// Save the clip of press `generation`, which goes on until then.
+    Tail(u64),
     /// The next of overlay preview `generation`'s events.
     Preview(u64),
     /// A deleted clip's undo time is over.
@@ -710,6 +725,8 @@ pub enum Effect {
     /// The overlay's settings, and whether reduced motion is asked for (`None`:
     /// follow Windows).
     OverlaySettings(Box<OverlaySettings>, Option<bool>),
+    /// The theme and the font the overlay and the tray's menu are drawn in.
+    Look(Box<Look>),
     /// The mini HUD's state, or `None` to take it away.
     Hud(Option<Hud>),
     /// The captured game is on this monitor now (its platform handle): the overlay
@@ -845,6 +862,16 @@ pub enum Effect {
     BufferLimits(Limits),
     /// Cut a clip from the buffer and write it; answer with [`Input::SaveDone`].
     Save(Box<SaveOrder>),
+    /// Save the game's newest frame as a picture under `root`, or where that does not
+    /// take it, under a spare; answer with [`Input::ScreenshotDone`].
+    Screenshot {
+        /// Clips root.
+        root: PathBuf,
+        /// Where the picture goes that `root` does not take, in order.
+        spares: [PathBuf; 2],
+    },
+    /// Put a file on the clipboard, to be pasted as one.
+    CopyFile(PathBuf),
     /// Answer a request.
     Reply(RequestId, Response),
     /// Answer a request with [`Machine::status`], the sources listed again first
@@ -932,6 +959,13 @@ pub fn cpu_permille(cpu: Duration, wall: Duration, cores: usize) -> u16 {
         .clamp(0.0, 1000.0) as u16
 }
 
+/// The last two names of `folder` (`Videos\Glint`): what a card has room for.
+fn short_name(folder: &Path) -> String {
+    let names = folder.components().count();
+    let last: PathBuf = folder.components().skip(names.saturating_sub(2)).collect();
+    last.display().to_string()
+}
+
 /// A duration in whole µs, held to `u32`.
 fn us(d: Duration) -> u32 {
     u32::try_from(d.as_micros()).unwrap_or(u32::MAX)
@@ -952,6 +986,9 @@ pub const SOURCE_RETRY: Duration = Duration::from_secs(5);
 /// A track lost after it had recorded for longer than that waits only this long, the
 /// first time: its device changed, and there is another by the next tick.
 const SOURCE_LOST: Duration = Duration::from_millis(250);
+
+/// The app's program: its window is who the save keys are lent to.
+const APP: &str = "glint-app.exe";
 
 /// While another program holds a hotkey, the keys are asked for again this often.
 pub const HOTKEY_RETRY: Duration = Duration::from_secs(10);
@@ -1008,6 +1045,14 @@ impl AudioTrackState {
             && self.spec.target != AudioTarget::Everything
             && self.spec.strip.level() > 0.0
     }
+}
+
+/// A press whose clip goes on after it.
+#[derive(Debug)]
+struct Tail {
+    pressed: Timestamp,
+    /// How far back before the press the clip begins, seconds.
+    seconds: u32,
 }
 
 /// The camera recording.
@@ -1124,6 +1169,8 @@ pub struct Machine {
     wanted_hotkeys: Vec<(HotkeyAction, Hotkey)>,
     /// When they were last asked for.
     hotkeys_asked: Timestamp,
+    /// The save keys are the app's window's until then.
+    lent: Option<Timestamp>,
     config_error: Option<String>,
     profiles: Profiles,
     profiles_error: Option<String>,
@@ -1155,8 +1202,12 @@ pub struct Machine {
     hud_shown: Option<Hud>,
     /// The overlay's live preview.
     preview: Preview,
-    /// Saves asked of the shell and not yet answered.
+    /// Saves asked for and not yet answered: of the shell, and the one that goes on.
     saving: usize,
+    /// The save whose clip goes on after its press.
+    tail: Option<Tail>,
+    /// Which press [`Timer::Tail`] is for.
+    tail_generation: u64,
     /// The clip library.
     library: Library,
     /// Edit lists and exports.
@@ -1225,6 +1276,7 @@ impl Machine {
             hotkey_problems: Vec::new(),
             wanted_hotkeys: Vec::new(),
             hotkeys_asked: now,
+            lent: None,
             config_error: None,
             profiles: Profiles::default(),
             profiles_error: None,
@@ -1243,6 +1295,8 @@ impl Machine {
             hud_shown: None,
             preview: Preview::default(),
             saving: 0,
+            tail: None,
+            tail_generation: 0,
             library: Library::new(PathBuf::new(), Duration::ZERO),
             exports: Exports::default(),
         };
@@ -1256,6 +1310,8 @@ impl Machine {
             .push(Effect::Priority(machine.config.system.priority));
         machine.register_hotkeys();
         machine.out.push(Effect::Tray(TrayState::Idle));
+        let look = Box::new(machine.config.look.clone());
+        machine.out.push(Effect::Look(look));
         machine.overlay_settings();
         let effects = std::mem::take(&mut machine.out);
         (machine, effects)
@@ -1296,6 +1352,8 @@ impl Machine {
                 game,
                 result,
             } => self.on_save_done(request, &game.name, result),
+            Input::Tail(generation) => self.on_tail(generation),
+            Input::ScreenshotDone(result) => self.on_screenshot(result),
             Input::Config(Ok(config)) => self.apply_config(*config),
             Input::Config(Err(error)) => {
                 self.signal(Signal::ConfigRejected(error.clone()));
@@ -2040,6 +2098,7 @@ impl Machine {
 
     /// Empties the buffer: whether it held something.
     fn clear_buffer(&mut self) -> bool {
+        self.finish_tail(self.now);
         self.stream = None;
         self.played = None;
         self.out.push(Effect::ClearBuffer);
@@ -2240,7 +2299,9 @@ impl Machine {
         if self.config.clips.folder.trim().is_empty() {
             self.env.default_clips_root.clone()
         } else {
-            PathBuf::from(&self.config.clips.folder)
+            // Taken apart and put together with Windows' own separators: Explorer takes
+            // no path with a `/` in it, and the setting may be typed by hand.
+            Path::new(&self.config.clips.folder).components().collect()
         }
     }
 
@@ -2248,6 +2309,7 @@ impl Machine {
 
     fn on_foreground(&mut self, window: Option<Window>) {
         self.retry_hotkeys();
+        self.take_keys_back(window.as_ref());
         self.focused.clone_from(&window);
         if self.mode == State::Paused {
             self.front = None; // a game's stay counts from a report it is not paused in
@@ -2518,6 +2580,8 @@ impl Machine {
     }
 
     fn stop_pipeline(&mut self) {
+        // Nothing more comes for a clip that goes on.
+        self.finish_tail(self.now);
         if let Some(id) = self.pipeline.take() {
             self.out.push(Effect::StopPipeline(id));
         }
@@ -2787,6 +2851,7 @@ impl Machine {
                 }
             }
             PipelineEvent::Stopped(result) => {
+                self.finish_tail(self.now);
                 self.pipeline = None;
                 self.encoder = None;
                 self.stalled = false;
@@ -2937,9 +3002,18 @@ impl Machine {
 
     fn on_hotkey(&mut self, action: HotkeyAction, at: Timestamp, focused: Option<Window>) {
         match action {
-            HotkeyAction::Save => self.save(self.config.saves().seconds, at, None),
-            HotkeyAction::SaveSecondary => {
-                self.save(self.config.saves().secondary_seconds, at, None);
+            HotkeyAction::Save => self.press(self.save_seconds(), at),
+            HotkeyAction::SaveSecondary => self.press(self.config.saves().secondary_seconds, at),
+            HotkeyAction::Screenshot => {
+                if self.capturing() {
+                    self.cue(cue::PRESS);
+                    self.out.push(Effect::Screenshot {
+                        root: self.clips_root(),
+                        spares: self.spares(),
+                    });
+                } else {
+                    self.cue(cue::FAILED);
+                }
             }
             HotkeyAction::Retarget => {
                 self.cue(cue::PRESS);
@@ -3015,7 +3089,7 @@ impl Machine {
             Request::Status { sources } => self.out.push(Effect::ReplyStatus { id, sources }),
             Request::Save { seconds } => {
                 let seconds = if seconds == 0 {
-                    self.config.saves().seconds
+                    self.save_seconds()
                 } else {
                     seconds.min(self.config.buffer.seconds)
                 };
@@ -3061,6 +3135,7 @@ impl Machine {
             }
             Request::DebugEvent(name) => self.debug_event(id, &name),
             Request::PreviewOverlay => self.preview_overlay(id, now),
+            Request::LendKeys => self.lend_keys(id),
             Request::Library => self.library.request(id, now, &mut self.out),
             Request::EditClip { id: clip, edit } => {
                 self.library.edit(id, clip, &edit, &mut self.out);
@@ -3249,17 +3324,78 @@ impl Machine {
         }
     }
 
-    /// the press cue goes out first, before anything that could wait.
-    fn save(&mut self, seconds: u32, at: Timestamp, request: Option<RequestId>) {
+    /// The save hotkey's length: the captured game's own where games have theirs.
+    fn save_seconds(&self) -> u32 {
+        let game = self.target.as_ref().or(self.last_target.as_ref());
+        self.config
+            .save_seconds(game.map_or("", |g| g.facts.exe.as_str()))
+    }
+
+    /// A save hotkey was pressed `at`: its clip ends there, or goes on for as long as
+    /// the config says while capture runs.
+    fn press(&mut self, seconds: u32, at: Timestamp) {
+        // One that still goes on ends here: no moment is lost to a second press.
+        self.finish_tail(at);
+        let after = self.config.save.after_seconds;
+        if !self.config.save.after || !self.capturing() || self.last_encoder.is_none() {
+            self.save(seconds, at, None);
+            return;
+        }
+        self.acknowledge(seconds, after);
+        self.saving += 1;
+        self.tail_generation += 1;
+        self.tail = Some(Tail {
+            pressed: at,
+            seconds,
+        });
+        self.out.push(Effect::Schedule {
+            after: Duration::from_secs(u64::from(after))
+                .saturating_sub(self.now.saturating_since(at)),
+            timer: Timer::Tail(self.tail_generation),
+        });
+    }
+
+    fn on_tail(&mut self, generation: u64) {
+        if generation == self.tail_generation {
+            self.finish_tail(self.now);
+        }
+    }
+
+    /// The clip that goes on after its press ends `at`, and is saved.
+    fn finish_tail(&mut self, at: Timestamp) {
+        let Some(tail) = self.tail.take() else {
+            return;
+        };
+        self.saving = self.saving.saturating_sub(1);
+        let on = at.saturating_since(tail.pressed).as_millis().div_ceil(1000);
+        let seconds = tail.seconds + u32::try_from(on).unwrap_or(u32::MAX - tail.seconds);
+        self.order(seconds.min(self.config.buffer.seconds), at, None);
+    }
+
+    /// A press is heard and seen at once: the cue goes out first, before anything that
+    /// could wait, then the overlay's catch, for a clip that goes on for `after` seconds.
+    fn acknowledge(&mut self, seconds: u32, after: u32) {
         // A real save takes the overlay over: the preview's card never lands on its
         // catch.
         self.preview.stop(self.hud_shown, &mut self.out);
         self.cue(cue::PRESS);
         // Catch the moment begins at the press; the result follows the file.
+        let buffer = Duration::from_secs(u64::from(self.config.buffer.seconds));
+        let on = Duration::from_secs(u64::from(after));
+        let ms = |d: Duration| u64::try_from(d.min(buffer).as_millis()).unwrap_or(u64::MAX);
         self.overlay(OverlayEvent::SavePressed {
-            requested_ms: u64::from(seconds) * 1000,
-            held_ms: u64::try_from(self.buffered.as_millis()).unwrap_or(u64::MAX),
+            requested_ms: ms(Duration::from_secs(u64::from(seconds)) + on),
+            held_ms: ms(self.buffered + on),
         });
+    }
+
+    fn save(&mut self, seconds: u32, at: Timestamp, request: Option<RequestId>) {
+        self.acknowledge(seconds, 0);
+        self.order(seconds, at, request);
+    }
+
+    /// Has the last `seconds` before `at` cut from the buffer and written.
+    fn order(&mut self, seconds: u32, at: Timestamp, request: Option<RequestId>) {
         let Some((encoder, settings)) = self.last_encoder.clone() else {
             let focused = self.focused.as_ref().map(|w| &w.facts);
             self.signal(Signal::NothingCaptured {
@@ -3278,6 +3414,7 @@ impl Machine {
             seconds,
             pressed: at,
             root: self.clips_root(),
+            spares: self.spares(),
             encoder,
             settings,
         };
@@ -3355,10 +3492,40 @@ impl Machine {
         self.on_saved(request, game, result);
     }
 
+    /// The shell answered an [`Effect::Screenshot`].
+    fn on_screenshot(&mut self, result: Result<(PathBuf, Game), String>) {
+        match result {
+            Ok((file, game)) => self.notice(OverlayEvent::Screenshot {
+                game: game.name,
+                file: file.display().to_string(),
+            }),
+            Err(error) => {
+                self.signal(Signal::ScreenshotFailed(error));
+                self.cue(cue::FAILED);
+            }
+        }
+    }
+
+    /// Where a clip goes that the clips root does not take, in order.
+    fn spares(&self) -> [PathBuf; 2] {
+        let env = &self.env;
+        [env.default_clips_root.clone(), env.last_clips_root.clone()]
+    }
+
     fn on_saved(&mut self, request: Option<RequestId>, game: &str, result: Result<Saved, Failure>) {
         let response = match result {
             Ok(saved) => {
-                self.cue(cue::SAVED);
+                // A clip its own folder did not take is in a spare one, which Clips does
+                // not show: the card says so in the game's place, and it is heard.
+                let holds = Path::new(&saved.path).ancestors().nth(3);
+                let spare = self.spares().into_iter().find(|s| holds == Some(s));
+                let game = if let Some(spare) = spare.filter(|s| *s != self.clips_root()) {
+                    self.cue(cue::WARN);
+                    short_name(&spare)
+                } else {
+                    self.cue(cue::SAVED);
+                    game.to_owned()
+                };
                 // The new clip joins the library (the Clips tab lands it).
                 self.library.scan(self.now, &mut self.out);
                 self.overlay(OverlayEvent::Saved {
@@ -3369,8 +3536,11 @@ impl Machine {
                         .display()
                         .to_string(),
                     clip: saved.path.clone(),
-                    game: game.to_owned(),
+                    game,
                 });
+                if self.config.save.copy {
+                    self.out.push(Effect::CopyFile(PathBuf::from(&saved.path)));
+                }
                 self.last_save = Some(saved.clone());
                 Response::Saved(saved)
             }
@@ -3438,6 +3608,10 @@ impl Machine {
             let waited = self.now.saturating_since(since);
             self.schedule_release(self.kept_for().saturating_sub(waited));
         }
+        if old.look != self.config.look {
+            let look = Box::new(self.config.look.clone());
+            self.out.push(Effect::Look(look));
+        }
         if old.overlay != self.config.overlay || old.motion != self.config.motion {
             self.overlay_settings();
             // A new overlay thread (turned back on) starts without the HUD.
@@ -3501,6 +3675,7 @@ impl Machine {
         let configured = [
             (HotkeyAction::Save, h.save.clone()),
             (HotkeyAction::SaveSecondary, h.save_secondary.clone()),
+            (HotkeyAction::Screenshot, h.screenshot.clone()),
             (HotkeyAction::Retarget, h.retarget.clone()),
             (HotkeyAction::Marker, h.marker.clone()),
             (HotkeyAction::NextScene, h.next_scene.clone()),
@@ -3541,9 +3716,39 @@ impl Machine {
         }
         self.hotkeys = statuses;
         self.hotkey_problems = problems;
-        self.wanted_hotkeys.clone_from(&wanted);
+        self.wanted_hotkeys = wanted;
+        self.ask_hotkeys();
+    }
+
+    /// The keys to hold: all, but for the save keys while they are lent.
+    fn held_hotkeys(&self) -> Vec<(HotkeyAction, Hotkey)> {
+        let lent = self.lent.is_some();
+        let held = |(action, _): &&(HotkeyAction, Hotkey)| !lent || *action != HotkeyAction::Save;
+        self.wanted_hotkeys.iter().filter(held).cloned().collect()
+    }
+
+    fn ask_hotkeys(&mut self) {
         self.hotkeys_asked = self.now;
-        self.out.push(Effect::RegisterHotkeys(wanted));
+        let held = self.held_hotkeys();
+        self.out.push(Effect::RegisterHotkeys(held));
+    }
+
+    /// The save keys go to the app's window for a while.
+    fn lend_keys(&mut self, id: RequestId) {
+        if self.lent.replace(self.now + LENT).is_none() {
+            self.ask_hotkeys();
+        }
+        self.reply(Some(id), Response::Done);
+    }
+
+    /// They come back once no one asks for them, or at once as another window comes to
+    /// the front: a press there is a save.
+    fn take_keys_back(&mut self, front: Option<&Window>) {
+        let app = front.is_some_and(|w| w.facts.exe.eq_ignore_ascii_case(APP));
+        if self.lent.is_some_and(|until| !app || self.now >= until) {
+            self.lent = None;
+            self.ask_hotkeys();
+        }
     }
 
     /// Asks for the keys again while another program holds one: it may be closed by
@@ -3553,14 +3758,12 @@ impl Machine {
         if self.hotkey_problems.iter().any(taken)
             && self.now.saturating_since(self.hotkeys_asked) >= HOTKEY_RETRY
         {
-            self.hotkeys_asked = self.now;
-            let wanted = self.wanted_hotkeys.clone();
-            self.out.push(Effect::RegisterHotkeys(wanted));
+            self.ask_hotkeys();
         }
     }
 
     fn on_hotkeys_granted(&mut self, granted: &[bool]) {
-        for ((action, hotkey), ok) in self.wanted_hotkeys.iter().zip(granted) {
+        for ((action, hotkey), ok) in self.held_hotkeys().iter().zip(granted) {
             if let Some(status) = self.hotkeys.iter_mut().find(|s| s.action == *action) {
                 status.registered = *ok;
             }

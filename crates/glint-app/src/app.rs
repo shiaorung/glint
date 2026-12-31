@@ -31,12 +31,15 @@ mod fields;
 mod intro;
 mod library;
 mod mixer;
+mod review;
 mod scenes;
 mod slides;
 mod studio_tab;
+mod welcome;
 
 pub use intro::Intro;
 pub use scenes::NameDraft;
+pub use welcome::Tour;
 mod search;
 mod system;
 
@@ -164,6 +167,8 @@ pub enum Msg {
     Levels(Vec<glint_core::ipc::SourceLevel>),
     /// A game's reference frame was read (`None`: there is none).
     Reference(String, Option<Picture>),
+    /// A picker could not be shown, or what it gave cannot be used.
+    PickFailed,
     /// The folder picker closed with a choice, or without.
     FolderPicked(Option<String>),
     /// The image picker closed with a file, or without.
@@ -231,8 +236,8 @@ pub enum Msg {
     Presets(Box<glint_core::presets::Presets>),
     /// Whether a webhook address is stored.
     Webhook(bool),
-    /// This file went on the clipboard, or not.
-    Copied(std::path::PathBuf, bool),
+    /// These files went on the clipboard, or not.
+    Copied(Vec<std::path::PathBuf>, bool),
     /// A clip's edits were kept beside it, or could not be.
     EditsSaved {
         /// The clip.
@@ -253,6 +258,8 @@ pub enum Msg {
     ExePicked(Pick, Option<String>),
     /// Whether Glint starts with Windows, as the registry says (`None`: not known).
     Startup(Option<bool>),
+    /// What this PC is made of.
+    Pc(crate::advice::Pc),
     /// The update check found a newer version, or none.
     Newer(Option<String>),
     /// A webhook address was taken from the clipboard, or the clipboard held none.
@@ -415,6 +422,8 @@ pub enum Cmd {
     SetOverlay(Box<OverlaySettings>),
     /// First run is over; remember it.
     FirstRunDone,
+    /// Find out what this PC is made of, and say so with [`Msg::Pc`].
+    LookAtPc,
     /// Resolve these library games' names and icons, each answered with
     /// [`Msg::Identified`].
     Identify(Vec<crate::identities::Pair>),
@@ -462,8 +471,11 @@ pub enum Cmd {
     },
     /// Ask Credential Manager whether a webhook address is stored ([`Msg::Webhook`]).
     LoadWebhook,
-    /// Put a file on the clipboard, to paste as a file ([`Msg::Copied`]).
-    CopyFile(std::path::PathBuf),
+    /// Put files on the clipboard, to paste as files ([`Msg::Copied`]).
+    CopyFiles(Vec<std::path::PathBuf>),
+    /// Hand files to the pointer, to be dropped on another window as copies. The
+    /// originals stay.
+    DragFiles(Vec<std::path::PathBuf>),
     /// Show a file in Explorer.
     Reveal(std::path::PathBuf),
     /// Send a clip's render to the stored webhook ([`Msg::Sent`]).
@@ -507,6 +519,10 @@ pub mod cue {
     pub const MARKER: &str = "marker";
     /// Something did not happen (an export failed).
     pub const FAILED: &str = "failed";
+    /// The save keys were pressed.
+    pub const PRESS: &str = "press";
+    /// A clip was saved.
+    pub const SAVED: &str = "saved";
     /// The intro's glint pulses.
     pub const INTRO: &str = glint_ui::motions::INTRO_CUE;
 }
@@ -514,12 +530,20 @@ pub mod cue {
 /// The first-run steps, done by doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FirstRun {
+    /// What Glint does.
+    Hello,
+    /// A few questions.
+    Ask,
+    /// The settings recommended from the answers and the PC.
+    Advice,
     /// Press the key combination to save clips with.
     Hotkey,
     /// Keep or pick the clips folder.
     Folder,
     /// Start with Windows, or not.
     Startup,
+    /// How it is used.
+    Guide,
 }
 
 /// Studio's chooser: the games it offers to edit, in order, and the rows a line
@@ -648,10 +672,18 @@ pub struct App {
     /// The text runs the frames before shaped, by what each was shaped from:
     /// a memo, so a still page does not shape its words each frame.
     pub(crate) runs: crate::view::Runs,
+    /// The fonts this PC has for the app's words, by name, Glint's own first.
+    pub faces: Vec<&'static str>,
+    /// The theme's colors, on their way when another is chosen.
+    worn: crate::worn::Worn,
     /// Image sources' first frames, by path (`None`: loading, or unreadable).
     pub images: std::collections::BTreeMap<String, Option<Picture>>,
     /// First run, while it lasts.
     pub first_run: Option<FirstRun>,
+    /// What it holds beside its step.
+    pub tour: Tour,
+    /// What this PC is made of, once it was looked at.
+    pub pc: crate::advice::Pc,
     /// When the current first-run step began.
     pub step_at: Timestamp,
     /// The save hotkey shown (and chosen during first run).
@@ -729,8 +761,11 @@ pub struct App {
     pub pointer: (f64, f64),
     /// The pointer as a light on the glass: it comes and goes with it.
     pub hand: glint_ui::hand::Hand,
-    /// The modifier keys held: Shift turns a source freely.
+    /// The modifier keys held: Shift turns a source freely, and with Ctrl it picks
+    /// several clips.
     pub held: Mods,
+    /// The card pressed, until it is let go or dragged.
+    grab: Option<Grab>,
     /// The control under the pointer, if it can act: what is lit and
     /// lifted. `Target::None` over a disabled one, which takes no hover.
     pub hover: Target,
@@ -779,6 +814,11 @@ pub struct App {
     /// shell's reading, so a clip's opening is stamped without the app reading a
     /// clock. `None` until the shell gives one.
     pub wall: Option<(Timestamp, i64)>,
+    /// Clips saved after this were not under review yet, ms since 1970 UTC; `None`
+    /// before the first.
+    pub reviewed_ms: Option<i64>,
+    /// A review to show once the service has said what there is.
+    review: Option<review::Due>,
     /// The Island as the library's search: how grown it is, on the
     /// search's spring, toward [`App::seek_shows`].
     pub seek: crate::reveal::Reveal,
@@ -984,8 +1024,12 @@ impl App {
             reference: None,
             overlay_drawn: crate::view::Drawn::default(),
             runs: crate::view::Runs::default(),
+            faces: vec![glint_ui::text::FAMILY],
+            worn: crate::worn::Worn::default(),
             images: std::collections::BTreeMap::new(),
-            first_run: first_run.then_some(FirstRun::Hotkey),
+            first_run: first_run.then_some(FirstRun::Hello),
+            tour: Tour::new(&Config::default()),
+            pc: crate::advice::Pc::default(),
             step_at: now,
             hotkey: "Alt+F10".into(),
             folder: String::new(),
@@ -1021,6 +1065,7 @@ impl App {
             pointer: (0.0, 0.0),
             hand: glint_ui::hand::Hand::default(),
             held: Mods::default(),
+            grab: None,
             hover: Target::None,
             under: Target::None,
             scroll_seen: None,
@@ -1040,6 +1085,8 @@ impl App {
             opened_from: None,
             arranger: crate::arrange::Arranger::default(),
             wall: None,
+            reviewed_ms: None,
+            review: None,
             seek: crate::reveal::Reveal::default(),
             theme: glint_core::tokens::Theme::Dark,
             seek_open: false,
@@ -1851,7 +1898,7 @@ impl App {
             || self.applied.is_some_and(|(_, t)| since(t) < rare)
             || self.magnet.moving(now)
             || self.guides.moving(now)
-            || self.first_run.is_some() && since(self.step_at) < rare
+            || self.welcome_moving(tokens, now)
             || self.studio.dragging()
             || self.scene_pill.moving(tokens, now)
             || self.tab == Tab::System && self.page_pill.moving(tokens, now)
@@ -1867,7 +1914,8 @@ impl App {
             || self.ring.moving(now)
             || self.coasts.moving(now)
             || self.tab == Tab::System && crate::system_view::arriving(self, now, tokens)
-            || self.tab == Tab::System && self.segmented.moving(tokens, now)
+            || (self.tab == Tab::System || self.first_run.is_some())
+                && self.segmented.moving(tokens, now)
             || self.clips.animating()
             || self.playback.transport.playing
             || self.opening
@@ -1885,9 +1933,27 @@ impl App {
             || self.seek.moving(now)
             || self.island.animating(tokens, now)
             || self.tooltip.animating(now, tokens)
+            || self.worn.moving()
             || self.tab == Tab::Studio && self.sources.moving(now)
             || self.slides_fading(now)
             || self.tab == Tab::Studio && self.frost.is_some_and(|t| !t.is_done(now))
+    }
+
+    /// The colors `tokens`, those shown now, are to wear at `now`: the theme's, or on
+    /// the way to them. `None` when they are in them.
+    pub fn colors(
+        &mut self,
+        tokens: &Tokens,
+        now: Timestamp,
+    ) -> Option<glint_core::tokens::Themed> {
+        let theme = self.tour.wears().unwrap_or(self.config.look.theme);
+        self.worn.frame(theme, self.reduced, tokens, now)
+    }
+
+    /// Words are drawn in other fonts from now on; `faces` are those offered.
+    pub fn fonts_changed(&mut self, faces: &[&'static str]) {
+        self.faces = faces.to_vec();
+        self.runs.clear();
     }
 
     /// Once a frame, before drawing: playback stops at the end, finished motion is
@@ -1905,6 +1971,7 @@ impl App {
             self.sky_at = None;
         }
         let mut out = self.intro_tick(now, tokens);
+        out.extend(self.welcome_frame(now, tokens));
         out.extend(self.want_slides(now));
         if let Some((id, fit)) = self.scrub.due(now, tokens)
             && let Some(video) = path_of(std::path::Path::new(&self.clips.index.root), &id)
@@ -2049,15 +2116,70 @@ impl App {
 
     /// A clip's file put on the clipboard (`CardCopy`, `ClipCopy`), its cue coming
     /// once it is there, or shown in Explorer; nothing without a file.
-    fn file_cmds(&mut self, target: Target, path: Option<std::path::PathBuf>) -> Vec<Cmd> {
-        let Some(path) = path else {
+    fn file_cmds(&mut self, target: Target, id: Option<glint_core::library::ClipId>) -> Vec<Cmd> {
+        let Some(id) = id else {
             return Vec::new();
         };
         if matches!(target, Target::CardCopy(_) | Target::ClipCopy) {
-            self.copying = true;
-            return vec![Cmd::CopyFile(path)];
+            let paths = self.acting_paths(&id);
+            self.copying = !paths.is_empty();
+            return if paths.is_empty() {
+                Vec::new()
+            } else {
+                vec![Cmd::CopyFiles(paths)]
+            };
         }
-        vec![Cmd::Reveal(path), Cmd::Cue(cue::SELECT)]
+        let path = self.clip_path(&id).into_iter();
+        path.flat_map(|path| [Cmd::Reveal(path), Cmd::Cue(cue::SELECT)])
+            .collect()
+    }
+
+    /// The files of the clips an act on `id` is for.
+    fn acting_paths(&self, id: &str) -> Vec<std::path::PathBuf> {
+        let ids = self.clips.acting(id);
+        ids.iter().filter_map(|id| self.clip_path(id)).collect()
+    }
+
+    /// The card of clip `i` pressed. With Ctrl or Shift it is picked, or no longer;
+    /// without, it opens once let go. Moved with the button down, it is dragged out.
+    fn card_pressed(&mut self, i: usize) -> Vec<Cmd> {
+        let dos = self.clips.commit();
+        let mut out = self.run(dos);
+        let Some(id) = self.clips.index.entries.get(i).map(|e| e.id.clone()) else {
+            return out;
+        };
+        let picks = self.held.ctrl || self.held.shift;
+        if picks {
+            self.clips.pick(&id, self.held.shift);
+            out.push(Cmd::Cue(cue::SELECT));
+        }
+        self.grab = Some(Grab {
+            id,
+            at: self.pointer,
+            opens: !picks,
+        });
+        out
+    }
+
+    /// The hand moved with a card held: far enough, its file goes with the pointer,
+    /// and those of the clips picked with it.
+    fn card_dragged(&mut self, tokens: &Tokens) -> Option<Vec<Cmd>> {
+        let at = self.grab.as_ref()?.at;
+        if (self.pointer.0 - at.0).hypot(self.pointer.1 - at.1) < tokens.layout.drag {
+            return None;
+        }
+        let grab = self.grab.take()?;
+        self.pressed = None;
+        let paths = self.acting_paths(&grab.id);
+        (!paths.is_empty()).then(|| vec![Cmd::DragFiles(paths)])
+    }
+
+    /// The card let go where it was pressed, if letting it go opens it.
+    fn card_let_go(&mut self, layout: &Layout) -> Option<Target> {
+        let grab = self.grab.take().filter(|g| g.opens)?;
+        let target = layout.hit(self.pointer.0, self.pointer.1);
+        let Target::Card(i) = target else { return None };
+        (self.clips.index.entries.get(i)?.id == grab.id).then_some(target)
     }
 
     /// Carries out what the Clips tab asked for.
@@ -2358,23 +2480,41 @@ impl App {
                 Vec::new()
             }
             Target::CardStar(i) => match self.clips.index.entries.get(i).map(|e| e.id.clone()) {
+                Some(id) if self.clips.reviewing() => {
+                    // Starred is kept: one already so stays so.
+                    let ids = self.clips.acting(&id);
+                    let starred = |id| self.clips.entry(id).is_some_and(|e| e.favorite);
+                    let dos = if ids.iter().all(|id| starred(id)) {
+                        vec![Do::Cue(cue::SELECT)]
+                    } else {
+                        self.clips.toggle_star(&id)
+                    };
+                    self.decide(&ids, now, layout, tokens);
+                    dos
+                }
                 Some(id) => self.clips.toggle_star(&id),
                 None => Vec::new(),
             },
+            Target::CardKeep(i) => {
+                if let Some(id) = self.clips.index.entries.get(i).map(|e| e.id.clone()) {
+                    let ids = self.clips.acting(&id);
+                    self.decide(&ids, now, layout, tokens);
+                }
+                vec![Do::Cue(cue::SELECT)]
+            }
+            Target::ReviewEnd => {
+                self.refiltered(now, layout, tokens, |clips| clips.query.among = None);
+                vec![Do::Cue(cue::SELECT)]
+            }
             // The file on the clipboard, or shown in Explorer.
             Target::CardCopy(i) | Target::CardReveal(i) => {
-                let path = self
-                    .clips
-                    .index
-                    .entries
-                    .get(i)
-                    .and_then(|e| self.clip_path(&e.id));
-                out.extend(self.file_cmds(target, path));
+                let id = self.clips.index.entries.get(i).map(|e| e.id.clone());
+                out.extend(self.file_cmds(target, id));
                 Vec::new()
             }
             Target::ClipCopy | Target::ClipReveal => {
-                let path = self.opened_entry().and_then(|e| self.clip_path(&e.id));
-                out.extend(self.file_cmds(target, path));
+                let id = self.opened_entry().map(|e| e.id);
+                out.extend(self.file_cmds(target, id));
                 Vec::new()
             }
             Target::CardTrash(i) => match self.clips.index.entries.get(i).map(|e| e.id.clone()) {
@@ -2382,19 +2522,28 @@ impl App {
                     // The cards after it close up, and the names with them.
                     let (cards, names) = self.shown(layout);
                     self.clips.glide_from(&cards, &names, now);
-                    self.clips.delete(&id, card(i), now)
+                    let ids = self.clips.acting(&id);
+                    let dos = self.clips.delete(&id, &cards, now);
+                    self.clips.decided(&ids);
+                    dos
                 }
                 None => Vec::new(),
             },
-            // The title is typed on the card itself.
-            Target::CardRename(i) => match self.clips.index.entries.get(i).map(|e| e.id.clone()) {
-                Some(id) => {
-                    self.clips.choose(&id, false);
-                    self.clips.type_in(Field::Title);
-                    vec![Do::Cue(cue::SELECT)]
+            // The title is typed on the card itself, as a tag is.
+            Target::CardRename(i) | Target::CardTag(i) => {
+                match self.clips.index.entries.get(i).map(|e| e.id.clone()) {
+                    Some(id) => {
+                        self.clips.choose(&id, false);
+                        self.clips.type_in(if matches!(target, Target::CardTag(_)) {
+                            Field::Tag
+                        } else {
+                            Field::Title
+                        });
+                        vec![Do::Cue(cue::SELECT)]
+                    }
+                    None => Vec::new(),
                 }
-                None => Vec::new(),
-            },
+            }
             // Open, with where it goes to be chosen: the export panel is open.
             Target::CardShare(i) => {
                 let from = card(i).unwrap_or_default();
@@ -2491,7 +2640,7 @@ impl App {
                     out.push(Cmd::Player(Playing::Close));
                     self.player_frame = None;
                     self.drop_editor();
-                    self.clips.delete(&e.id, None, now)
+                    self.clips.delete(&e.id, &[], now)
                 }
                 None => Vec::new(),
             },
@@ -2656,7 +2805,15 @@ impl App {
                     Key::Up => Way::Up,
                     _ => Way::Down,
                 };
+                let from = self.clips.selected.clone();
                 let dos = self.clips.select_toward(way, layout.clips.columns);
+                // With Shift, what it passes is picked.
+                if mods.shift {
+                    let to = self.clips.selected.clone();
+                    self.clips.picked.extend(from.into_iter().chain(to));
+                } else {
+                    self.clips.picked.clear();
+                }
                 // The keyboard's ring on a card goes with the selection, so the
                 // card it rings is the one F, Delete and F2 act on.
                 if matches!(self.focus, Some(Target::Card(_)))
@@ -2689,6 +2846,10 @@ impl App {
                 Some(i) => return self.clips_target(Target::CardStar(i), now, layout, tokens),
                 None => Vec::new(),
             },
+            Key::Letter('K') if self.clips.reviewing() => match selected {
+                Some(i) => return self.clips_target(Target::CardKeep(i), now, layout, tokens),
+                None => Vec::new(),
+            },
             Key::Delete => match selected {
                 Some(i) => return self.clips_target(Target::CardTrash(i), now, layout, tokens),
                 None => Vec::new(),
@@ -2697,13 +2858,21 @@ impl App {
                 Some(i) => return self.clips_target(Target::CardRename(i), now, layout, tokens),
                 None => Vec::new(),
             },
+            Key::Letter('T') => match selected {
+                Some(i) => return self.clips_target(Target::CardTag(i), now, layout, tokens),
+                None => Vec::new(),
+            },
             // Pressed again as a clip leaves, it was meant for the clip.
             Key::Escape if self.clips.opened.is_some() => Vec::new(),
             Key::Escape => {
-                if self.clips.query.text.is_empty() {
-                    self.clips.selected = None;
-                } else {
+                if !self.clips.picked.is_empty() {
+                    self.clips.picked.clear();
+                } else if !self.clips.query.text.is_empty() {
                     self.refiltered(now, layout, tokens, |clips| clips.query.text.clear());
+                } else if self.clips.reviewing() {
+                    return self.clips_target(Target::ReviewEnd, now, layout, tokens);
+                } else {
+                    self.clips.selected = None;
                 }
                 Vec::new()
             }
@@ -2721,6 +2890,11 @@ impl App {
         tokens: &Tokens,
     ) -> Vec<Cmd> {
         let keys = matches!(msg, Msg::Key(..));
+        // What is done in the guide's copy of Glint is done there.
+        let (heard, taken) = self.guide_hears(&msg, now, layout, tokens);
+        if taken {
+            return heard;
+        }
         // The pointer finds what it is over itself; anything else may move the
         // cards under it.
         let pointing = matches!(msg, Msg::Pointer(..) | Msg::PointerLeft);
@@ -2735,7 +2909,8 @@ impl App {
         let dragged = self.held_control().is_some();
         let on_balance = |app: &Self| matches!(app.pressed, Some(Target::Balance(_)));
         let balance = on_balance(self).then(|| self.selected_strip()).flatten();
-        let mut cmds = self.handle(msg, now, layout, tokens);
+        let mut cmds = heard;
+        cmds.extend(self.handle(msg, now, layout, tokens));
         // A balance still held as its popover closed (Escape, a scroll) is written
         // where it is: let go later, there is no strip to write.
         if let Some((_, source, _)) = balance
@@ -2840,13 +3015,17 @@ impl App {
         // What opened comes, what closed goes.
         self.watch_presence(now, tokens, keys);
         let chosen = self.clips.selected.as_deref();
-        crate::keyed::choose(&mut self.marked, chosen, now, tokens, keys, self.reduced);
+        let marked: Vec<&str> = (self.clips.picked.iter().map(String::as_str))
+            .chain(chosen)
+            .collect();
+        crate::keyed::choose(&mut self.marked, &marked, now, tokens, keys, self.reduced);
         // The lens rides the card under the hand rather than the chosen one, and the
         // chosen one only when the keys chose it.
         let lensed = self.clips.lensed.as_deref();
         let lens = chosen
             .filter(|c| lensed.is_none_or(|l| l == *c))
             .filter(|_| self.clips.keyed);
+        let lens = lens.as_slice();
         crate::keyed::choose(&mut self.chosen_lens, lens, now, tokens, keys, self.reduced);
         self.lens_with_hand(now, tokens);
         self.light_card(now, tokens);
@@ -2918,7 +3097,15 @@ impl App {
             }
         }
         // A segmented control's choice changed, however: its drop sets off.
-        if self.tab == Tab::System {
+        if let Some(l) = layout.welcome.as_ref().filter(|_| self.first_run.is_some()) {
+            for parts in &l.parts {
+                let Some((key, _)) = parts.first() else {
+                    continue;
+                };
+                let on = parts.iter().position(|(t, _)| self.chosen_in_welcome(*t));
+                self.segmented.watch(*key, on, now, tokens, self.reduced);
+            }
+        } else if self.tab == Tab::System {
             for parts in &layout.system.segments {
                 let Some((key, _)) = parts.first() else {
                     continue;
@@ -3010,7 +3197,7 @@ impl App {
     /// (out of the way while its source is carried), the selected source's box and
     /// the one a press would take; a strip's exact gain; the tip; the settings page;
     /// the toast; a first-run step.
-    fn opened(&self) -> [Option<crate::presence::Open>; 14] {
+    fn opened(&self) -> [Option<crate::presence::Open>; 15] {
         use crate::presence::Open;
         let selected = self.studio.selected;
         [
@@ -3032,7 +3219,11 @@ impl App {
             self.tooltip.tip().map(Open::Tip),
             Some(Open::Page(self.system.page)),
             self.clips.toast.as_ref().map(|t| Open::Toast(t.at)),
-            self.first_run.map(Open::Step),
+            self.first_run.map(|step| {
+                let asked = step == FirstRun::Ask;
+                Open::Step(step, if asked { self.tour.question } else { 0 })
+            }),
+            self.tour.walk.as_ref().map(|w| Open::Words(w.at)),
         ]
     }
 
@@ -3073,7 +3264,7 @@ impl App {
     }
 
     fn handle(&mut self, msg: Msg, now: Timestamp, layout: &Layout, tokens: &Tokens) -> Vec<Cmd> {
-        if self.intro.is_some() && self.intro_takes(&msg, now, tokens) {
+        if self.intro_takes(&msg, now) {
             return Vec::new();
         }
         match msg {
@@ -3114,6 +3305,9 @@ impl App {
                 }
                 if let (true, Target::Sorted(i)) = (self.arranger.open, self.hover) {
                     self.arranger.at = i;
+                }
+                if let Some(cmds) = self.card_dragged(tokens) {
+                    return cmds;
                 }
                 if self.tab == Tab::Clips
                     && let Some(pressed) = self.pressed
@@ -3300,6 +3494,9 @@ impl App {
                 let mut out: Vec<Cmd> = games.map(Cmd::Identify).into_iter().collect();
                 // Read anew, its drive may be back.
                 out.extend(self.read_again());
+                if self.review.is_some() {
+                    out.extend(self.review_now(now, layout, tokens));
+                }
                 out
             }
             Msg::Thumb(key, picture) => {
@@ -3339,12 +3536,17 @@ impl App {
                 self.webhook = stored;
                 Vec::new()
             }
-            Msg::Copied(path, done) => self.copied(&path, done, now),
+            Msg::Copied(paths, done) => self.copied(&paths, done, now),
             Msg::EditsSaved { id, saved } => self.edits_saved(&id, saved, now),
             Msg::Sent { clip, path, sent } => self.sent(&clip, &path, sent, now),
             Msg::ExePicked(pick, path) => self.exe_picked(pick, path.as_deref()),
             Msg::Startup(on) => {
                 self.system.startup = on;
+                Vec::new()
+            }
+            Msg::Pc(pc) => {
+                self.pc = pc;
+                self.advise();
                 Vec::new()
             }
             Msg::Newer(version) => {
@@ -3402,7 +3604,14 @@ impl App {
                 self.tooltip.point(None, now, tokens);
                 Vec::new()
             }
-            Msg::Release => self.released(now),
+            Msg::Release => {
+                let card = self.card_let_go(layout);
+                let mut out = self.released(now);
+                if let Some(card) = card {
+                    out.extend(self.activate(card, now, layout, tokens));
+                }
+                out
+            }
             Msg::Key(key, mods) => {
                 self.tooltip.hush(now, tokens);
                 self.controls.wake(now, tokens);
@@ -3445,16 +3654,18 @@ impl App {
                 self.told = true;
                 // The welcome's keys were refused once they were chosen: it is back
                 // at them.
-                let past = self.first_run.is_some_and(|s| s != FirstRun::Hotkey);
-                if past && self.save_keys_taken() {
+                if self.past_keys() && self.save_keys_taken() {
                     self.first_run = Some(FirstRun::Hotkey);
                     self.step_at = now;
                     out.push(Cmd::Cue(cue::FAILED));
                 }
+                self.advise();
                 let dos = self.clips.revision(revision);
+                out.extend(self.review_told(!dos.is_empty(), now, layout, tokens));
                 out.extend(self.run(dos));
                 out.extend(self.keep_drafts(now));
                 out.extend(self.follow());
+                out.extend(self.borrow_keys(now));
                 out
             }
             Msg::Profiles(profiles) => {
@@ -3558,6 +3769,7 @@ impl App {
                 }
                 Vec::new()
             }
+            Msg::PickFailed => vec![Cmd::Cue(cue::FAILED)],
             Msg::FolderPicked(folder) => {
                 let mut out = Vec::new();
                 // Closed without a choice, first run waits where it was.
@@ -3603,6 +3815,7 @@ impl App {
     /// written once.
     fn released(&mut self, now: Timestamp) -> Vec<Cmd> {
         self.touch.up(now);
+        self.grab = None;
         let slider = matches!(
             self.pressed,
             Some(Target::Opacity(_) | Target::Shade(..) | Target::Hue(_))
@@ -3662,36 +3875,6 @@ impl App {
                 Cmd::LoadImage(path)
             })
             .collect()
-    }
-
-    /// The welcome's steps, in order. Starting with Windows is offered where Windows
-    /// says that Glint does not.
-    pub(crate) fn steps(&self) -> &'static [FirstRun] {
-        const STEPS: [FirstRun; 3] = [FirstRun::Hotkey, FirstRun::Folder, FirstRun::Startup];
-        let offered =
-            self.first_run == Some(FirstRun::Startup) || self.system.startup == Some(false);
-        if offered { &STEPS } else { &STEPS[..2] }
-    }
-
-    /// The welcome goes on to its next step, or is over.
-    fn step_on(&mut self, now: Timestamp) -> Vec<Cmd> {
-        let steps = self.steps().iter().copied();
-        self.first_run = steps.skip_while(|s| Some(*s) != self.first_run).nth(1);
-        self.step_at = now;
-        if self.first_run.is_none() {
-            vec![Cmd::FirstRunDone]
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// The welcome's folder is kept as it shows.
-    fn keep_folder(&mut self, now: Timestamp) -> Vec<Cmd> {
-        let mut out = self.step_on(now);
-        if self.first_run.is_some() {
-            out.push(Cmd::Cue(cue::CONFIRM));
-        }
-        out
     }
 
     fn press(&mut self, now: Timestamp, layout: &Layout, tokens: &Tokens) -> Vec<Cmd> {
@@ -3786,6 +3969,16 @@ impl App {
         // And the interact keys.
         if target != Target::InteractKeys {
             self.system.holding = None;
+        }
+        // The ground lets go of those picked, as Explorer's does.
+        if target == Target::None {
+            self.clips.picked.clear();
+        }
+        if let Target::Card(i) = target
+            && self.library_shown()
+        {
+            out.extend(self.card_pressed(i));
+            return out;
         }
         out.extend(self.activate(target, now, layout, tokens));
         out
@@ -4027,6 +4220,9 @@ impl App {
             }
             _ => {}
         }
+        if let Some(cmds) = self.welcome_target(target, now, tokens) {
+            return cmds;
+        }
         if self.tab == Tab::Clips && self.first_run.is_none() {
             return self.clips_target(target, now, layout, tokens);
         }
@@ -4096,12 +4292,6 @@ impl App {
                 }
             }
             Target::Folder => vec![Cmd::PickFolder],
-            Target::Confirm => match self.first_run {
-                Some(FirstRun::Hotkey) => self.confirm_hotkey(now),
-                Some(FirstRun::Folder) => self.keep_folder(now),
-                Some(FirstRun::Startup) => self.step_on(now),
-                None => Vec::new(),
-            },
             Target::Startup => system::turn_startup(self.system.startup),
             _ => Vec::new(),
         }
@@ -4110,6 +4300,9 @@ impl App {
     /// The window moved: the press that moves it is the first of no double click.
     pub fn window_moved(&mut self) {
         self.strip_press = None;
+        if let Some(walk) = &mut self.tour.walk {
+            walk.practice.app.window_moved();
+        }
     }
 
     /// The strip along the window's top, pressed: the window moves with the hand;
@@ -4367,33 +4560,8 @@ impl App {
         if self.tab == Tab::Studio && self.popover.is_some() && !mods.ctrl {
             return self.popover_key(key, mods, now, layout, tokens);
         }
-        if self.first_run == Some(FirstRun::Hotkey) {
-            match key {
-                Key::Enter if self.save_keys_taken() => return vec![Cmd::Cue(cue::FAILED)],
-                Key::Enter => return self.confirm_hotkey(now),
-                Key::Escape => return Vec::new(),
-                _ => {
-                    if let Some(text) = Self::as_hotkey(key, mods) {
-                        self.hotkey = text;
-                        return vec![Cmd::Cue(cue::SELECT)];
-                    }
-                    return Vec::new();
-                }
-            }
-        }
-        if self.first_run == Some(FirstRun::Folder) {
-            return match key {
-                Key::Enter => self.keep_folder(now),
-                Key::Letter('O') if mods.ctrl => vec![Cmd::PickFolder],
-                _ => Vec::new(),
-            };
-        }
-        if self.first_run == Some(FirstRun::Startup) {
-            return match key {
-                Key::Enter => self.step_on(now),
-                Key::Space => self.activate(Target::Startup, now, layout, tokens),
-                _ => Vec::new(),
-            };
+        if let Some(step) = self.first_run {
+            return self.welcome_key(step, key, mods, now, layout, tokens);
         }
         if self.tab == Tab::Clips && mods.ctrl && self.clips.field.is_none() {
             if self.clips.showing().is_some()
@@ -4405,6 +4573,14 @@ impl App {
                 Key::Letter('Z') if !mods.shift => {
                     let dos = self.clips.undo();
                     return self.run(dos);
+                }
+                Key::Letter('A') if self.library_shown() => {
+                    self.clips.pick_all();
+                    return Vec::new();
+                }
+                Key::Letter('C') if self.library_shown() => {
+                    let selected = self.clips.selected.clone();
+                    return self.file_cmds(Target::CardCopy(0), selected);
                 }
                 _ => {}
             }
@@ -4449,6 +4625,17 @@ impl App {
         }
         self.studio_key(key, mods, now, layout, tokens)
     }
+}
+
+/// A card held down.
+#[derive(Clone, Debug)]
+struct Grab {
+    /// Its clip.
+    id: glint_core::library::ClipId,
+    /// Where it was pressed.
+    at: (f64, f64),
+    /// Let go there, it opens.
+    opens: bool,
 }
 
 /// How long a tab wipe lasts: one common beat fraction, faster from the keyboard.
@@ -4530,10 +4717,11 @@ impl Knob {
 
 /// The overlay events the card lists (`glint_core::events::NAMES`): a save's own
 /// first, then capture's, then sound and trouble.
-pub const OVERLAY_EVENTS: [&str; 15] = [
+pub const OVERLAY_EVENTS: [&str; 16] = [
     "pressed",
     "saved",
     "failed",
+    "screenshot",
     "armed",
     "retarget",
     "wrong_target",

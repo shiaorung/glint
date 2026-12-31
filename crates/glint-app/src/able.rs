@@ -116,6 +116,7 @@ pub fn can(app: &App, target: Target) -> bool {
         }
         Target::RemoveScene => crate::studio_view::scene_tools_live(app)[2],
         Target::Dial(dial, _) => dial.live(&app.config),
+        Target::Length(crate::system::AFTER_LENGTH) => app.config.save.after,
         // The overlay's settings, while it is off.
         Target::Hud
         | Target::Orbit

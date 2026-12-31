@@ -139,6 +139,8 @@ impl App {
         if self.clips.query != before && self.library_shown() {
             self.clips_will_move(now, layout, tokens);
             self.clips_moved(layout.size, tokens);
+            // What was picked may no longer show, and nothing unseen is acted on.
+            self.clips.picked.clear();
         }
         out
     }

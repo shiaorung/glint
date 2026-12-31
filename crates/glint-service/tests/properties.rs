@@ -140,6 +140,7 @@ fn play(desktop: bool, buffer: u32, events: &[Event]) -> (Machine, Run) {
     config.buffer.seconds = buffer;
     let env = Env {
         default_clips_root: PathBuf::from("clips"),
+        last_clips_root: PathBuf::from("last"),
         undo: Duration::from_secs(6),
         reference_dir: PathBuf::from("reference"),
         pace: glint_overlay::preview::Pace::of(&glint_core::tokens::Tokens::builtin()),
@@ -537,6 +538,7 @@ mod deletes {
         fn new() -> Self {
             let env = Env {
                 default_clips_root: PathBuf::from("clips"),
+                last_clips_root: PathBuf::from("last"),
                 undo: UNDO,
                 reference_dir: PathBuf::from("reference"),
                 pace: glint_overlay::preview::Pace::of(&glint_core::tokens::Tokens::builtin()),
@@ -747,6 +749,7 @@ mod stars {
             config.storage.clean_after_days = DAYS;
             let env = Env {
                 default_clips_root: PathBuf::from("clips"),
+                last_clips_root: PathBuf::from("last"),
                 undo: Duration::from_secs(6),
                 reference_dir: PathBuf::from("reference"),
                 pace: glint_overlay::preview::Pace::of(&glint_core::tokens::Tokens::builtin()),

@@ -14,10 +14,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::E_ABORT;
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
-    CoUninitialize,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::UI::Shell::{
     FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOFX_EARLYFAILURE,
     FOFX_RECYCLEONDELETE, FileOperation, IFileOperation, IFileOperationProgressSink,
@@ -26,6 +23,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{HRESULT, HSTRING, PCWSTR, Ref};
 use windows_core::AsImpl;
+
+use super::open::Apartment;
 
 /// Refuses deletes the Recycle Bin cannot take.
 #[windows_core::implement(IFileOperationProgressSink)]
@@ -152,21 +151,13 @@ pub fn recycle(paths: &[PathBuf]) -> Result<(), String> {
     let paths = paths.to_vec();
     std::thread::Builder::new()
         .name("glint-recycle".into())
-        .spawn(move || run(&paths))
+        .spawn(move || {
+            let _com = Apartment::join();
+            operate(&paths)
+        })
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "the recycle thread failed".to_owned())?
-}
-
-fn run(paths: &[PathBuf]) -> Result<(), String> {
-    // SAFETY: this thread's own apartment, left at the end of the call.
-    let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-    let result = operate(paths);
-    if init.is_ok() {
-        // SAFETY: balances the successful CoInitializeEx above, on the same thread.
-        unsafe { CoUninitialize() };
-    }
-    result
 }
 
 fn operate(paths: &[PathBuf]) -> Result<(), String> {

@@ -14,8 +14,7 @@
 //!
 //! [`frame`] is the motion and [`items`] draws it; the app draws its window from
 //! them, so the lab, the motion sheet and the window show the same thing. Skipping
-//! (any key or click once the app is ready) is the app's decision: it simply stops
-//! drawing the intro.
+//! (any key or click) is the app's decision: it fades what is drawn.
 
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -941,6 +940,7 @@ impl NamedMotion for Intro {
             width: STAGE.0,
             height: STAGE.1,
             backdrop: Vec::new(),
+            insets: Vec::new(),
             fades: Vec::new(),
             items,
             sky: Sky {

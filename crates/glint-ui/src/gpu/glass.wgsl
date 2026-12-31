@@ -235,7 +235,7 @@ fn vs_item(@builtin(vertex_index) vi: u32, item: Item) -> ItemOut {
     if (kind > 9.5 && kind < 10.5) {
         pad = item.color.w + 2.0;
     }
-    if (kind > 17.5) {
+    if (kind > 17.5 && kind < 18.5) {
         pad = item.p1.z + 2.0;
     }
     let lo = item.rect.xy - vec2<f32>(pad);
@@ -357,6 +357,10 @@ fn edge(fade: vec4<f32>, y: f32) -> f32 {
 
 @fragment
 fn fs_item(in: ItemOut) -> @location(0) vec4<f32> {
+    // 19: northern lights over water.
+    if (in.p0.x > 18.5) {
+        return aurora(in);
+    }
     // 18: light along an edge and a halo past it.
     if (in.p0.x > 17.5) {
         return lit_edge(in) * edge(in.fade, in.pos.y);
@@ -379,6 +383,22 @@ fn lit_edge(in: ItemOut) -> vec4<f32> {
     // Blended as the reference blends it, over a ground of luminance p2.x.
     let a = glyph_cover((line + halo * (1.0 - line)) * in.p0.z, luma(in.color.rgb), in.p2.x);
     return vec4<f32>(in.color.rgb * a, a);
+}
+
+// The atlas's glyph `slot` (left, top, size) between its texels, at `at` of them.
+fn glyph_between(slot: vec4<f32>, at: vec2<f32>) -> f32 {
+    let i = floor(at);
+    let f = at - i;
+    var sum = 0.0;
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        let o = vec2<f32>(f32(k & 1u), f32(k >> 1u));
+        let t = i + o;
+        if (all(t >= vec2<f32>(0.0)) && all(t < slot.zw)) {
+            let w = mix(vec2<f32>(1.0) - f, f, o);
+            sum = sum + w.x * w.y * textureLoad(content, vec2<i32>(slot.xy + t), 0).r;
+        }
+    }
+    return sum;
 }
 
 fn item_color(in: ItemOut) -> vec4<f32> {
@@ -468,11 +488,13 @@ fn item_color(in: ItemOut) -> vec4<f32> {
         return in.color * a;
     }
 
-    // 7: glyph, one atlas texel per pixel (quads are pixel aligned). Its edge is
-    // corrected for the ground's luminance in p0.y, so it reads as in sRGB.
+    // 7: glyph, one atlas texel per pixel (quads are pixel aligned), or stretched p2.x
+    // times. Its edge is corrected for the ground's luminance in p0.y, so it reads as
+    // in sRGB.
     if (kind > 6.5 && kind < 7.5) {
+        let stretched = in.p2.x > 0.0;
         let local = floor(in.pos.xy - in.rect.xy);
-        if (any(local < vec2<f32>(0.0)) || any(local >= in.p1.zw)) {
+        if (!stretched && (any(local < vec2<f32>(0.0)) || any(local >= in.p1.zw))) {
             discard;
         }
         let o = in.color.a * opacity;
@@ -480,7 +502,12 @@ fn item_color(in: ItemOut) -> vec4<f32> {
             discard;
         }
         let ink = in.color.rgb / max(in.color.a, 1e-6);
-        let glyph = textureLoad(content, vec2<i32>(in.p1.xy + local), 0).r;
+        var glyph = 0.0;
+        if (stretched) {
+            glyph = glyph_between(in.p1, (in.pos.xy - in.rect.xy) / in.p2.x - vec2<f32>(0.5));
+        } else {
+            glyph = textureLoad(content, vec2<i32>(in.p1.xy + local), 0).r;
+        }
         let a = glyph_cover(glyph * o, dot(ink, vec3<f32>(0.2126, 0.7152, 0.0722)), in.p0.y);
         return vec4<f32>(ink * a, a);
     }
@@ -843,10 +870,10 @@ fn intro_color(in: ItemOut) -> vec4<f32> {
         }
         let uv = ((p - w.xy) / max(w.zw, vec2<f32>(1e-6)) - vec2<f32>(0.5)) * 2.0 / VIGNETTE_SPAN;
         let dark = g.intro_look.x * ss(g.intro_look.y, 1.0, min(length(uv), 1.0));
-        let s = in.p1.y * opacity;
-        let n = in.p1.z * opacity;
+        let s = in.p1.y;
+        let n = in.p1.z;
         let rgb = srgb_to_linear(dithered(c * (1.0 - dark), p)) * s + srgb_to_linear(g.intro_night.rgb) * n * (1.0 - s);
-        return vec4<f32>(rgb, s + n * (1.0 - s));
+        return vec4<f32>(rgb, s + n * (1.0 - s)) * opacity;
     }
 
     // 13: the mark (welcome::mark), about its middle grown by p2.z and blurred by
@@ -966,4 +993,96 @@ fn intro_color(in: ItemOut) -> vec4<f32> {
     let v = (1.0 - dist) * (1.0 - dist) * in.color.a * opacity;
     let gs = g.intro_night.rgb;
     return vec4<f32>(srgb_to_linear(min(gs + in.color.rgb * v, vec3<f32>(1.0))) - srgb_to_linear(gs), 0.0);
+}
+
+// ---- northern lights (aurora.rs, the same sums) -----------------------------------
+
+fn au_hash(p: vec2<f32>) -> f32 {
+    var q = fract(p.xyx * 0.1031);
+    q = q + vec3<f32>(dot(q, q.yzx + vec3<f32>(33.33)));
+    return fract((q.x + q.y) * q.z);
+}
+
+fn au_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return mix(
+        mix(au_hash(i), au_hash(i + vec2<f32>(1.0, 0.0)), u.x),
+        mix(au_hash(i + vec2<f32>(0.0, 1.0)), au_hash(i + vec2<f32>(1.0, 1.0)), u.x),
+        u.y,
+    );
+}
+
+// The sky `x` across and `e` over the horizon, in heights.
+fn au_sky(in: ItemOut, x: f32, e: f32, fine: f32) -> vec3<f32> {
+    let t = in.color.w;
+    let glow = in.p2.rgb;
+    let veil = in.p3.rgb;
+    let crest = in.fade.rgb;
+    let strength = in.p0.y;
+    var c = mix(in.p1.rgb * 0.62, in.color.rgb, smoothstep(0.0, 0.75, e));
+    c = c + glow * 0.16 * exp(-e * 5.0);
+    if (fine > 0.0) {
+        let p = vec2<f32>(x, e) * 46.0;
+        let cell = floor(p);
+        let h = au_hash(cell + 3.1);
+        if (h > 0.9) {
+            let at = vec2<f32>(au_hash(cell + 7.7), au_hash(cell + 19.3)) * 0.7 + 0.15;
+            let d = p - cell - at;
+            let beat = 0.55 + 0.45 * sin(t * (1.1 + 2.0 * au_hash(cell)) + h * 90.0);
+            c = c + crest * exp(-dot(d, d) * 420.0) * beat * fine * (h - 0.9) * 9.0 * smoothstep(0.02, 0.25, e);
+        }
+    }
+    for (var i = 0u; i < 3u; i = i + 1u) {
+        let f = f32(i);
+        let s = 1.7 + f * 2.37;
+        let k = 1.0 + 0.22 * f;
+        let slow = t * (0.05 + 0.014 * f);
+        let u = x + (au_noise(vec2<f32>(x * 1.1 * k + s * 3.0, slow * 1.6)) - 0.5) * 0.42;
+        let hem = 0.13 + 0.105 * f + 0.095 * sin(u * 1.75 * k + s * 1.9 + slow * 2.2)
+            + 0.04 * sin(u * 4.3 * k - s - slow * 3.4);
+        let d = e - hem;
+        let lean = u + d * 0.1 * sin(s * 4.0);
+        let ray = 0.55 * au_noise(vec2<f32>(lean * 13.0 + s * 9.0, slow * 3.0))
+            + 0.45 * au_noise(vec2<f32>(lean * 37.0 + 60.0 - s * 5.0, slow * 5.5 + 4.0));
+        let up = exp(-max(d, 0.0) / (0.13 + 0.3 * ray * ray));
+        let below = exp(min(d, 0.0) * 17.0) * 0.2;
+        let turn = 0.5 + 0.5 * sin(u * 2.3 + s * 5.1 + slow * 1.7);
+        let lit = (0.16 + 0.84 * turn * turn) * (0.5 + 0.8 * ray);
+        let hue = clamp(d / 0.42, 0.0, 1.0);
+        var v = mix(crest * 0.8, veil, smoothstep(0.0, 0.22, hue));
+        v = mix(v, glow, smoothstep(0.18, 0.95, hue));
+        c = c + v * (up * smoothstep(-0.03, 0.012, d) + below) * lit * strength * (0.44 - 0.055 * f);
+        let thread = d / 0.0055;
+        c = c + crest * exp(-thread * thread) * lit * lit * strength * 0.1 * fine;
+    }
+    return c;
+}
+
+fn aurora(in: ItemOut) -> vec4<f32> {
+    let uv = (in.pos.xy - in.rect.xy) / max(in.rect.zw, vec2<f32>(1.0));
+    let aspect = in.rect.z / max(in.rect.w, 1e-6);
+    let t = in.color.w;
+    let e = in.p0.w - uv.y;
+    let x = (uv.x - 0.5) * aspect + in.p1.w;
+    var c = vec3<f32>(0.0);
+    if (e >= 0.0) {
+        c = au_sky(in, x, e, 1.0);
+    } else {
+        let down = -e;
+        let near = clamp(down * 5.0, 0.0, 1.0);
+        let z = 0.5 / max(down, 0.0006);
+        let w = vec2<f32>((uv.x - 0.5) * aspect * z * 1.6, z * 1.6) + 200.0;
+        let nx = au_noise(w * vec2<f32>(4.6, 3.2) + vec2<f32>(t * 0.22, t * 0.1) + 40.0) - 0.5
+            + 0.45 * near * (au_noise(w * vec2<f32>(15.0, 10.0) + vec2<f32>(-t * 0.5, t * 0.4) + 40.0) - 0.5);
+        let ny = au_noise(w * vec2<f32>(3.8, 5.0) + vec2<f32>(9.0 - t * 0.12, t * 0.26) + 40.0) - 0.5
+            + 0.45 * near * (au_noise(w * vec2<f32>(12.0, 16.5) + vec2<f32>(t * 0.4, 3.0 + t * 0.6) + 40.0) - 0.5);
+        let e2 = down * (1.0 - 0.15 * near) + abs(ny) * (0.05 + 0.16 * near);
+        let hit = au_sky(in, x + nx * (0.05 + 0.1 * near), e2, 0.0);
+        c = hit * mix(0.42, 0.9, exp(-down * 8.3)) * vec3<f32>(0.86, 0.95, 1.0);
+    }
+    let mist = exp(-abs(e) * 21.0) * 0.2 * in.p0.y;
+    c = c + mix(in.p2.rgb, in.p3.rgb, 0.5) * mist;
+    return vec4<f32>(c, 1.0) * in.p0.z;
 }

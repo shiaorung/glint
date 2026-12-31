@@ -80,6 +80,7 @@ impl NamedMotion for PointerLight {
         Scene {
             pointer: hand.light(path(tokens, t), at(t), tokens),
             backdrop: Vec::new(),
+            insets: Vec::new(),
             fades: Vec::new(),
             sky: crate::sky::Sky::default(),
             width: STAGE.0,

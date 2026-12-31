@@ -22,6 +22,7 @@ glint-editor.workspace = true
 glint-encode.workspace = true
 glint-mux.workspace = true
 glint-overlay.workspace = true
+glint-share.workspace = true
 glint-ui = { workspace = true, default-features = false, features = ["text"] }
 serde_json.workspace = true
 thiserror.workspace = true

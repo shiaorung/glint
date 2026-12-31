@@ -58,18 +58,62 @@ fn draw_page(
         glyphs,
         Over::Page,
     );
+    // Each scene within it is drawn only over its own part of the page.
+    let within = scene.insets.iter().map(|i| {
+        let k = i.scale as f32;
+        let at = transform.pre_translate(i.x as f32, i.y as f32);
+        (&i.scene, at.pre_scale(k, k), i.within)
+    });
+    for (inner, at, shown) in within.clone() {
+        let whole = pixmap.clone();
+        draw_list(
+            pixmap,
+            &inner.backdrop,
+            tokens,
+            theme,
+            at,
+            glyphs,
+            Over::Page,
+        );
+        keep_outside(pixmap, &whole, shown, transform);
+    }
     let mut back = Backdrop::new(pixmap, tokens, transform);
     back.pointer = scene.pointer;
-    draw_faded(
-        pixmap,
-        &scene.items,
-        &scene.fades,
-        tokens,
-        theme,
-        transform,
-        glyphs,
-        Over::Glass(&back),
-    );
+    let mut items = |pixmap: &mut Pixmap, scene: &Scene, at: Transform| {
+        draw_faded(
+            pixmap,
+            &scene.items,
+            &scene.fades,
+            tokens,
+            theme,
+            at,
+            glyphs,
+            Over::Glass(&back),
+        );
+    };
+    for (inner, at, shown) in within {
+        let whole = pixmap.clone();
+        items(pixmap, inner, at);
+        keep_outside(pixmap, &whole, shown, transform);
+    }
+    items(pixmap, scene, transform);
+}
+
+/// Puts back what was `before` everywhere but within `r`.
+fn keep_outside(pixmap: &mut Pixmap, before: &Pixmap, r: Rect, at: Transform) {
+    let across = |x: f64| (at.tx + x as f32 * at.sx).round() as i64;
+    let down = |y: f64| (at.ty + y as f32 * at.sy).round() as i64;
+    let (x0, x1) = (across(r.x), across(r.x + r.w));
+    let (y0, y1) = (down(r.y), down(r.y + r.h));
+    let stride = pixmap.width() as usize * 4;
+    let rows = pixmap.data_mut().chunks_exact_mut(stride);
+    for (y, (row, was)) in rows.zip(before.data().chunks_exact(stride)).enumerate() {
+        let inside = (y0..y1).contains(&(y as i64));
+        let (from, to) = if inside { (x0, x1) } else { (0, 0) };
+        let at = |x: i64| (x.clamp(0, stride as i64 / 4) * 4) as usize;
+        row[..at(from)].copy_from_slice(&was[..at(from)]);
+        row[at(to)..].copy_from_slice(&was[at(to)..]);
+    }
 }
 
 /// What a list of items is drawn over.
@@ -674,6 +718,9 @@ fn draw_text(
     }
     let mut origin = Point::from_xy(x as f32, y as f32);
     transform.map_point(&mut origin);
+    // On its way to the size it was shaped for, a scene's words are drawn stretched.
+    let stretch = transform.sx / run.scale;
+    let still = (stretch - 1.0).abs() < crate::text::SHAPED_FOR;
     for glyph in &run.glyphs {
         let Some(mask) = fonts.mask(glyph.key) else {
             continue;
@@ -700,16 +747,19 @@ fn draw_text(
         else {
             continue;
         };
-        let gx = origin.x.round() as i32 + glyph.x + mask.left;
-        let gy = origin.y.round() as i32 + glyph.y - mask.top;
-        pixmap.draw_pixmap(
-            gx,
-            gy,
-            image.as_ref(),
-            &PixmapPaint::default(),
-            Transform::identity(),
-            None,
-        );
+        let (dx, dy) = (glyph.x + mask.left, glyph.y - mask.top);
+        let (at, paint, to) = if still {
+            let at = (origin.x.round() as i32 + dx, origin.y.round() as i32 + dy);
+            (at, PixmapPaint::default(), Transform::identity())
+        } else {
+            let paint = PixmapPaint {
+                quality: tiny_skia::FilterQuality::Bilinear,
+                ..PixmapPaint::default()
+            };
+            let to = Transform::from_translate(origin.x, origin.y).pre_scale(stretch, stretch);
+            ((dx, dy), paint, to)
+        };
+        pixmap.draw_pixmap(at.0, at.1, image.as_ref(), &paint, to, None);
     }
 }
 
@@ -3193,6 +3243,7 @@ mod tests {
                     image("next slide", flat(1, teal), 1.0, false),
                     image("slide", flat(2, orange), 0.5, on_picture),
                 ],
+                insets: Vec::new(),
                 items: Vec::new(),
                 fades: Vec::new(),
                 sky: crate::sky::Sky::default(),

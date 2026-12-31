@@ -7,7 +7,9 @@
 //! click. Either way the menu lists the presets in order, the value's own first
 //! where 0 has a name ("Native", "Auto", "Off", "System").
 
-use glint_core::config::{Config, EncoderChoice, Preset, Priority, Profile, ScaleFilter, limits};
+use glint_core::config::{
+    Config, EncoderChoice, Preset, Priority, Profile, ScaleFilter, ThemeName, limits,
+};
 use glint_core::media::Codec;
 use glint_core::media::{ColorRange, ColorSpace};
 use glint_core::mixer::{OFFSET_MAX_MS, Strip};
@@ -83,6 +85,10 @@ pub enum Field {
     Bounds,
     /// The service's priority, its place in `Priority::ALL`.
     Priority,
+    /// The theme, its place in `ThemeName::ALL`.
+    Theme,
+    /// The font, its place in `App::faces`, which only the app can name.
+    Font,
 }
 
 /// Frame rates offered, ascending.
@@ -105,6 +111,8 @@ pub enum Home {
     Storage,
     /// `[system]`.
     System,
+    /// `[look]`.
+    Look,
     /// The edited game's profile.
     Profile,
     /// The selected mixer strip, wherever it lives.
@@ -140,6 +148,8 @@ impl Field {
                 | Field::ColorSpace
                 | Field::ColorRange
                 | Field::Priority
+                | Field::Theme
+                | Field::Font
         )
     }
 
@@ -159,6 +169,7 @@ impl Field {
             Field::AudioBitrate | Field::Input => Home::Audio,
             Field::Clean | Field::CleanSize => Home::Storage,
             Field::Priority => Home::System,
+            Field::Theme | Field::Font => Home::Look,
             Field::OutputFps | Field::OutputHeight => Home::Profile,
             Field::Delay => Home::Strip,
             Field::Speed => Home::Playback,
@@ -195,7 +206,7 @@ impl Field {
             Field::Keyframe => vec![0.5, 1.0, 2.0, 4.0],
             Field::AudioBitrate => limits::AAC_KBPS.iter().map(|k| f64::from(*k)).collect(),
             // As many places as a menu shows; `App::menu_shown` keeps those listed.
-            Field::Input => (0..u32::BITS).map(f64::from).collect(),
+            Field::Input | Field::Font => (0..u32::BITS).map(f64::from).collect(),
             Field::Speed => SPEEDS.iter().map(|s| f64::from(*s)).collect(),
             Field::Clean => with_zero(&[7.0, 30.0, 90.0, 365.0]),
             Field::CleanSize => with_zero(&[25.0, 50.0, 100.0, 250.0, 500.0, 1_000.0]),
@@ -204,6 +215,7 @@ impl Field {
             Field::Turn => TURNS.to_vec(),
             Field::Bounds => (0..Bounds::ALL.len()).map(|i| i as f64).collect(),
             Field::Priority => (0..Priority::ALL.len()).map(|i| i as f64).collect(),
+            Field::Theme => (0..ThemeName::ALL.len()).map(|i| i as f64).collect(),
         }
     }
 
@@ -226,7 +238,7 @@ impl Field {
             Field::Codec => (0.0, (CODECS.len() - 1) as f64),
             Field::Encoder => (0.0, (EncoderChoice::ALL.len() - 1) as f64),
             Field::AudioBitrate | Field::Clean | Field::CleanSize => (0.0, f64::MAX),
-            Field::Input => (0.0, f64::from(u32::BITS - 1)),
+            Field::Input | Field::Font => (0.0, f64::from(u32::BITS - 1)),
             Field::Speed => (f64::from(SPEEDS[0]), f64::from(SPEEDS[SPEEDS.len() - 1])),
             Field::Delay => (0.0, f64::from(OFFSET_MAX_MS)),
             Field::Left | Field::Top => (-MOST_PX, MOST_PX),
@@ -235,6 +247,7 @@ impl Field {
             Field::Turn => (-360.0, 360.0),
             Field::Bounds => (0.0, (Bounds::ALL.len() - 1) as f64),
             Field::Priority => (0.0, (Priority::ALL.len() - 1) as f64),
+            Field::Theme => (0.0, (ThemeName::ALL.len() - 1) as f64),
         }
     }
 
@@ -297,6 +310,10 @@ impl Field {
             Field::Input => f64::from(u8::from(!config.audio.mic.device.is_empty())),
             // The transport's: `App::field_value`.
             Field::Speed => 1.0,
+            Field::Theme => ThemeName::ALL
+                .iter()
+                .position(|t| *t == config.look.theme)
+                .unwrap_or(0) as f64,
             Field::Clean => f64::from(config.storage.clean_after_days),
             Field::CleanSize => f64::from(config.storage.clean_over_gb),
             Field::Priority => Priority::ALL
@@ -307,9 +324,13 @@ impl Field {
             Field::OutputHeight => f64::from(output.height),
             Field::Delay => f64::from(strip.offset_ms),
             // Studio's to read: `Studio::part`.
-            Field::Left | Field::Top | Field::Width | Field::Tall | Field::Turn | Field::Bounds => {
-                0.0
-            }
+            Field::Left
+            | Field::Top
+            | Field::Width
+            | Field::Tall
+            | Field::Turn
+            | Field::Bounds
+            | Field::Font => 0.0,
         }
     }
 
@@ -377,21 +398,27 @@ impl Field {
                     .copied()
                     .unwrap_or(s.priority);
             }
+            Field::Theme => {
+                let look = &mut config.look;
+                let chosen = ThemeName::ALL.get(whole as usize).copied();
+                look.theme = chosen.unwrap_or(look.theme);
+            }
             Field::OutputFps => output.fps = whole,
             Field::OutputHeight => {
                 output.width = 0;
                 output.height = whole;
             }
             Field::Delay => strip.offset_ms = whole.min(OFFSET_MAX_MS),
-            // Studio's to write (`Studio::set_part`), and the transport's
-            // (`App::set_field`).
+            // Studio's to write (`Studio::set_part`), and the transport's and a
+            // font's name (`App::set_field`).
             Field::Left
             | Field::Top
             | Field::Width
             | Field::Tall
             | Field::Turn
             | Field::Bounds
-            | Field::Speed => {}
+            | Field::Speed
+            | Field::Font => {}
         }
     }
 
@@ -460,8 +487,8 @@ impl Field {
             Field::CleanSize => format!("{number} {}", strings::GIGABYTES),
             Field::Delay => format!("{number} {}", strings::MILLISECONDS),
             Field::Qp | Field::Quality => number,
-            // A device by its name: `App::field_label`.
-            Field::Input => String::new(),
+            // A device or a font by its name: `App::field_label`.
+            Field::Input | Field::Font => String::new(),
             Field::Speed => crate::clips_view::speed_text((value * 100.0).round() as u64),
             Field::Left | Field::Top | Field::Width | Field::Tall => {
                 format!("{number} {}", strings::PX)
@@ -480,6 +507,15 @@ impl Field {
                 Some(Priority::AboveNormal) => strings::ABOVE_NORMAL,
                 Some(Priority::High) => strings::HIGH,
                 _ => strings::NORMAL,
+            }
+            .to_owned(),
+            Field::Theme => match ThemeName::ALL.get(value.round().max(0.0) as usize) {
+                Some(ThemeName::Ice) => strings::ICE,
+                Some(ThemeName::Violet) => strings::VIOLET,
+                Some(ThemeName::Rose) => strings::ROSE,
+                Some(ThemeName::Ember) => strings::EMBER,
+                Some(ThemeName::Graphite) => strings::GRAPHITE,
+                Some(ThemeName::Midnight) | None => strings::MIDNIGHT,
             }
             .to_owned(),
         }

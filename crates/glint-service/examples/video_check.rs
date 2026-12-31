@@ -47,7 +47,7 @@ fn main() -> Result<(), String> {
                 let at = started.elapsed();
                 if at >= last_report + Duration::from_millis(500) {
                     last_report = at;
-                    let read = video.thumbnail(&frame.image);
+                    let read = video.thumbnail(&frame.image, glint_capture::THUMBNAIL);
                     let middle = read.and_then(glint_capture::waited).map(|t| {
                         let [b, g, r, _] = t.pixel(t.width / 2, t.height / 2);
                         format!("#{r:02X}{g:02X}{b:02X} ({}x{} read)", t.width, t.height)

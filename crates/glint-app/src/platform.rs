@@ -157,41 +157,31 @@ pub fn reduced_motion() -> bool {
     false
 }
 
-/// The Windows folder picker, owned by window `hwnd`; `None` when closed without a
-/// choice.
+/// What a picker gave: a path, nothing when it was closed without a choice, or why it
+/// could not be shown or its choice not taken.
+pub type Picked = Result<Option<String>, String>;
+
+/// The Windows folder picker, owned by window `hwnd`.
 #[cfg(windows)]
-pub fn pick_folder(hwnd: isize) -> Option<String> {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        CoTaskMemFree,
-    };
-    use windows::Win32::UI::Shell::{
-        FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
-    };
-    // SAFETY: COM on this (the window's) thread; the dialog is modal to `hwnd` and its
-    // result string is freed with CoTaskMemFree after copying.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let dialog: IFileOpenDialog =
-            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let options = dialog.GetOptions().ok()?;
-        dialog
-            .SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)
-            .ok()?;
-        dialog.Show(Some(HWND(hwnd as *mut _))).ok()?;
-        let item = dialog.GetResult().ok()?;
-        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let path = name.to_string().ok();
-        CoTaskMemFree(Some(name.0.cast()));
-        path
+pub fn pick_folder(hwnd: isize) -> Picked {
+    use windows::Win32::UI::Shell::FOS_PICKFOLDERS;
+    show_picker(hwnd, FOS_PICKFOLDERS, None)
+}
+
+/// The folder picker for the clips folder: one that cannot be written is not taken.
+pub fn pick_clips_folder(hwnd: isize) -> Picked {
+    let picked = pick_folder(hwnd)?;
+    if let Some(folder) = &picked {
+        glint_core::fsx::takes_clips(std::path::Path::new(folder))
+            .map_err(|error| format!("{folder}: {error}"))?;
     }
+    Ok(picked)
 }
 
 /// The Windows file picker for an image source (PNG, JPEG, GIF, WebP), owned by
-/// window `hwnd`; `None` when closed without a choice.
+/// window `hwnd`.
 #[cfg(windows)]
-pub fn pick_image(hwnd: isize) -> Option<String> {
+pub fn pick_image(hwnd: isize) -> Picked {
     pick_file(
         hwnd,
         glint_ui::strings::IMAGE_FILES,
@@ -200,10 +190,9 @@ pub fn pick_image(hwnd: isize) -> Option<String> {
 }
 
 /// The Windows file picker for a video source (the containers Media Foundation
-/// plays: MP4, MOV, MKV, WebM, WMV, AVI), owned by window `hwnd`; `None` when closed
-/// without a choice.
+/// plays: MP4, MOV, MKV, WebM, WMV, AVI), owned by window `hwnd`.
 #[cfg(windows)]
-pub fn pick_video(hwnd: isize) -> Option<String> {
+pub fn pick_video(hwnd: isize) -> Picked {
     pick_file(
         hwnd,
         glint_ui::strings::VIDEO_FILES,
@@ -213,91 +202,77 @@ pub fn pick_video(hwnd: isize) -> Option<String> {
 
 /// No video picker off Windows.
 #[cfg(not(windows))]
-pub fn pick_video(_hwnd: isize) -> Option<String> {
-    None
+pub fn pick_video(_hwnd: isize) -> Picked {
+    Ok(None)
 }
 
 /// The Windows file picker for one file matching `spec`, its filter named `name`,
-/// owned by window `hwnd`; `None` when closed without a choice.
+/// owned by window `hwnd`.
 #[cfg(windows)]
-fn pick_file(hwnd: isize, name: &str, spec: &str) -> Option<String> {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        CoTaskMemFree,
-    };
+fn pick_file(hwnd: isize, name: &str, spec: &str) -> Picked {
+    use windows::Win32::UI::Shell::FOS_FILEMUSTEXIST;
+    show_picker(hwnd, FOS_FILEMUSTEXIST, Some((name, spec)))
+}
+
+/// Shows Windows' picker, or what stands in for it, over window `hwnd`.
+#[cfg(windows)]
+fn show_picker(
+    hwnd: isize,
+    wanted: windows::Win32::UI::Shell::FILEOPENDIALOGOPTIONS,
+    filter: Option<(&str, &str)>,
+) -> Picked {
+    use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
-        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+        FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
     };
     use windows::core::{HSTRING, PCWSTR};
-    let name = HSTRING::from(name);
-    let spec = HSTRING::from(spec);
-    // SAFETY: COM on this (the window's) thread; the filter strings outlive the
-    // dialog; the result string is freed with CoTaskMemFree after copying.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let dialog: IFileOpenDialog =
-            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let options = dialog.GetOptions().ok()?;
-        dialog
-            .SetOptions(options | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)
-            .ok()?;
-        let filters = [COMDLG_FILTERSPEC {
-            pszName: PCWSTR(name.as_ptr()),
-            pszSpec: PCWSTR(spec.as_ptr()),
-        }];
-        dialog.SetFileTypes(&filters).ok()?;
-        dialog.Show(Some(HWND(hwnd as *mut _))).ok()?;
-        let item = dialog.GetResult().ok()?;
-        let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let text = path.to_string().ok();
-        CoTaskMemFree(Some(path.0.cast()));
-        text
-    }
+    let filter = filter.map(|(name, spec)| (HSTRING::from(name), HSTRING::from(spec)));
+    let _com = glint_service::win::open::Apartment::join();
+    let show = || -> windows::core::Result<Option<String>> {
+        // SAFETY: COM is joined on this thread; the filter strings outlive the dialog;
+        // the result string is freed with CoTaskMemFree after copying.
+        unsafe {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            dialog.SetOptions(dialog.GetOptions()? | wanted | FOS_FORCEFILESYSTEM)?;
+            if let Some((name, spec)) = &filter {
+                dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
+                    pszName: PCWSTR(name.as_ptr()),
+                    pszSpec: PCWSTR(spec.as_ptr()),
+                }])?;
+            }
+            match dialog.Show(Some(HWND(hwnd as *mut _))) {
+                Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
+                shown => shown?,
+            }
+            let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let text = path.to_string();
+            CoTaskMemFree(Some(path.0.cast()));
+            Ok(Some(text?))
+        }
+    };
+    show().map_err(|error| error.to_string())
 }
 
 /// No image picker off Windows.
 #[cfg(not(windows))]
-pub fn pick_image(_hwnd: isize) -> Option<String> {
-    None
+pub fn pick_image(_hwnd: isize) -> Picked {
+    Ok(None)
 }
 
-/// The Windows file picker for a program (`.exe`), owned by window `hwnd`; `None`
-/// when closed without a choice (for app tracks and game lists).
+/// The Windows file picker for a program (`.exe`), owned by window `hwnd` (for app
+/// tracks and game lists).
 #[cfg(windows)]
-pub fn pick_program(hwnd: isize) -> Option<String> {
+pub fn pick_program(hwnd: isize) -> Picked {
     pick_file(hwnd, glint_ui::strings::PROGRAMS, "*.exe")
 }
 
 /// No program picker off Windows.
 #[cfg(not(windows))]
-pub fn pick_program(_hwnd: isize) -> Option<String> {
-    None
-}
-
-/// Opens a folder in Explorer or a web address in the browser (the logs, the
-/// releases).
-#[cfg(windows)]
-pub fn open(target: &str) -> Result<(), String> {
-    use windows::Win32::UI::Shell::ShellExecuteW;
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    use windows::core::{HSTRING, w};
-    let target = HSTRING::from(target);
-    // SAFETY: terminated strings that outlive the call; no window is passed.
-    let done = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
-    // ShellExecute's result above 32 means it worked.
-    if done.0 as usize > 32 {
-        Ok(())
-    } else {
-        Err(format!("ShellExecute gave {}", done.0 as usize))
-    }
-}
-
-/// Nothing opens off Windows.
-#[cfg(not(windows))]
-pub fn open(_target: &str) -> Result<(), String> {
-    Err("not on Windows".into())
+pub fn pick_program(_hwnd: isize) -> Picked {
+    Ok(None)
 }
 
 /// The per-user Run key: what Windows starts at sign-in.
@@ -366,31 +341,75 @@ pub fn set_startup(_on: bool) -> Result<(), String> {
     Err("not on Windows".into())
 }
 
-/// The few registry calls start-with-Windows needs, all under the current user.
+/// What this PC is made of: its graphics card with the most memory of its own, its
+/// processor and its memory. What Windows does not say is left out.
+#[cfg(windows)]
+pub fn pc() -> crate::advice::Pc {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    use windows::Win32::System::SystemInformation::GetPhysicallyInstalledSystemMemory;
+    // SAFETY: a plain call; the factory is released with its last reference.
+    let factory: Option<IDXGIFactory1> = unsafe { CreateDXGIFactory1() }.ok();
+    let cards = (0..).map_while(|i| {
+        let factory = factory.as_ref()?;
+        // SAFETY: the factory lives; past the last adapter it answers with an error,
+        // and the description is a plain struct.
+        unsafe { factory.EnumAdapters1(i).ok()?.GetDesc1() }.ok()
+    });
+    let best = cards.max_by_key(|card| card.DedicatedVideoMemory);
+    let mut kilobytes = 0u64;
+    // SAFETY: fills one integer; on failure it stays 0, which reads as not known.
+    let _ = unsafe { GetPhysicallyInstalledSystemMemory(&mut kilobytes) };
+    crate::advice::Pc {
+        graphics: best.map_or_else(String::new, |card| text_of(&card.Description)),
+        processor: registry::processor().unwrap_or_default(),
+        memory_gb: (kilobytes >> 20) as u32,
+    }
+}
+
+/// Not known off Windows.
+#[cfg(not(windows))]
+pub fn pc() -> crate::advice::Pc {
+    crate::advice::Pc::default()
+}
+
+/// The text in a buffer of UTF-16, up to its end mark.
+#[cfg(windows)]
+fn text_of(wide: &[u16]) -> String {
+    let end = wide.iter().position(|c| *c == 0).unwrap_or(wide.len());
+    String::from_utf16_lossy(&wide[..end])
+}
+
+/// The few registry calls start-with-Windows needs, all under the current user, and the
+/// processor's name.
 #[cfg(windows)]
 mod registry {
     use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows::Win32::System::Registry::{
-        HKEY_CURRENT_USER, REG_SZ, RRF_RT_ANY, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_ANY, RegDeleteKeyValueW,
+        RegGetValueW, RegSetKeyValueW,
     };
     use windows::core::HSTRING;
 
+    /// The processor's name, as Windows shows it.
+    pub(super) fn processor() -> Option<String> {
+        const KEY: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
+        let bytes = read_under(HKEY_LOCAL_MACHINE, KEY, "ProcessorNameString").ok()??;
+        let (wide, _) = bytes.as_chunks::<2>();
+        let wide: Vec<u16> = wide.iter().map(|b| u16::from_le_bytes(*b)).collect();
+        Some(super::text_of(&wide))
+    }
+
     /// A value's bytes, `None` when it is not there.
     pub(super) fn read(key: &str, value: &str) -> Result<Option<Vec<u8>>, String> {
+        read_under(HKEY_CURRENT_USER, key, value)
+    }
+
+    fn read_under(root: HKEY, key: &str, value: &str) -> Result<Option<Vec<u8>>, String> {
         let (key, value) = (HSTRING::from(key), HSTRING::from(value));
         let mut size = 0u32;
         // SAFETY: terminated strings; the first call only asks the size.
-        let first = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                &key,
-                &value,
-                RRF_RT_ANY,
-                None,
-                None,
-                Some(&mut size),
-            )
-        };
+        let first =
+            unsafe { RegGetValueW(root, &key, &value, RRF_RT_ANY, None, None, Some(&mut size)) };
         if first == ERROR_FILE_NOT_FOUND {
             return Ok(None);
         }
@@ -401,7 +420,7 @@ mod registry {
         // SAFETY: `data` holds `size` bytes, as the call is told.
         let second = unsafe {
             RegGetValueW(
-                HKEY_CURRENT_USER,
+                root,
                 &key,
                 &value,
                 RRF_RT_ANY,
@@ -695,6 +714,20 @@ unsafe extern "system" fn edges(
         let _ = unsafe { PostMessageW(Some(hwnd), WM_LBUTTONUP, WPARAM(0), LPARAM(0)) };
         return answer;
     }
+    if msg == WM_DRAG_FILES {
+        let paths = (DRAGGED.lock()).map_or_else(|_| Vec::new(), |mut p| std::mem::take(&mut *p));
+        if paths.is_empty() {
+            return answer;
+        }
+        // Here and not where it was asked for: Windows' own loop runs until the drop,
+        // and winit's handler has returned. That loop takes the button's release too.
+        if let Err(error) = glint_share::win::drag_files(hwnd.0 as isize, &paths) {
+            tracing::warn!(%error, "not dragged out");
+        }
+        // SAFETY: posting to this thread's own window.
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_LBUTTONUP, WPARAM(0), LPARAM(0)) };
+        return LRESULT(0);
+    }
     if msg == WM_NCCALCSIZE && wparam.0 != 0 && !FULL.load(Ordering::Relaxed) {
         // SAFETY: a plain query of this window.
         if unsafe { IsZoomed(hwnd) }.as_bool() {
@@ -745,6 +778,37 @@ unsafe extern "system" fn edges(
     LRESULT(part as isize)
 }
 
+/// The files the message [`drag_files`] posts takes with the pointer.
+#[cfg(windows)]
+static DRAGGED: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Asks this window for what is in `DRAGGED`: a private message.
+#[cfg(windows)]
+const WM_DRAG_FILES: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
+
+/// Hands `paths` to the pointer, asked while the main button is down: where it is let
+/// go takes copies of them.
+#[cfg(windows)]
+pub fn drag_files(hwnd: isize, paths: Vec<std::path::PathBuf>) {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+    use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+    if let Ok(mut dragged) = DRAGGED.lock() {
+        *dragged = paths;
+    }
+    // SAFETY: this thread's window. The press's capture is let go, so the drag that
+    // starts once this handler returns can take the pointer.
+    unsafe {
+        let _ = ReleaseCapture();
+        let _ = PostMessageW(
+            Some(HWND(hwnd as *mut _)),
+            WM_DRAG_FILES,
+            WPARAM(0),
+            LPARAM(0),
+        );
+    }
+}
+
 /// Moves the window with the pointer, as a title bar does: asked while
 /// the main button is down, Windows moves it (and snaps it) until it comes up.
 /// winit's own move is not used: it ignores every later move and size once one
@@ -790,6 +854,18 @@ mod tests {
         assert!(!approved(Some(&[7])));
     }
 
+    /// Every Windows PC names its processor; a card and the memory are named where
+    /// Windows knows them.
+    #[cfg(windows)]
+    #[test]
+    fn this_pc_s_parts_are_named() {
+        let pc = pc();
+        assert!(
+            !pc.processor.is_empty() && !pc.processor.contains('\0'),
+            "{pc:?}"
+        );
+    }
+
     #[test]
     fn the_run_command_is_quoted() {
         let path = std::path::Path::new(r"C:\Users\a b\Glint\glint-service.exe");
@@ -802,6 +878,6 @@ mod tests {
 
 /// No folder picker off Windows.
 #[cfg(not(windows))]
-pub fn pick_folder(_hwnd: isize) -> Option<String> {
-    None
+pub fn pick_folder(_hwnd: isize) -> Picked {
+    Ok(None)
 }

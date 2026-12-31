@@ -414,6 +414,8 @@ pub struct Query {
     pub favorites: bool,
     /// Words that must all appear (any case) in the title, game, a tag or the date.
     pub text: String,
+    /// These alone, where some are set apart (a review).
+    pub among: Option<std::collections::BTreeSet<ClipId>>,
 }
 
 impl Query {
@@ -430,7 +432,9 @@ impl Query {
 
     /// Whether the kind and the star filter let `entry` through (the text aside).
     fn admits(&self, entry: &Entry) -> bool {
-        entry.kind == self.kind && (!self.favorites || entry.favorite)
+        entry.kind == self.kind
+            && (!self.favorites || entry.favorite)
+            && (self.among.as_ref()).is_none_or(|ids| ids.contains(&entry.id))
     }
 
     /// Whether every one of `words` (lowercase) is in `entry`'s title, game, shown
@@ -621,6 +625,10 @@ pub fn fingerprint(entries: &[Entry], query: &Query, prefs: &Library) -> u64 {
     let text = !query.text.trim().is_empty();
     h.bytes(query.text.as_bytes());
     h.word(u64::from(query.favorites) << 1 | u64::from(query.kind == Kind::Export));
+    h.word(query.among.as_ref().map_or(u64::MAX, |a| a.len() as u64));
+    for id in query.among.iter().flatten() {
+        h.bytes(id.as_bytes());
+    }
     h.word(u64::from(prefs.by_game) << 16 | (prefs.games as u64) << 8 | prefs.clips as u64);
     h.word(entries.len() as u64);
     for e in entries {

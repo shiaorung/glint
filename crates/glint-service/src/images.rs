@@ -388,7 +388,7 @@ fn draw_texts(
         }
         // The system's fonts, read once, the first time words are shown: a letter
         // the app's face lacks falls back to one of them.
-        let fonts = fonts.get_or_insert_with(Fonts::with_system);
+        let fonts = fonts.get_or_insert_with(|| Fonts::with_system(glint_ui::text::FAMILY));
         let drawing = fonts.caption(&text.caption, px).map(|c| Stamped {
             time: now,
             value: Bgra {

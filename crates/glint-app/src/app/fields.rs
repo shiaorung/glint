@@ -28,6 +28,11 @@ impl App {
                 .position(|name| !chosen.is_empty() && name.eq_ignore_ascii_case(chosen))
                 .map_or(0.0, |i| (i + 1) as f64);
         }
+        if field == Field::Font {
+            let chosen = &self.config.look.font;
+            let place = self.faces.iter().position(|name| name == chosen);
+            return place.unwrap_or(0) as f64;
+        }
         let strip = self.selected_strip().map(|(_, _, s)| s).unwrap_or_default();
         field.get(&self.config, &self.studio.profile.output, &strip)
     }
@@ -48,8 +53,12 @@ impl App {
         names
     }
 
-    /// A field's value as its field and its menu show it: a mic by its name.
+    /// A field's value as its field and its menu show it: a mic or a font by its name.
     pub fn field_label(&self, field: Field, value: f64) -> String {
+        if field == Field::Font {
+            let face = self.faces.get(value.round().max(0.0) as usize);
+            return face.copied().unwrap_or(glint_ui::text::FAMILY).to_owned();
+        }
         if field == Field::Input && value >= 0.5 {
             let place = value.round() as usize - 1;
             return self
@@ -65,10 +74,14 @@ impl App {
     /// pick, each the machine has, and the one chosen even where it lacks it, so
     /// the choice always shows; for every other field, all.
     pub fn menu_shown(&self, field: Field) -> u32 {
-        if field == Field::Input {
+        let named = match field {
             // The default, then a place for each mic offered.
-            let places = (self.inputs_offered().len() + 1).min(u32::BITS as usize);
-            return u32::MAX >> (u32::BITS as usize - places);
+            Field::Input => Some(self.inputs_offered().len() + 1),
+            Field::Font => Some(self.faces.len().max(1)),
+            _ => None,
+        };
+        if let Some(places) = named {
+            return u32::MAX >> (u32::BITS as usize - places.min(u32::BITS as usize));
         }
         if field != Field::Encoder {
             return u32::MAX;
@@ -125,11 +138,13 @@ impl App {
             .as_ref()
             .map(|(_, _, s)| s.clone())
             .unwrap_or_default();
-        // A mic is named from the list as it stands before the change.
-        let input = (field == Field::Input).then(|| self.field_label(field, value));
+        // A mic or a font is named from the list as it stands before the change.
+        let name = self.field_label(field, value);
         field.set(&mut self.config, &mut output, &mut strip, value);
-        if let Some(name) = input.filter(|_| value >= 0.5) {
+        if field == Field::Input && value >= 0.5 {
             self.config.audio.mic.device = name;
+        } else if field == Field::Font {
+            self.config.look.font = name;
         }
         if field == Field::Encoder {
             self.fit_codec();
@@ -154,6 +169,7 @@ impl App {
             Home::Audio => Section::Audio(c.audio.clone()),
             Home::Storage => Section::Storage(c.storage.clone()),
             Home::System => Section::System(c.system.clone()),
+            Home::Look => Section::Look(c.look.clone()),
             Home::Profile => {
                 let edit = self.studio.set_output(output);
                 return self.send_profile(edit, now);

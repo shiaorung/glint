@@ -33,6 +33,8 @@ pub enum Section {
     Studio(glint_core::config::Studio),
     /// `[window]`.
     Window(glint_core::config::Window),
+    /// `[look]`: the theme, dark or light, and the font.
+    Look(glint_core::config::Look),
     /// `[encode]`: codec, rate control, size and rate.
     Encode(Encode),
     /// `[capture]`: window or monitor, and the cursor.
@@ -57,6 +59,7 @@ impl Section {
             Section::Sound(_) => "sound",
             Section::Studio(_) => "studio",
             Section::Window(_) => "window",
+            Section::Look(_) => "look",
             Section::Encode(_) => "encode",
             Section::Capture(_) => "capture",
             Section::Webcam(_) => "webcam",
@@ -96,6 +99,7 @@ impl Section {
                 had.hidden.clone_from(&v.hidden);
                 back(v, &mut config.window, &had)
             }
+            Section::Look(v) => back(v, &mut config.look, &had.look),
             Section::Encode(v) => back(v, &mut config.encode, &had.encode),
             Section::Capture(v) => back(v, &mut config.capture, &had.capture),
             Section::Webcam(v) => back(v, &mut config.webcam, &had.webcam),
@@ -115,6 +119,7 @@ impl Section {
             Section::Sound(v) => toml::Table::try_from(v),
             Section::Studio(v) => toml::Table::try_from(v),
             Section::Window(v) => toml::Table::try_from(v),
+            Section::Look(v) => toml::Table::try_from(v),
             Section::Encode(v) => toml::Table::try_from(v),
             Section::Capture(v) => toml::Table::try_from(v),
             Section::Webcam(v) => toml::Table::try_from(v),

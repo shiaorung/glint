@@ -335,7 +335,7 @@ impl CaptureSource for Camera {
         }
     }
 
-    fn thumbnail(&mut self, image: &Bgra) -> Option<Reading> {
+    fn thumbnail(&mut self, image: &Bgra, _least: (u32, u32)) -> Option<Reading> {
         Some(read(image.clone()))
     }
 }

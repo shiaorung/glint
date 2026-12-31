@@ -343,12 +343,12 @@ mod win {
     use super::{Facts, Icon, Version, premultiply};
     use glint_core::identity::{self, Install};
     use glint_service::win::detect::{registry_text as text, subkeys};
+    use glint_service::win::open::Apartment;
     use windows::Win32::Foundation::SIZE;
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
         DeleteObject, GetDIBits, GetObjectW, HBITMAP,
     };
-    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
     use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     use windows::Win32::UI::Shell::{
         ExtractIconExW, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
@@ -512,28 +512,6 @@ mod win {
             bgra,
             from: file.to_owned(),
         })
-    }
-
-    /// This thread's place in a COM apartment, for the shell's objects: joined for
-    /// one icon, left when dropped.
-    struct Apartment(bool);
-
-    impl Apartment {
-        fn join() -> Self {
-            // SAFETY: joins this thread to a single-threaded apartment. A thread
-            // already in one stays there (S_FALSE, still counted); one in another
-            // kind fails, and is not left either.
-            Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
-        }
-    }
-
-    impl Drop for Apartment {
-        fn drop(&mut self) {
-            if self.0 {
-                // SAFETY: balances the CoInitializeEx that succeeded in `join`.
-                unsafe { CoUninitialize() };
-            }
-        }
     }
 
     /// A bitmap's pixels as top-down 32-bit BGRA.

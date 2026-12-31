@@ -198,6 +198,7 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
         Target::Sort => Tip::named(s::SORT),
         Target::SearchClear => Tip::named(s::CLEAR),
         Target::CardStar(i) => on_card(i, named(starred(i), s::UNSTAR, s::STAR), "F"),
+        Target::CardKeep(i) => on_card(i, s::KEEP, "K"),
         Target::CardTrash(i) => on_card(i, s::DELETE, s::KEY_DELETE),
         Target::CardRename(i) => on_card(i, s::RENAME, s::KEY_F2),
         Target::ClipStar => {
@@ -213,7 +214,7 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
         Target::ClipTrash => Tip::named(s::DELETE),
         Target::CardShare(_) | Target::Send => Tip::named(s::SHARE),
         Target::Undo => Tip::key(s::UNDO, chord(true, false, "Z")),
-        Target::PlayerClose => Tip::key(s::CLOSE, letter(s::KEY_ESC)),
+        Target::PlayerClose | Target::ReviewEnd => Tip::key(s::CLOSE, letter(s::KEY_ESC)),
         Target::PlayPause => {
             let name = if app.playback.transport.playing {
                 s::PAUSE
@@ -269,13 +270,6 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
         Target::Logs => Tip::named(s::LOGS),
         Target::PasteWebhook => Tip::named(s::PASTE),
         Target::Release => Tip::named(s::UPDATE),
-        // First run.
-        Target::Confirm => {
-            let step = app.first_run?;
-            let last = app.steps().last() == Some(&step);
-            let name = if last { s::DONE } else { s::NEXT };
-            Tip::key(name, letter(s::KEY_ENTER))
-        }
         _ => return None,
     })
 }

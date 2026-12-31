@@ -5,10 +5,12 @@
 //! under the page's name when they do not fit, so the tab works at any size. Laid
 //! out and drawn here, pure.
 
+use std::collections::HashMap;
+
 use glint_core::clock::Timestamp;
 use glint_core::config::{
-    Arrangement, CaptureMode, Config, IslandOpens, Overlay as OverlaySettings, Panel, Runs,
-    TrackRole,
+    Appearance, Arrangement, CaptureMode, Config, IslandOpens, Overlay as OverlaySettings, Panel,
+    Runs, TrackRole,
 };
 use glint_core::ipc::HotkeyAction;
 use glint_core::media::RateControl;
@@ -26,7 +28,8 @@ use crate::app::{App, Knob, OVERLAY_EVENTS, shows, sides};
 use crate::field::Field;
 use crate::presence::{Open, Slot};
 use crate::system::{
-    DISPLAY_LIST, Dial, GAME_LISTS, HOTKEYS, Page, combo, games, memory_text, track_on,
+    AFTER_LENGTH, DISPLAY_LIST, Dial, GAME_LISTS, HOTKEYS, Page, combo, games, memory_text,
+    track_on,
 };
 use crate::view::{Painter, Target};
 use crate::widgets::{self, Segment};
@@ -59,6 +62,8 @@ pub struct Row {
     pub rect: Rect,
     /// Its glyph, before the name.
     pub icon: Option<Icon>,
+    /// It is a game's: the game's own icon is its glyph.
+    pub game: bool,
     /// Its name (a track's or a program's, or a setting's from `strings`).
     pub name: String,
     /// How its name reads: disabled with its control, or inactive where
@@ -148,8 +153,11 @@ pub struct SystemLayout {
     pub buttons: Vec<(Target, Rect, Icon)>,
     /// Each hotkey's keycap, by its index in [`HOTKEYS`].
     pub binds: Vec<(usize, Rect)>,
-    /// The two save lengths.
+    /// The save lengths ([`Target::Length`]).
     pub lengths: Vec<(usize, Rect)>,
+    /// The room clips take: each its bytes, the share of the most one bar shows, and
+    /// its row's control column.
+    pub spaces: Vec<(u64, f64, Rect)>,
     /// The audio tracks' sliders.
     pub tracks: Vec<TrackRow>,
     /// The clips folder.
@@ -307,10 +315,20 @@ impl Grid {
         l.rows.push(Row {
             rect: r,
             icon,
+            game: false,
             name: name.into(),
             reads,
         });
         self.y += h;
+        r
+    }
+
+    /// The row of the game shown as `name`.
+    fn game(&mut self, l: &mut SystemLayout, name: &str) -> Rect {
+        let r = self.setting(l, None, name, Reads::Live);
+        if let Some(row) = l.rows.last_mut() {
+            row.game = true;
+        }
         r
     }
 
@@ -495,6 +513,9 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
                 button(l, b, Target::Release, Icon::Export);
             }
             switch(l, &g, r, Target::UpdateCheck, tokens);
+            let r = g.setting(l, None, strings::REVIEW, Reads::Live);
+            g.about(l, r, About::Review);
+            switch(l, &g, r, Target::Review, tokens);
             // The app's own manners in one card; what it tells the world in the next.
             let r = g.setting(l, None, strings::SOUNDS, Reads::Live);
             slider(l, &g, r, Dial::Volume, false, tokens);
@@ -510,6 +531,8 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
             button(l, g.square(r, 0), Target::PasteWebhook, Icon::Paste);
             let r = g.setting(l, None, strings::LOGS, Reads::Live);
             button(l, g.square(r, 0), Target::Logs, Icon::Logs);
+            let r = g.setting(l, None, strings::GUIDE, Reads::Live);
+            button(l, g.square(r, 0), Target::Guide, Icon::Play);
         }
         Page::Video => {
             // The picture recorded, its size, rate and color, in one card; then
@@ -670,6 +693,7 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
             let names = [
                 strings::SAVE,
                 strings::SAVE,
+                strings::SCREENSHOT,
                 strings::MARKER,
                 strings::RETARGET,
                 strings::SCENE,
@@ -696,6 +720,31 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
                 }
                 l.binds.push((i, cap));
                 l.order.push((cap, Target::Bind(i)));
+            }
+            // What a press of the save keys does besides.
+            let length = |l: &mut SystemLayout, end: f64, r: Rect, i: usize| {
+                let len = Rect::new(end - len_w, r.y, len_w, t.row);
+                l.lengths.push((i, len));
+                l.order.push((len, Target::Length(i)));
+            };
+            g.card(l);
+            let r = g.setting(l, None, strings::AFTER, Reads::Live);
+            g.about(l, r, About::After);
+            let ctl = g.control(r);
+            length(l, ctl.x + ctl.w - t.switch[0] - s.md, ctl, AFTER_LENGTH);
+            switch(l, &g, r, Target::After, tokens);
+            let r = g.setting(l, None, strings::COPY, Reads::Live);
+            g.about(l, r, About::CopySaved);
+            switch(l, &g, r, Target::CopySaved, tokens);
+            let r = g.setting(l, None, strings::PER_GAME, Reads::Live);
+            g.about(l, r, About::PerGame);
+            switch(l, &g, r, Target::PerGame, tokens);
+            if c.save.per_game {
+                for (k, game) in app.known_games().iter().enumerate() {
+                    let r = g.game(l, app.games.name(&game.name, &game.exe));
+                    let ctl = g.control(r);
+                    length(l, ctl.x + ctl.w, ctl, AFTER_LENGTH + 1 + k);
+                }
             }
         }
         Page::Overlay => overlay_page(app, l, &mut g, tokens),
@@ -727,6 +776,7 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
             let r = g.setting(l, None, strings::KEEP, Reads::Live);
             g.about(l, r, About::Keep);
             slider(l, &g, r, Dial::Keep, true, tokens);
+            spaces(app, l, &mut g);
         }
         Page::Games => {
             for (list, icon) in GAME_LISTS.iter().enumerate() {
@@ -759,6 +809,13 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
             }
         }
         Page::Window => {
+            g.card(l);
+            let r = g.setting(l, None, strings::THEME, Reads::Live);
+            field(l, &g, r, Field::Theme);
+            let r = g.setting(l, None, strings::MODE, Reads::Live);
+            segments(l, &g, r, &Appearance::ALL.map(Target::Appearance));
+            let r = g.setting(l, None, strings::FONT, Reads::Live);
+            field(l, &g, r, Field::Font);
             g.card(l);
             let r = g.setting(l, None, strings::LAYOUT, Reads::Live);
             g.about(l, r, About::Layout);
@@ -813,6 +870,29 @@ const READOUTS: [&[Cost]; 2] = [
 /// whose measure is not running now is faint, as a setting that cannot act is.
 /// The service's share of the machine opens with its priority, the one setting
 /// here.
+/// The room the clips and exports take, then each game's, the most first.
+fn spaces(app: &App, l: &mut SystemLayout, g: &mut Grid) {
+    let mut games: HashMap<&str, u64> = HashMap::new();
+    for entry in &app.clips.index.entries {
+        *games
+            .entry(crate::clips_view::game_name(app, entry))
+            .or_default() += entry.bytes;
+    }
+    let mut games: Vec<(&str, u64)> = games.into_iter().filter(|(_, b)| *b > 0).collect();
+    games.sort_by_key(|(name, bytes)| (std::cmp::Reverse(*bytes), *name));
+    let Some(most) = games.first().map(|(_, bytes)| *bytes as f64) else {
+        return;
+    };
+    g.card(l);
+    let r = g.setting(l, None, strings::USED, Reads::Live);
+    let total = games.iter().map(|(_, bytes)| bytes).sum();
+    l.spaces.push((total, 0.0, g.control(r)));
+    for (name, bytes) in games {
+        let r = g.game(l, name);
+        l.spaces.push((bytes, bytes as f64 / most, g.control(r)));
+    }
+}
+
 fn performance_page(app: &App, l: &mut SystemLayout, g: &mut Grid) {
     for (i, card) in READOUTS.iter().enumerate() {
         g.card(l);
@@ -1102,6 +1182,7 @@ fn event_name(name: &str) -> &'static str {
         "pressed" => strings::EVENT_PRESSED,
         "saved" => strings::EVENT_SAVED,
         "failed" => strings::EVENT_FAILED,
+        "screenshot" => strings::SCREENSHOT,
         "armed" => strings::EVENT_ARMED,
         "retarget" => strings::EVENT_RETARGET,
         "wrong_target" => strings::EVENT_WRONG_TARGET,
@@ -1207,7 +1288,11 @@ pub(crate) fn switched(app: &App, target: Target) -> bool {
 pub(crate) fn switched_with(c: &Config, overlay: &OverlaySettings, target: Target) -> Option<bool> {
     Some(match target {
         Target::UpdateCheck => c.system.update_check,
+        Target::Review => c.system.review,
         Target::CleanUp => c.storage.clean,
+        Target::After => c.save.after,
+        Target::PerGame => c.save.per_game,
+        Target::CopySaved => c.save.copy,
         Target::Cursor => c.capture.cursor,
         Target::Desktop => c.capture.desktop,
         Target::Rounded => c.window.rounded,
@@ -1274,7 +1359,7 @@ pub(crate) fn reading(c: &Config, overlay: &OverlaySettings, target: Target) -> 
     match target {
         Target::Field(f) | Target::Open(f) => matches!(
             f.home(),
-            Home::Encode | Home::Audio | Home::Storage | Home::System
+            Home::Encode | Home::Audio | Home::Storage | Home::System | Home::Look
         )
         .then(|| f.get(c, &Output::default(), &Strip::default())),
         Target::Dial(Dial::Gain(i), _) => crate::system::gain(c, i).map(f64::from),
@@ -1337,6 +1422,14 @@ fn segment_with(c: &Config, target: Target) -> Option<(&'static str, bool)> {
                 Arrangement::Docks => strings::DOCKS,
             },
             c.window.arrangement == a,
+        ),
+        Target::Appearance(a) => (
+            match a {
+                Appearance::System => strings::WINDOWS,
+                Appearance::Dark => strings::DARK,
+                Appearance::Light => strings::LIGHT,
+            },
+            c.look.appearance == a,
         ),
         Target::Meters(runs) => (runs_word(runs), c.studio.meters == runs),
         Target::CanvasRuns(runs) => (runs_word(runs), c.studio.canvas == runs),
@@ -1447,7 +1540,7 @@ pub(crate) fn draw(p: &mut Painter<'_>, app: &App, l: &SystemLayout, now: Timest
     for r in &l.lines {
         p.fill("row line", *r, 0.0, Ink::Line, 1.0);
     }
-    rows(p, l);
+    rows(p, app, l);
     marks_drawn(p, app, l, now);
     for (target, r) in &l.switches {
         let strength = if crate::able::can(app, *target) {
@@ -1506,6 +1599,7 @@ pub(crate) fn draw(p: &mut Painter<'_>, app: &App, l: &SystemLayout, now: Timest
         overlay(p, app, l, now);
     }
     costs(p, app, l);
+    space_bars(p, l);
     p.cut_outside(mark, l.view.y, l.view.y + l.view.h);
     // Its name is part of the page: it arrives with the first card and leaves with
     // the rest, so a new page's name crosses the old one's rather than snapping.
@@ -1652,7 +1746,7 @@ fn marks_drawn(p: &mut Painter<'_>, app: &App, l: &SystemLayout, now: Timestamp)
 }
 
 /// Each row's glyph and name.
-fn rows(p: &mut Painter<'_>, l: &SystemLayout) {
+fn rows(p: &mut Painter<'_>, app: &App, l: &SystemLayout) {
     let tokens = p.tokens;
     let (t, s) = (&tokens.layout, &tokens.space);
     for row in &l.rows {
@@ -1661,7 +1755,10 @@ fn rows(p: &mut Painter<'_>, l: &SystemLayout) {
         let (name_ink, name_strength) = row.reads.ink(Ink::Primary, tokens);
         // A tall row's name sits level with its first line of controls.
         let cy = r.y + r.h.min(t.setting) / 2.0;
-        if let Some(icon) = row.icon {
+        if row.game {
+            let place = Rect::centered(r.x + t.icon / 2.0, cy, t.icon, t.icon);
+            crate::clips_view::emblem(p, app, &row.name, place, 1.0);
+        } else if let Some(icon) = row.icon {
             p.icon(
                 "row glyph",
                 icon,
@@ -1672,7 +1769,7 @@ fn rows(p: &mut Painter<'_>, l: &SystemLayout) {
         }
         // A name without a glyph starts where the row does, level with the card's
         // hairlines.
-        let nx = if row.icon.is_some() {
+        let nx = if row.game || row.icon.is_some() {
             r.x + t.icon + s.sm
         } else {
             r.x
@@ -1746,16 +1843,36 @@ fn keys(p: &mut Painter<'_>, app: &App, l: &SystemLayout) {
             taken_mark(p, *cap);
         }
     }
-    let saves = app.config.saves();
     for (i, r) in &l.lengths {
-        let seconds = if *i == 0 {
-            saves.seconds
-        } else {
-            saves.secondary_seconds
-        };
-        p.chip(*r, false, app.hover == Target::Length(*i));
-        let text = crate::clips_view::length_text(u64::from(seconds) * 1000);
+        let target = Target::Length(*i);
+        let reads = Reads::unless(crate::able::can(app, target), Reads::Disabled);
+        p.chip(*r, false, app.hover == target);
+        let text = crate::clips_view::length_text(u64::from(app.length(*i)) * 1000);
+        p.alpha = reads.ink(Ink::Primary, p.tokens).1;
         p.centered("save length", &text, *r, Ink::Primary);
+        p.alpha = 1.0;
+    }
+}
+
+/// The room taken, in figures at the row's end; a game's beside a bar that shows its
+/// share of the largest's.
+fn space_bars(p: &mut Painter<'_>, l: &SystemLayout) {
+    let s = &p.tokens.space;
+    let (thick, gap) = (s.xs, s.md);
+    let texts: Vec<String> = (l.spaces.iter())
+        .map(|(bytes, _, _)| crate::clips_view::size_text(*bytes))
+        .collect();
+    let size = p.tokens.type_.body;
+    let figures = (texts.iter())
+        .map(|t| p.text_width(t, size, Weight::Regular))
+        .fold(0.0, f64::max);
+    for ((_, share, r), text) in l.spaces.iter().zip(&texts) {
+        right_aligned(p, "space", text, *r, Ink::Primary);
+        let room = (r.w - figures - gap).max(0.0);
+        let bar = Rect::new(r.x, r.y + (r.h - thick) / 2.0, room * share, thick);
+        if bar.w > 0.0 {
+            p.fill("space bar", bar, thick / 2.0, Ink::Secondary, 1.0);
+        }
     }
 }
 
@@ -1791,6 +1908,7 @@ fn event_icon(name: &str) -> Icon {
         "pressed" => Icon::Press,
         "saved" => Icon::Clips,
         "failed" => Icon::Failed,
+        "screenshot" => Icon::Image,
         "armed" => Icon::Target,
         "retarget" => Icon::Retarget,
         "wrong_target" => Icon::WrongTarget,

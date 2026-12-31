@@ -35,6 +35,7 @@
 //! scenes, one of them shown, and hotkeys show the next or previous.
 //! 32: the overlay page plays its sample on the overlay itself.
 //! 33: each library entry carries the bytes the clip takes.
+//! 39: the guide has the save keys pressed in its own window.
 
 use std::io::{self, Read, Write};
 
@@ -49,7 +50,7 @@ use crate::presets::{Ladder, Preset};
 use crate::profiles::{Profile, Profiles};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 37;
+pub const PROTOCOL: u32 = 39;
 
 /// The window class of the app's window, so the service can find it (quitting Glint
 /// from the tray closes the app too).
@@ -194,7 +195,14 @@ pub enum Request {
     /// (it plays on); refused with the overlay off, and `Busy` while a save is
     /// being written.
     PreviewOverlay,
+    /// The save keys go to the app's window, not to a save: its guide has them pressed.
+    /// They are lent for [`LENT`] from the last of these, and only while that window is
+    /// in front.
+    LendKeys,
 }
+
+/// How long the save keys stay lent to the app's window.
+pub const LENT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// A source's levels in [`Response::Levels`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -564,6 +572,8 @@ pub enum HotkeyAction {
     NextScene,
     /// Show the game's previous scene.
     PreviousScene,
+    /// Save a picture of the game.
+    Screenshot,
 }
 
 /// Something the user may need to act on.
@@ -1013,6 +1023,7 @@ mod tests {
             },
             Request::Levels,
             Request::PreviewOverlay,
+            Request::LendKeys,
         ];
         let responses = [
             Response::Status(Box::new(status())),
@@ -1116,6 +1127,7 @@ mod tests {
                 Request::Share { .. } => "request.share",
                 Request::Levels => "request.levels",
                 Request::PreviewOverlay => "request.preview_overlay",
+                Request::LendKeys => "request.lend_keys",
             };
             out.push((name.to_owned(), encode(request).unwrap()));
         }

@@ -985,6 +985,27 @@ fn round_the_orbit_the_chips_make_way_and_the_newest_takes_the_click() {
     );
 }
 
+/// A clip that goes on long after its press outlasts the wait for it: it comes as a
+/// new one does, growing, not at once at its full size.
+#[test]
+fn a_clip_written_long_after_its_press_arrives_again() {
+    for s in [settings(), drawer()] {
+        let mut board = Board::new();
+        press(&mut board, &s, at(0));
+        assert!(scene(&board, at(14_000), &s).is_some(), "it waits");
+        assert!(scene(&board, at(30_000), &s).is_none(), "and gives up");
+        save_answered(&mut board, &s, 60_000);
+        let area = |ms| {
+            let shown = scene(&board, at(ms), &s)?;
+            let card = lens(&shown, "card").or_else(|| newest(&shown).map(|n| n.0))?;
+            Some(card.w * card.h)
+        };
+        let settled = area(62_000).expect("the clip");
+        let first = area(60_016).unwrap_or(0.0);
+        assert!(first < settled * 0.8, "{first} of {settled}");
+    }
+}
+
 #[test]
 fn with_convergence_off_a_second_save_carries_the_drawer_on() {
     let s = drawer();

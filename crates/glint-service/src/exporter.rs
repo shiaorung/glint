@@ -306,7 +306,7 @@ fn draw_titles(plan: &mut glint_editor::Plan, fonts: &mut Option<Fonts>) {
     if plan.titles.is_empty() {
         return;
     }
-    let fonts = fonts.get_or_insert_with(Fonts::with_system);
+    let fonts = fonts.get_or_insert_with(|| Fonts::with_system(glint_ui::text::FAMILY));
     let size = plan.size;
     for t in &mut plan.titles {
         let caption = Caption::title(&t.title.words);
