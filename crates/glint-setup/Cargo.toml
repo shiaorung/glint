@@ -23,6 +23,7 @@ workspace = true
 
 [dependencies]
 glint-core.workspace = true
+glint-share.workspace = true
 glint-ui = { workspace = true, default-features = false }
 thiserror.workspace = true
 tracing.workspace = true
@@ -30,7 +31,6 @@ tracing.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",
-    "Win32_Security_Cryptography",
     "Win32_Storage_Compression",
     "Win32_System_Com",
     "Win32_System_ProcessStatus",

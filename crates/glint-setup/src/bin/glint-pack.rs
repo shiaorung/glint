@@ -5,6 +5,10 @@
 //!   block and compresses it to `<payload>`.
 //! - `glint-pack finish <setup>`: copies the setup built beside it (now carrying the
 //!   payload) to `<setup>`.
+//! - `glint-pack sign <setup>`: writes the setup's seal, `glint-setup.sig`, beside it,
+//!   made with the key `GLINT_SIGNING_KEY` names. An update without one is not taken.
+//! - `glint-pack key <file>`: makes that key, and says what goes into
+//!   `glint_core::update::KEY`. Whoever has the file can sign an update.
 //! - `glint-pack icon <file>`: writes the icon the setup installs, to look at.
 
 use std::process::ExitCode;
@@ -45,13 +49,19 @@ fn run(args: &[String]) -> Result<String, String> {
             std::fs::copy(&setup, out).map_err(|e| format!("{}: {e}", setup.display()))?;
             Ok(out.clone())
         }
+        [cmd, setup] if cmd == "sign" => sign(std::path::Path::new(setup)),
+        [cmd, out] if cmd == "key" => make_key(std::path::Path::new(out)),
         [cmd, out] if cmd == "icon" => {
             let icon = glint_setup::icon::glint_ico();
             glint_core::fsx::atomic_write(std::path::Path::new(out), &icon)
                 .map_err(|e| e.to_string())?;
             Ok(format!("{out}: {} bytes", icon.len()))
         }
-        _ => Err("usage: glint-pack pack <payload> | finish <setup> | icon <file>".into()),
+        _ => Err(
+            "usage: glint-pack pack <payload> | finish <setup> | sign <setup> | key <file> \
+             | icon <file>"
+                .into(),
+        ),
     }
 }
 
@@ -90,7 +100,8 @@ fn pack(here: &std::path::Path, out: &std::path::Path) -> Result<String, String>
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             starts_anywhere(name, &bytes)?;
             if let Some(hash) = pinned {
-                let got = glint_setup::win::sha256(&bytes)?;
+                let got = glint_share::seal::sha256(&bytes).map_err(|e| e.to_string())?;
+                let got = glint_core::update::hex(&got);
                 if got != hash {
                     return Err(format!(
                         "{} is not the pinned build: SHA-256 {got}, not {hash}",
@@ -122,6 +133,45 @@ fn pack(here: &std::path::Path, out: &std::path::Path) -> Result<String, String>
         files.len(),
         block.len() / 1_000_000,
         small.len() / 1_000_000
+    ))
+}
+
+/// Signs the setup at `path` as this version's, and checks the seal as Glint will.
+#[cfg(windows)]
+fn sign(path: &std::path::Path) -> Result<String, String> {
+    use glint_core::update;
+    use glint_share::seal;
+    let said = |e: glint_share::ShareError| e.to_string();
+    let key = std::env::var_os("GLINT_SIGNING_KEY").ok_or("set GLINT_SIGNING_KEY to the key")?;
+    let key = std::fs::read(&key).map_err(|e| format!("the signing key: {e}"))?;
+    let key = update::unhex(&key).ok_or("the signing key is no key")?;
+    let setup = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let digest = seal::sha256(&setup).map_err(said)?;
+    let version = env!("CARGO_PKG_VERSION");
+    let statement = update::statement(version, &digest).ok_or("no version")?;
+    let made = seal::sign(&key, statement.as_bytes()).map_err(said)?;
+    if !seal::holds(&update::KEY, statement.as_bytes(), &made) {
+        return Err("this key is not the one Glint checks updates with".into());
+    }
+    let out = path.with_file_name(update::SEAL);
+    glint_core::fsx::atomic_write(&out, update::hex(&made).as_bytes())
+        .map_err(|e| e.to_string())?;
+    Ok(format!("{}: {statement}", out.display()))
+}
+
+/// Makes a signing key at `path`, where none is yet.
+#[cfg(windows)]
+fn make_key(path: &std::path::Path) -> Result<String, String> {
+    if path.exists() {
+        return Err(format!("{} is there already", path.display()));
+    }
+    let key = glint_share::seal::new_key().map_err(|e| e.to_string())?;
+    glint_core::fsx::atomic_write(path, glint_core::update::hex(&key).as_bytes())
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "{}: keep it safe, and apart from the code\nKEY = {:?}",
+        path.display(),
+        &key[..64]
     ))
 }
 
@@ -159,6 +209,16 @@ fn dxc() -> Result<std::path::PathBuf, String> {
             kits.display()
         ))
     }
+}
+
+#[cfg(not(windows))]
+fn sign(_path: &std::path::Path) -> Result<String, String> {
+    Err("the setup is signed on Windows".into())
+}
+
+#[cfg(not(windows))]
+fn make_key(_path: &std::path::Path) -> Result<String, String> {
+    Err("the key is made on Windows".into())
 }
 
 #[cfg(not(windows))]

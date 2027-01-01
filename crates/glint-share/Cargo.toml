@@ -1,6 +1,6 @@
 [package]
 name = "glint-share"
-description = "Clipboard copy, reveal in Explorer, webhook upload and the update check"
+description = "Clipboard copy, reveal in Explorer, webhook upload, the update check and updates"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,6 +20,7 @@ windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Networking_WinHttp",
     "Win32_Security_Credentials",
+    "Win32_Security_Cryptography",
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_Memory",

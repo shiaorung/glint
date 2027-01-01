@@ -47,6 +47,7 @@ pub mod keyed;
 pub mod link;
 pub mod liquid;
 pub mod magnet;
+pub mod offer;
 pub mod opening;
 pub mod pacing;
 pub mod palette;
@@ -69,6 +70,8 @@ pub mod tooltip;
 pub mod touch;
 pub mod tour;
 pub mod typed;
+#[cfg(windows)]
+pub mod updating;
 pub mod view;
 pub mod widgets;
 pub mod worn;

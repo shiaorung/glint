@@ -21,6 +21,7 @@ pub(crate) const CORE: &[&str] = &[
     "crates/glint-setup/src/icon.rs",
     "crates/glint-setup/src/payload.rs",
     "crates/glint-setup/src/plan.rs",
+    "crates/glint-app/src/app/offer.rs",
     "crates/glint-app/src/touch.rs",
     "crates/glint-app/src/presence.rs",
     "crates/glint-app/src/coast.rs",

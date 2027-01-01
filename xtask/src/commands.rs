@@ -464,6 +464,17 @@ fn package(args: &[String]) -> Outcome {
             return Outcome::Failed;
         }
     }
+    // One left from before is another setup's.
+    let _ = std::fs::remove_file(setup.with_extension("sig"));
+    if std::env::var_os("GLINT_SIGNING_KEY").is_none() {
+        eprintln!("not signed (no GLINT_SIGNING_KEY): no Glint will update to it");
+    } else if run::cargo_env(
+        &[&["run"][..], &release, &pack, &["sign", &setup_arg]].concat(),
+        &with_payload,
+    ) != Some(0)
+    {
+        return Outcome::Failed;
+    }
     // The setup unpacks what it carries and checks every file, installing nothing.
     println!("$ {setup_arg} --check");
     match std::process::Command::new(&setup).arg("--check").status() {

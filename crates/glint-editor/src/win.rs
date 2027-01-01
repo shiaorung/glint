@@ -551,7 +551,7 @@ impl AudioDecode for Aac {
 
 /// A small picture of each keyframe of the video at `path` (the timeline's
 /// filmstrip), fitted inside `fit`, handed to `each` with the time it
-/// shows at (µs) as it is read; `each` answering `false` stops. With more than `most`
+/// shows at (µs) and its black bars ([`Bgra::bars`]) as it is read; `each` answering `false` stops. With more than `most`
 /// keyframes, `most` of them spread from the first to the last (`film::spread`,
 /// Clips' hover scrub). The file is only read.
 pub fn filmstrip(
@@ -559,7 +559,7 @@ pub fn filmstrip(
     path: &Path,
     fit: (u32, u32),
     most: usize,
-    each: &mut dyn FnMut(u64, Bgra) -> bool,
+    each: &mut dyn FnMut(u64, Bgra, (f64, f64)) -> bool,
 ) -> Result<(), ExportError> {
     let mut file = std::fs::File::open(path).map_err(|e| ExportError::Read(e.to_string()))?;
     let video = glint_mux::mp4::index(&mut file).map_err(|e| ExportError::Read(e.to_string()))?;
@@ -583,7 +583,7 @@ pub fn filmstrip(
     let mut backend = WinBackend::new(device, path, video, 0)?;
     for (i, at) in keys {
         if let Some(picture) = backend.brought_back(i, i, None, read)?
-            && !each(at, picture.resized(w, h))
+            && !each(at, picture.resized(w, h), picture.bars())
         {
             break;
         }
@@ -722,7 +722,7 @@ mod tests {
                 &path,
                 size,
                 usize::MAX,
-                &mut |at, picture| {
+                &mut |at, picture, _| {
                     let n = read_pattern(&picture, (0, 0), size).expect("a pattern");
                     held.push((at / 1_000, n));
                     true
@@ -1043,7 +1043,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("glint-strip-{}.mp4", std::process::id()));
         std::fs::write(&path, synthetic_clip(spec)).expect("written");
         let mut strip = Vec::new();
-        super::filmstrip(warp(), &path, (320, 90), usize::MAX, &mut |at, p| {
+        super::filmstrip(warp(), &path, (320, 90), usize::MAX, &mut |at, p, _| {
             assert_eq!((p.width, p.height), (160, 90));
             // An eighth of the size: a block of the pattern is two pixels wide.
             let large = p.resized(1280, 720);
@@ -1110,6 +1110,18 @@ mod tests {
                 .expect("a picture");
             assert_eq!(
                 read_pattern(&thumbnail, (0, 0), spec.size),
+                Some(31),
+                "{engine:?}"
+            );
+            // The middle stretched to the whole width, and squeezed back to be read.
+            let middle = (32, 0, 192, 144);
+            let wide = backend
+                .brought_back(30, 31, Some(middle), spec.size)
+                .expect("decodes")
+                .expect("a picture");
+            assert_eq!((wide.width, wide.height), spec.size);
+            assert_eq!(
+                read_pattern(&wide.resized(192, 144), (32, 0), spec.size),
                 Some(31),
                 "{engine:?}"
             );

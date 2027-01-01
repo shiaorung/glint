@@ -862,7 +862,7 @@ mod gate {
             &clip.path,
             (384, 96),
             usize::MAX,
-            &mut |at, picture| {
+            &mut |at, picture, _| {
                 pictures.push((at, picture.width, picture.height));
                 true
             },

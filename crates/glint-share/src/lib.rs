@@ -1,6 +1,6 @@
 //! Sharing a finished render: on the clipboard as a file, shown in
 //! Explorer, and sent to a Discord webhook when one is set. Also the plain
-//! HTTPS the update check uses.
+//! HTTPS the update check and an update use, and the seal an update is taken by.
 //!
 //! The bytes each of these hands Windows are made here, pure, and tested on any
 //! OS; the calls themselves are in [`win`]. Presets and the target-size ladder are
@@ -8,6 +8,8 @@
 
 pub mod clipboard;
 pub mod http;
+#[cfg(windows)]
+pub mod seal;
 pub mod webhook;
 #[cfg(windows)]
 pub mod win;

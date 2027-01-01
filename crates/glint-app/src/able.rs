@@ -14,6 +14,7 @@ use glint_core::edits::{Piece, SPEED_MAX, SPEED_MIN, TRANSITION_LENGTHS};
 use glint_core::tokens::Tokens;
 use glint_ui::scene::Ink;
 
+use crate::app::offer::Update;
 use crate::app::{App, FirstRun, Tab};
 use crate::editor::{Editor, Sending, Tool};
 use crate::view::Target;
@@ -55,6 +56,8 @@ pub fn can(app: &App, target: Target) -> bool {
     match target {
         Target::Tool(Tool::Undo) => editor().is_some_and(|e| e.history.can_undo()),
         Target::Tool(Tool::Redo) => editor().is_some_and(|e| e.history.can_redo()),
+        // A picture that fills 16:9 already has nothing to stretch.
+        Target::Tool(Tool::Scale) => !locked() && editor().is_some_and(Editor::scales),
         Target::Tool(tool) => tool == Tool::Snap || !locked(),
         Target::PieceSpeed(faster) => piece(app).is_some_and(|p| {
             if faster {
@@ -130,6 +133,8 @@ pub fn can(app: &App, target: Target) -> bool {
         Target::PlayOverlay => app.overlay.enabled && app.connected,
         // The welcome's check, while another program holds the keys it would keep.
         Target::Confirm => app.first_run != Some(FirstRun::Hotkey) || !app.save_keys_taken(),
+        // An update, once it breaks into nothing; one that is coming can be left.
+        Target::Update => matches!(app.offer.update, Update::Coming(_)) || !app.update_waits(),
         // Saving, while nothing holds the last moments.
         Target::Ring => app.connected,
         // Starting with Windows, until Windows says whether it does.

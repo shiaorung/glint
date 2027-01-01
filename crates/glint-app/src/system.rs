@@ -443,8 +443,6 @@ pub struct SystemState {
     pub holding: Option<String>,
     /// Whether Glint starts with Windows, as the registry says (`None`: not known).
     pub startup: Option<bool>,
-    /// A newer Glint's version, when the update check found one.
-    pub release: Option<String>,
     /// When the page shown came in, and whether by the keyboard: its cards
     /// arrive one after another.
     pub entered: Option<(Timestamp, bool)>,

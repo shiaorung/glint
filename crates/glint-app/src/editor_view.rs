@@ -37,6 +37,7 @@ fn tool_icon(tool: Tool) -> Icon {
         Tool::Snap => Icon::Snap,
         Tool::Marker => Icon::Marker,
         Tool::Title => Icon::Text,
+        Tool::Scale => Icon::Stretch,
     }
 }
 
@@ -673,12 +674,12 @@ fn strip(
         Ink::Fill,
         strength,
     );
-    let (fw, fh) = e.frame();
-    let tile_w = (film.h * f64::from(fw.max(1)) / f64::from(fh.max(1))).max(1.0);
+    let tile_w = (film.h * e.shape().unwrap_or(1.0)).max(1.0);
     let tiles = ((x1 - x0) / tile_w).round().max(1.0);
     let w = (x1 - x0) / tiles;
     let (_, span) = e.window();
     let us_per_px = span as f64 / film.w.max(1.0);
+    let whole = std::mem::replace(&mut p.uv, e.shown_part());
     for k in 0..tiles as usize {
         // The clip time under the tile's middle.
         let x = x0 + (k as f64 + 0.5) * w;
@@ -696,6 +697,7 @@ fn strip(
             );
         }
     }
+    p.uv = whole;
 }
 
 /// The crop on the picture drawn at `picture`, while the export panel is out,
@@ -775,7 +777,11 @@ pub(crate) fn tools(p: &mut Painter<'_>, app: &App, e: &Editor, l: &PlayerLayout
         }
     }
     for (tool, r) in &l.tools {
-        let on = *tool == Tool::Snap && e.snapping;
+        let on = match tool {
+            Tool::Snap => e.snapping,
+            Tool::Scale => e.filled().is_some(),
+            _ => false,
+        };
         let can = crate::able::can(app, Target::Tool(*tool));
         p.chip(*r, on, app.hover == Target::Tool(*tool));
         p.icon(
@@ -1768,7 +1774,6 @@ fn action(p: &mut Painter<'_>, app: &App, e: &Editor, r: Rect, now: Timestamp) {
     let radius = r.h / 2.0;
     let can = crate::able::can(app, Target::Export);
     let hover = app.hover == Target::Export;
-    let cy = r.y + r.h / 2.0;
     match e.export {
         Some(x) if x.done_at.is_some() => {
             let since = x
@@ -1788,61 +1793,7 @@ fn action(p: &mut Painter<'_>, app: &App, e: &Editor, r: Rect, now: Timestamp) {
                 1.0,
             );
         }
-        Some(x) if !x.failed => {
-            p.fill("export track", r, radius, Ink::Fill, 1.0);
-            p.outline(
-                "export track edge",
-                r,
-                radius,
-                Ink::Accent,
-                look.chosen_edge,
-                t.hairline,
-            );
-            let w = (r.w * f64::from(x.share)).clamp(r.h, r.w);
-            p.fill(
-                "export progress",
-                Rect::new(r.x, r.y, w, r.h),
-                radius,
-                Ink::Accent,
-                1.0,
-            );
-            if hover {
-                p.fill("export hover", r, radius, Ink::Primary, look.chosen);
-            }
-            // How far it has come, in its middle, in figures that do not shift: on
-            // the accent once the fill has passed under it.
-            let words = format!("{} {}", (x.share * 100.0).floor(), strings::PERCENT);
-            let size = tokens.type_.body;
-            let width = p.text_width(&words, size, Weight::Mono);
-            let ink = if w >= (r.w + width) / 2.0 {
-                Ink::OnAccent
-            } else {
-                Ink::Primary
-            };
-            p.text(
-                "export share",
-                &words,
-                size,
-                Weight::Mono,
-                r.x + (r.w - width) / 2.0,
-                cy,
-                ink,
-                1.0,
-            );
-            // Stop, at the end the fill comes to.
-            let ink = if w >= r.w - r.h / 2.0 {
-                Ink::OnAccent
-            } else {
-                Ink::Primary
-            };
-            p.icon(
-                "export stop",
-                Icon::Close,
-                (r.x + r.w - r.h / 2.0, cy),
-                ink,
-                1.0,
-            );
-        }
+        Some(x) if !x.failed => progress(p, r, x.share, hover),
         _ => {
             let strength = if can { 1.0 } else { look.disabled };
             p.fill("export", r, radius, Ink::Accent, strength);
@@ -1863,8 +1814,69 @@ fn action(p: &mut Painter<'_>, app: &App, e: &Editor, r: Rect, now: Timestamp) {
     }
 }
 
+/// A pill that fills as something comes on, `share` of it done: how far in its middle,
+/// and stop at its end.
+pub(crate) fn progress(p: &mut Painter<'_>, r: Rect, share: f32, hover: bool) {
+    let tokens = p.tokens;
+    let (t, look) = (&tokens.layout, &tokens.look);
+    let (radius, cy) = (r.h / 2.0, r.y + r.h / 2.0);
+    p.fill("export track", r, radius, Ink::Fill, 1.0);
+    p.outline(
+        "export track edge",
+        r,
+        radius,
+        Ink::Accent,
+        look.chosen_edge,
+        t.hairline,
+    );
+    let w = (r.w * f64::from(share)).clamp(r.h, r.w);
+    p.fill(
+        "export progress",
+        Rect::new(r.x, r.y, w, r.h),
+        radius,
+        Ink::Accent,
+        1.0,
+    );
+    if hover {
+        p.fill("export hover", r, radius, Ink::Primary, look.chosen);
+    }
+    // How far it has come, in its middle, in figures that do not shift: on
+    // the accent once the fill has passed under it.
+    let words = format!("{} {}", (share * 100.0).floor(), strings::PERCENT);
+    let size = tokens.type_.body;
+    let width = p.text_width(&words, size, Weight::Mono);
+    let ink = if w >= (r.w + width) / 2.0 {
+        Ink::OnAccent
+    } else {
+        Ink::Primary
+    };
+    p.text(
+        "export share",
+        &words,
+        size,
+        Weight::Mono,
+        r.x + (r.w - width) / 2.0,
+        cy,
+        ink,
+        1.0,
+    );
+    // Stop, at the end the fill comes to.
+    let ink = if w >= r.w - r.h / 2.0 {
+        Ink::OnAccent
+    } else {
+        Ink::Primary
+    };
+    p.icon(
+        "export stop",
+        Icon::Close,
+        (r.x + r.w - r.h / 2.0, cy),
+        ink,
+        1.0,
+    );
+}
+
 /// Something failed `since` ago: the warm ember on the control it began from.
-fn ember(
+pub(crate) fn ember(
     p: &mut Painter<'_>,
     app: &App,
     id: &'static str,
@@ -1877,7 +1889,14 @@ fn ember(
 }
 
 /// A glyph and its word, the two centered in `r`.
-fn glyph_word(p: &mut Painter<'_>, r: Rect, icon: Icon, word: &str, ink: Ink, strength: f64) {
+pub(crate) fn glyph_word(
+    p: &mut Painter<'_>,
+    r: Rect,
+    icon: Icon,
+    word: &str,
+    ink: Ink,
+    strength: f64,
+) {
     let tokens = p.tokens;
     let (t, s) = (&tokens.layout, &tokens.space);
     let size = tokens.type_.body;

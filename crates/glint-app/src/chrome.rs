@@ -397,7 +397,7 @@ fn island(p: &mut Painter<'_>, app: &App, c: &Chrome, now: Timestamp, dim: f64) 
     p.glint_mark("island glint", mark.center(), t.icon, Ink::Accent, dim);
     // A newer Glint is out: idle, the dot rides on the glint; open, on
     // System's place.
-    if app.system.release.is_some() && o < 0.5 {
+    if app.offer.tag.is_some() && o < 0.5 {
         update_dot(p, mark.center(), dim * (1.0 - 2.0 * o));
     }
     let ring_at = Rect::new(r.x + r.w - inset - t.row, r.y + inset, t.row, t.row);
@@ -571,7 +571,7 @@ fn tab_face(p: &mut Painter<'_>, app: &App, c: &Chrome, tab: Tab, r: Rect, on: b
     };
     p.icon("tab icon", icon, icon_at, ink, dim);
     // A newer Glint is out: a dot on System's icon, wherever the window is.
-    if tab == Tab::System && app.system.release.is_some() {
+    if tab == Tab::System && app.offer.tag.is_some() {
         update_dot(p, icon_at, dim);
     }
 }

@@ -905,6 +905,7 @@ hidden = 0.25         # a hidden source in Studio, so it can be found and shown 
 hover = 2.0           # a fill deepened (a badge, a meter's thin track, a picture's quadrant under the hand), times fill_alpha; a wash under the hand is the fill itself
 scrim = 0.85          # the background behind a glyph on a picture (the camera's place while
                       # it is off), so the glyph reads on any frame
+offer_dim = 0.6       # the background over the window under the card that offers a newer Glint
 ring_rest = 0.25      # the buffer ring's empty track
 chosen = 0.16         # a chosen control's accent tint
 chosen_edge = 0.55    # its accent hairline

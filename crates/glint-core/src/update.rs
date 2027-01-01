@@ -1,6 +1,7 @@
-//! The update check, as decisions: whether to ask, what to ask, and whether
-//! the answer is newer than this build. The request itself (one HTTPS GET to GitHub
-//! Releases, no identifiers) is the app shell's.
+//! The update check and an update, as decisions: whether to ask, what to ask, whether
+//! the answer is newer than this build, and what its maker has to have sealed for it to
+//! be taken. The requests themselves (HTTPS GETs to GitHub Releases, no identifiers) are
+//! the app shell's.
 //!
 //! A build names its releases with `GLINT_RELEASES=owner/repo` at compile time; a
 //! build without one never asks. With one, the check is on by default (the config's
@@ -21,10 +22,26 @@ pub struct State {
     pub checked: u64,
     /// The newest release's tag it gave, like `v0.9.0` (empty: none known).
     pub latest: String,
+    /// The release last offered and answered, so it is not offered again.
+    pub answered: String,
 }
 
 /// The state file's layout.
-pub const STATE_VERSION: u32 = 1;
+pub const STATE_VERSION: u32 = 2;
+
+/// The setup, as a release names it.
+pub const SETUP: &str = "glint-setup.exe";
+/// Its seal: [`statement`] of it signed by Glint's maker, in hex.
+pub const SEAL: &str = "glint-setup.sig";
+
+/// What every release's seal is checked with. The secret half is its maker's alone: an
+/// update signed by anything else is not taken, wherever it came from.
+pub const KEY: [u8; 64] = [
+    0x02, 0x5f, 0x28, 0x1f, 0x0c, 0x6c, 0x94, 0xda, 0xc9, 0x36, 0xe5, 0x1a, 0xe7, 0xd4, 0x52, 0xd3,
+    0xf0, 0x29, 0xcb, 0xfe, 0xe0, 0x42, 0x64, 0x3f, 0x6d, 0x58, 0x35, 0x65, 0x32, 0x73, 0x7b, 0x0c,
+    0x16, 0xcb, 0xf1, 0xa3, 0xb7, 0xe7, 0x64, 0xa1, 0xed, 0x30, 0xb5, 0xc4, 0xf5, 0x50, 0xa3, 0x7b,
+    0x14, 0x95, 0xb6, 0xaf, 0x80, 0x97, 0x37, 0xf6, 0xe8, 0xcf, 0x9d, 0x04, 0x69, 0xf7, 0xdb, 0x1d,
+];
 
 /// What came of a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +83,40 @@ pub fn api_url(repo: &str) -> String {
     format!("https://api.github.com/repos/{repo}/releases/latest")
 }
 
+/// The address of the file `name` of `repo`'s release `tag`.
+pub fn file_url(repo: &str, tag: &str, name: &str) -> String {
+    format!("https://github.com/{repo}/releases/download/{tag}/{name}")
+}
+
+/// What is signed for the release `tag` whose setup has the SHA-256 `digest`. It names
+/// the version, so an older setup cannot be handed out as a newer one.
+pub fn statement(tag: &str, digest: &[u8]) -> Option<String> {
+    let (major, minor, patch) = version(tag)?;
+    Some(format!(
+        "Glint update {major}.{minor}.{patch} {}",
+        hex(digest)
+    ))
+}
+
+/// `bytes` in lowercase hex.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The `N` bytes `text` has in hex, whatever blank space is around them.
+pub fn unhex<const N: usize>(text: &[u8]) -> Option<[u8; N]> {
+    let text = text.trim_ascii();
+    let digit = |c: u8| char::from(c).to_digit(16);
+    let mut out = [0; N];
+    if text.len() != 2 * N {
+        return None;
+    }
+    for (byte, [high, low]) in out.iter_mut().zip(text.as_chunks().0) {
+        *byte = (digit(*high)? * 16 + digit(*low)?) as u8;
+    }
+    Some(out)
+}
+
 /// The page a person opens to get it.
 pub fn page(repo: &str) -> String {
     format!("https://github.com/{repo}/releases/latest")
@@ -93,11 +144,12 @@ pub fn plan(
     Plan { known, ask }
 }
 
-/// The tag of the release in GitHub's answer (`tag_name`), if it reads as one and has a
-/// file to download: it is published before its files are up.
+/// The tag of the release in GitHub's answer (`tag_name`), if it reads as one and has
+/// its setup and the seal to download: it is published before its files are up.
 pub fn latest(body: &[u8]) -> Option<String> {
     #[derive(Deserialize)]
     struct Asset {
+        name: String,
         state: String,
     }
     #[derive(Deserialize)]
@@ -111,28 +163,51 @@ pub fn latest(body: &[u8]) -> Option<String> {
         assets: Vec<Asset>,
     }
     let release: Release = serde_json::from_slice(body).ok()?;
-    let there = release.assets.iter().any(|a| a.state == "uploaded");
-    (there && !release.draft && !release.prerelease && version(&release.tag_name).is_some())
-        .then_some(release.tag_name)
+    let there = |name: &str| {
+        let mut assets = release.assets.iter();
+        assets.any(|a| a.name == name && a.state == "uploaded")
+    };
+    (there(SETUP)
+        && there(SEAL)
+        && !release.draft
+        && !release.prerelease
+        && version(&release.tag_name).is_some())
+    .then_some(release.tag_name)
 }
 
 /// What to remember after asking at `now`: the answer's tag, or the last known one when
 /// it named none. Nothing new where GitHub was not reached, so the next start asks again.
 pub fn after(previous: Option<&State>, now: u64, answer: &Answer) -> Option<State> {
-    let kept = previous
-        .filter(|s| s.version == STATE_VERSION)
-        .map(|s| s.latest.clone())
-        .unwrap_or_default();
-    let latest = match answer {
+    let mut next = kept(previous);
+    next.checked = now;
+    match answer {
         Answer::Unreached => return None,
-        Answer::Nothing => kept,
-        Answer::Release(tag) => tag.clone(),
-    };
-    Some(State {
+        Answer::Nothing => {}
+        Answer::Release(tag) => next.latest.clone_from(tag),
+    }
+    Some(next)
+}
+
+/// What was remembered, or nothing yet.
+fn kept(previous: Option<&State>) -> State {
+    let previous = previous.filter(|s| s.version == STATE_VERSION);
+    previous.cloned().unwrap_or_else(|| State {
         version: STATE_VERSION,
-        checked: now,
-        latest,
+        ..State::default()
     })
+}
+
+/// Whether the release `tag` is still to be offered: once each, until it is answered.
+pub fn to_offer(previous: Option<&State>, tag: &str) -> bool {
+    kept(previous).answered != tag
+}
+
+/// What to remember once the release `tag` was offered and answered.
+pub fn answered(previous: Option<&State>, tag: &str) -> State {
+    State {
+        answered: tag.to_owned(),
+        ..kept(previous)
+    }
 }
 
 /// `major.minor.patch` of a tag like `v1.2.3` or `1.2.3`; a pre-release (`-rc.1`) or
@@ -200,6 +275,7 @@ mod tests {
             version: STATE_VERSION,
             checked: now - DAY / 2,
             latest: "v0.9.0".into(),
+            ..State::default()
         };
         // No repo, a bad one, or the switch off: nothing, not even what is known.
         assert_eq!(plan(None, true, None, now, "0.8.0"), Plan::default());
@@ -246,14 +322,17 @@ mod tests {
         let release = |of: &str, assets: &str| {
             format!(r#"{{"tag_name":"v0.9.0","name":"Glint 0.9",{of}"assets":[{assets}]}}"#)
         };
-        let up = r#"{"name":"glint-setup.exe","state":"uploaded","size":27500000}"#;
+        let up = r#"{"name":"glint-setup.exe","state":"uploaded","size":27500000},
+            {"name":"glint-setup.sig","state":"uploaded","size":128}"#;
         let body = release(r#""draft":false,"prerelease":false,"#, up);
         assert_eq!(latest(body.as_bytes()).as_deref(), Some("v0.9.0"));
         for no in [r#""draft":true,"#, r#""prerelease":true,"#] {
             assert_eq!(latest(release(no, up).as_bytes()), None);
         }
         // Published before its file is up: there is nothing to get yet.
-        for none in ["", r#"{"name":"glint-setup.exe","state":"open"}"#] {
+        let unsealed = up.split_once(",\n").expect("two").0;
+        let coming = up.replacen("uploaded", "open", 1);
+        for none in ["", unsealed, &coming] {
             assert_eq!(latest(release("", none).as_bytes()), None);
         }
         assert_eq!(latest(br#"{"message":"Not Found"}"#), None);
@@ -262,12 +341,46 @@ mod tests {
             version: STATE_VERSION,
             checked: 5,
             latest: "v0.9.0".into(),
+            ..State::default()
         };
         let next = |before, answer| after(before, 9, &answer).expect("remembered");
         assert_eq!(next(Some(&before), Answer::Nothing).latest, "v0.9.0");
         assert_eq!(next(Some(&before), Answer::Nothing).checked, 9);
         let found = Answer::Release("v1.0.0".into());
         assert_eq!(next(None, found).latest, "v1.0.0");
+    }
+
+    /// A release is offered once: answered, not again, whatever else is asked meanwhile;
+    /// the next one is.
+    #[test]
+    fn a_release_is_offered_until_it_is_answered() {
+        assert!(to_offer(None, "v1.3.0"));
+        let found = after(None, 5, &Answer::Release("v1.3.0".into())).expect("remembered");
+        assert!(to_offer(Some(&found), "v1.3.0"));
+        let left = answered(Some(&found), "v1.3.0");
+        assert_eq!((left.checked, left.latest.as_str()), (5, "v1.3.0"));
+        let asked = after(Some(&left), 9, &Answer::Nothing).expect("remembered");
+        assert!(!to_offer(Some(&asked), "v1.3.0"));
+        assert!(to_offer(Some(&asked), "v1.4.0"));
+    }
+
+    #[test]
+    fn what_is_sealed_names_the_version_and_the_setup() {
+        let digest = [0xAB; 32];
+        let said = statement("v1.2.3", &digest).expect("a version");
+        assert_eq!(said, format!("Glint update 1.2.3 {}", "ab".repeat(32)));
+        assert_eq!(statement("1.2.3", &digest).as_ref(), Some(&said));
+        assert_ne!(statement("v1.2.4", &digest).as_ref(), Some(&said));
+        assert_eq!(statement("v1.2.3-rc.1", &digest), None);
+        assert_eq!(unhex(hex(&digest).as_bytes()), Some(digest));
+        assert_eq!(unhex(b" 00fF\n"), Some([0, 255]));
+        for bad in [&b"00f"[..], b"00fg", b"00ff00", b"", b"+1ff"] {
+            assert_eq!(unhex::<2>(bad), None);
+        }
+        assert_eq!(
+            file_url("someone/glint", "v1.2.3", SETUP),
+            "https://github.com/someone/glint/releases/download/v1.2.3/glint-setup.exe"
+        );
     }
 
     /// A laptop opened before its network is up: that ask is not the day's.
@@ -278,6 +391,7 @@ mod tests {
             version: STATE_VERSION,
             checked: now - DAY,
             latest: "v0.9.0".into(),
+            ..State::default()
         };
         let asks = |state: Option<&State>, at| plan(Some("a/b"), true, state, at, "0.8.0").ask;
         assert!(asks(Some(&before), now));

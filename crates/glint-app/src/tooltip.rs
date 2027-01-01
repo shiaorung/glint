@@ -257,6 +257,7 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
             Tool::Title => Tip::key(s::TITLE, chord(true, false, "T")),
             Tool::Lift => Tip::key(s::DELETE, letter(s::KEY_DELETE)),
             Tool::Ripple => Tip::key(s::RIPPLE, chord(false, true, s::KEY_DELETE)),
+            Tool::Scale => Tip::key(s::SMART_SCALE, letter("W")),
             Tool::In | Tool::Out => return None,
         },
         Target::Uncrop => Tip::named(s::WHOLE),
@@ -270,6 +271,9 @@ pub fn tip(app: &App, target: Target) -> Option<Tip> {
         Target::Logs => Tip::named(s::LOGS),
         Target::PasteWebhook => Tip::named(s::PASTE),
         Target::Release => Tip::named(s::UPDATE),
+        Target::News => Tip::named(s::WHATS_NEW),
+        // Its word is on it; why it cannot act is not.
+        Target::Update if !crate::able::can(app, target) => Tip::says(s::UPDATE_WAITS),
         _ => return None,
     })
 }

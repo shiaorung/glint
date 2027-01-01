@@ -310,7 +310,7 @@ pub struct Plan {
     pub steps: Vec<Step>,
     /// The export's picture size.
     pub size: (u32, u32),
-    /// The crop in source pixels: left, top, width, height.
+    /// The part of the picture taken, in source pixels: left, top, width, height.
     pub crop: Option<(u32, u32, u32, u32)>,
     /// Video ticks per second (the source's).
     pub timescale: u32,
@@ -564,7 +564,8 @@ pub fn plan(video: &File, audio: &[AudioTrack], edits: &EditList) -> Result<Plan
     let mut tidied = edits.clone();
     tidied.tidy_to(Some(reach.saturating_mul(2).saturating_add(1_000_000)));
     let edits = &tidied;
-    let crop = edits.crop().map(|k| k.pixels((track.width, track.height)));
+    let cut = edits.cut((track.width, track.height));
+    let crop = cut.map(|(part, _)| part);
     let laid = lay(edits, &t);
     let sides = sides(edits, &t, &laid);
     let pieces = Pieces {
@@ -608,7 +609,7 @@ pub fn plan(video: &File, audio: &[AudioTrack], edits: &EditList) -> Result<Plan
         Mode::Passthrough
     };
     let audio_out = audio_out(audio, edits, &parts);
-    let size = crop.map_or((track.width, track.height), |(_, _, w, h)| (w, h));
+    let size = cut.map_or((track.width, track.height), |(_, size)| size);
     let settings = settings(video, size, t.frame_ticks, track.codec);
     Ok(Plan {
         mode,

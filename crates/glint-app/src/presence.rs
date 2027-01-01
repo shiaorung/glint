@@ -72,6 +72,8 @@ pub enum Open {
     Step(crate::app::FirstRun, usize),
     /// The words of a step of the guide.
     Words(usize),
+    /// The card that offers a newer Glint.
+    Offer,
 }
 
 /// The place in the view something of a kind is drawn at, where what of that kind
@@ -108,6 +110,8 @@ pub enum Slot {
     Step,
     /// The words of a step of the guide.
     Words,
+    /// The card that offers a newer Glint, over all.
+    Offer,
 }
 
 /// How something comes.
@@ -149,13 +153,16 @@ impl Open {
             Open::Toast(_) => Slot::Toast,
             Open::Step(..) => Slot::Step,
             Open::Words(_) => Slot::Words,
+            Open::Offer => Slot::Offer,
         }
     }
 
     fn entry(&self) -> Entry {
         match self.slot() {
             Slot::Menu | Slot::Popover | Slot::Context | Slot::Knob | Slot::Lens => Entry::Grows,
-            Slot::Selection | Slot::Pointed | Slot::Readout | Slot::Gain => Entry::Marks,
+            Slot::Selection | Slot::Pointed | Slot::Readout | Slot::Gain | Slot::Offer => {
+                Entry::Marks
+            }
             Slot::Export | Slot::Tip | Slot::Page | Slot::Toast | Slot::Step | Slot::Words => {
                 Entry::Own
             }
@@ -174,7 +181,7 @@ impl Open {
                 point: from,
                 from: open_from,
             },
-            Slot::Selection | Slot::Toast | Slot::Export => mark,
+            Slot::Selection | Slot::Toast | Slot::Export | Slot::Offer => mark,
             Slot::Pointed
             | Slot::Readout
             | Slot::Gain

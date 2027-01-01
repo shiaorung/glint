@@ -120,7 +120,7 @@ impl App {
             Target::UpdateCheck => {
                 c.system.update_check = !c.system.update_check;
                 if !c.system.update_check {
-                    self.system.release = None;
+                    self.offer = super::offer::Offer::default();
                 }
                 write(vec![Section::System(c.system.clone())], cue::SELECT)
             }
@@ -137,7 +137,7 @@ impl App {
                 c.storage.clean = !c.storage.clean;
                 write(vec![Section::Storage(c.storage.clone())], cue::SELECT)
             }
-            Target::Release => vec![Cmd::OpenRelease],
+            Target::Release => self.offer_target(target, now, tokens),
             Target::PasteWebhook => vec![Cmd::PasteWebhook],
             Target::ClearWebhook => vec![Cmd::ClearWebhook, Cmd::Cue(cue::DELETE)],
             Target::Logs => vec![Cmd::OpenLogs],
@@ -717,10 +717,5 @@ impl App {
             out.push(Cmd::Cue(cue::SELECT));
         }
         out
-    }
-
-    /// Whether the shell found a newer Glint (only kept while the check is on).
-    pub(super) fn release_found(&mut self, version: Option<String>, _now: Timestamp) {
-        self.system.release = version.filter(|_| self.config.system.update_check);
     }
 }

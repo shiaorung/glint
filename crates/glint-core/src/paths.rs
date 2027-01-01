@@ -62,6 +62,11 @@ pub fn update_file() -> PathBuf {
     data_dir().join("update.json")
 }
 
+/// Where a newer Glint's setup is put to be run: `<data_dir>\update`.
+pub fn update_dir() -> PathBuf {
+    data_dir().join("update")
+}
+
 /// Reference frames, one PNG per game: `<data_dir>\reference`.
 pub fn reference_dir() -> PathBuf {
     data_dir().join("reference")

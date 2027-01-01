@@ -3,7 +3,7 @@
 //! a choice runs the press or the key it names, so it does what that does.
 
 use glint_core::clock::Timestamp;
-use glint_core::edits::Spot;
+use glint_core::edits::{Fill, Spot};
 use glint_core::tokens::Tokens;
 use glint_ui::icons::Icon;
 use glint_ui::scene::Rect;
@@ -13,6 +13,7 @@ use glint_ui::motion::GlintKind;
 
 use super::{App, Cmd, Key, Mods, Tab, cue};
 use crate::context::{Context, Does, Entry};
+use crate::editor::Tool;
 use crate::view::{Layout, Target};
 
 /// What a menu is for.
@@ -30,7 +31,18 @@ enum Thing {
     Source(usize),
     /// A game in Studio's open chooser (an index into [`App::chooser`]).
     Game(usize),
+    /// The editor's Smart Scale: every other shape it can take.
+    Scale,
 }
+
+/// The shapes Smart Scale's menu offers: the displays there are.
+const FILLS: [(Icon, Fill); 5] = [
+    (Icon::Wide, Fill::WIDE),
+    (Icon::Wide, Fill::Shape(16, 10)),
+    (Icon::Classic, Fill::Shape(4, 3)),
+    (Icon::Ultrawide, Fill::Shape(21, 9)),
+    (Icon::Superwide, Fill::Shape(32, 9)),
+];
 
 impl App {
     /// The secondary button came up: the menu of what the pointer is on, at the
@@ -64,7 +76,10 @@ impl App {
     ) -> Vec<Cmd> {
         // Not while the hand holds something, the search is open or first run asks.
         // A clip full screen has its controls alone.
-        let busy = self.pressed.is_some() || self.palette.open || self.first_run.is_some();
+        let busy = self.pressed.is_some()
+            || self.palette.open
+            || self.offer.open.is_some()
+            || self.first_run.is_some();
         if busy || self.bare() {
             return Vec::new();
         }
@@ -154,6 +169,7 @@ impl App {
         let (x, y) = self.pointer;
         let inside = |r: Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
         match target {
+            Target::Tool(Tool::Scale) => Some(Thing::Scale),
             Target::TitleBar(i) | Target::TitleBox(i) => Some(Thing::Title(i)),
             Target::Scrub(at) if inside(player.film) => {
                 let t = self.timeline_at(at, layout, tokens)?;
@@ -177,6 +193,11 @@ impl App {
             }
             Tab::Clips => {
                 let player = layout.clips.player.as_ref()?;
+                if self.focus == Some(Target::Tool(Tool::Scale)) {
+                    let mut tools = player.tools.iter();
+                    let (_, r) = tools.find(|(tool, _)| *tool == Tool::Scale)?;
+                    return Some((Thing::Scale, *r));
+                }
                 let e = self.editor.as_ref();
                 let on_film = |from: u64, to: u64| {
                     let e = e?;
@@ -224,7 +245,7 @@ impl App {
                     }
                 }
             }
-            Thing::Clip | Thing::Game(_) => {}
+            Thing::Clip | Thing::Game(_) | Thing::Scale => {}
             Thing::Piece(i) => {
                 if let Some(e) = self.editor.as_mut() {
                     e.selected = Some(i);
@@ -352,6 +373,24 @@ impl App {
                 Entry::press(Icon::Minus, strings::SMALLER, Target::TitleSize(false)),
                 Entry::key(Icon::Trash, strings::DELETE, Key::Delete, none),
             ],
+            // The clip's picture is what it stretches: the webcam file's has no menu.
+            Thing::Scale => {
+                let Some(e) = self.editor.as_ref().filter(|e| !e.edits().webcam) else {
+                    return Vec::new();
+                };
+                let on = e.filled();
+                let shape = |(icon, fill): (Icon, Fill)| {
+                    let to = Target::ScaleTo(Some(fill));
+                    Entry::named(icon, fill.to_string().into(), to).on(on == Some(fill))
+                };
+                let typed = on.is_some_and(|on| FILLS.iter().all(|(_, fill)| *fill != on));
+                let custom = Entry::press(Icon::Stretch, strings::CUSTOM, Target::ScaleTo(None));
+                FILLS
+                    .into_iter()
+                    .map(shape)
+                    .chain([custom.on(typed)])
+                    .collect()
+            }
             Thing::Game(i) => {
                 let Some(game) = self.chooser().games.into_iter().nth(i) else {
                     return Vec::new();

@@ -66,7 +66,11 @@ pub fn shape(app: &App, layout: &Layout, tokens: &Tokens) -> Shape {
         Target::Trim(_) => Shape::ResizeEw,
         // The crop moves where it is taken.
         Target::Crop => Shape::Move,
-        Target::Title | Target::TagDraft | Target::SceneName | Target::Words => Shape::Text,
+        Target::Title
+        | Target::TagDraft
+        | Target::ShapeDraft
+        | Target::SceneName
+        | Target::Words => Shape::Text,
         // The library's search, grown out of the Island.
         Target::Search if app.clips.field == Some(Field::Search) => Shape::Text,
         Target::Field(field) if field.typed() => Shape::Text,

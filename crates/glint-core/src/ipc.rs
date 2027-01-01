@@ -36,6 +36,7 @@
 //! 32: the overlay page plays its sample on the overlay itself.
 //! 33: each library entry carries the bytes the clip takes.
 //! 39: the guide has the save keys pressed in its own window.
+//! 40: an edit can stretch the picture without its black bars.
 
 use std::io::{self, Read, Write};
 
@@ -50,7 +51,7 @@ use crate::presets::{Ladder, Preset};
 use crate::profiles::{Profile, Profiles};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 39;
+pub const PROTOCOL: u32 = 40;
 
 /// The window class of the app's window, so the service can find it (quitting Glint
 /// from the tray closes the app too).

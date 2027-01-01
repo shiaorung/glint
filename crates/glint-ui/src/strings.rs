@@ -1191,6 +1191,14 @@ pub const REDO: &str = "Redo";
 // why: a magnet is not a well-known glyph for it.
 pub const SNAP: &str = "Snap";
 
+/// Tooltip: the editor's stretch to 16:9 without the black bars.
+// why: two words, its name: "Stretch" alone says nothing of the bars it takes off.
+pub const SMART_SCALE: &str = "Smart Scale";
+
+/// Smart Scale's menu: a shape or a size of one's own, typed.
+// why: the others are named by their ratio; this one has none until it is typed.
+pub const CUSTOM: &str = "Custom";
+
 /// Tooltip: a title on the clip.
 // why: a T could mean text anywhere; the key is shown with it.
 pub const TITLE: &str = "Title";
@@ -1270,8 +1278,8 @@ pub const CHAMFER: &str = "Chamfer";
 // why: an arrow alone could mean the previous scene.
 pub const EARLIER: &str = "Earlier";
 
-/// Tooltip: a scene moved later in the list.
-// why: as Earlier's.
+/// Tooltip: a scene moved later in the list. The button that puts an update off.
+// why: as Earlier's. Beside Update, a cross could mean never.
 pub const LATER: &str = "Later";
 
 /// Tooltip: a star taken off, where the star is lit.
@@ -1297,6 +1305,16 @@ pub const LONGER: &str = "Longer";
 /// Tooltip: the new release's page opened.
 // why: the export glyph by Updates alone could mean sending something out.
 pub const UPDATE: &str = "Update";
+/// After Glint's name and the newer version's number, on the card that offers it.
+// why: the card comes by itself: it has to say what it is about.
+pub const IS_AVAILABLE: &str = "is available";
+/// Tooltip: the newer release's page.
+// why: an arrow out of a box says it leads away, not to what.
+pub const WHATS_NEW: &str = "What's new";
+/// Tooltip: why Update cannot act now.
+// why: a button dimmed by something outside the window gives no sign of what.
+pub const UPDATE_WAITS: &str =
+    "Updating restarts Glint, so it waits until your game, export or upload is done.";
 
 /// Tooltip: the render running stopped.
 // why: a cross on a filling bar could mean close or dismiss.

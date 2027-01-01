@@ -4,6 +4,7 @@
 //!
 //! Version history:
 //! - v1: pieces, tracks, crop, webcam, markers.
+//! - v5: the picture stretched without its black bars, off.
 //!
 //! - **Times** are microseconds. Source times count from the clip's first frame;
 //!   timeline times from the start of the edit. Cuts fall on frame boundaries
@@ -16,7 +17,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::schema::{Format, Migration, Schema};
+use crate::schema::{Format, Migration, Schema, adds_only};
 
 /// One million: microseconds per second.
 const US: u64 = 1_000_000;
@@ -36,8 +37,12 @@ pub struct EditList {
     pub pieces: Vec<Piece>,
     /// Each audio track, in file order.
     pub tracks: Vec<TrackEdit>,
-    /// The crop: timed rectangles, one entry today; none for no crop.
+    /// The crop: timed rectangles, one entry today; none for no crop. Of the
+    /// stretched picture, where it is.
     pub crop: Vec<CropKey>,
+    /// The picture stretched, without its black bars. One entry; none shows it as
+    /// recorded.
+    pub stretch: Vec<Stretch>,
     /// Take the picture from the separate webcam file instead.
     pub webcam: bool,
     /// Markers added in the editor, source µs, sorted. The marker hotkey's stay in
@@ -406,10 +411,37 @@ impl Aspect {
     }
 }
 
+/// A picture this much narrower or wider than a shape still has it.
+const NEAR: f64 = 0.01;
+
+/// The narrowest picture that is stretched, width over height: square, less what the
+/// bars beside it are measured over.
+const NARROWEST: f64 = 0.95;
+
+/// The most of a side one black bar takes; more, and the clip is dark.
+const MOST_BAR: f64 = 0.375;
+
+/// The longest shape: this many times its other side.
+const LONGEST: u32 = 10;
+
+/// The longest side a picture is stretched to, pixels.
+// shortcut: what every graphics card's H.264 encoder takes; raise it for a clip in HEVC
+// or AV1 if sizes past it are asked for.
+const SIDE_MAX_PX: u32 = 4096;
+
 /// Smallest crop side, pixels: the encoders need at least this.
 pub const CROP_MIN_PX: u32 = 64;
 
 impl CropKey {
+    /// The whole frame.
+    pub const WHOLE: Self = Self {
+        at_us: 0,
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
+
     /// The largest `aspect` rectangle on a `frame`, scaled by `zoom` (1 is the
     /// largest; more is closer), centred on `center` (fractions) but kept inside.
     pub fn framed(aspect: Aspect, frame: (u32, u32), zoom: f64, center: (f64, f64)) -> Self {
@@ -464,6 +496,142 @@ impl CropKey {
         (x, y, w, h)
     }
 }
+
+/// What a clip's picture is stretched to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fill {
+    /// A shape, its width to its height: no side of the picture is made smaller.
+    Shape(u32, u32),
+    /// A size, pixels.
+    Size(u32, u32),
+}
+
+impl Default for Fill {
+    fn default() -> Self {
+        Self::WIDE
+    }
+}
+
+impl Fill {
+    /// 16:9.
+    pub const WIDE: Self = Self::Shape(16, 9);
+
+    /// A shape (`21:9`, `2.35:1`) or a size (`1920x1080`) as typed; `None` for anything
+    /// else, and for one no picture can have. Two whole numbers that could be a size
+    /// are one, unless a colon is between them.
+    pub fn parse(text: &str) -> Option<Self> {
+        let between = |c: char| c.is_whitespace() || ":/x*×,".contains(c);
+        let text = text.trim().to_lowercase();
+        let mut sides = text.split(between).filter(|s| !s.is_empty());
+        let (w, h) = (sides.next()?, sides.next()?);
+        if sides.next().is_some() {
+            return None;
+        }
+        let whole = (w.parse::<u32>(), h.parse::<u32>());
+        let to = match whole {
+            (Ok(w), Ok(h)) if w.min(h) >= CROP_MIN_PX && !text.contains(':') => {
+                Self::Size(w & !1, h & !1)
+            }
+            (Ok(w), Ok(h)) => Self::Shape(w, h),
+            _ => {
+                let hundredths = |s: &str| {
+                    let v: f64 = s.parse().ok()?;
+                    let sane = (0.01..100_000.0).contains(&v);
+                    sane.then(|| (v * 100.0).round() as u32)
+                };
+                Self::Shape(hundredths(w)?, hundredths(h)?)
+            }
+        };
+        to.fits().then_some(to)
+    }
+
+    /// Whether a picture can be it.
+    fn fits(self) -> bool {
+        match self {
+            Self::Shape(w, h) => {
+                w > 0 && h > 0 && w <= h.saturating_mul(LONGEST) && h <= w.saturating_mul(LONGEST)
+            }
+            Self::Size(w, h) => w.min(h) >= CROP_MIN_PX && w.max(h) <= SIDE_MAX_PX,
+        }
+    }
+}
+
+impl std::fmt::Display for Fill {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::Shape(w, h) if h % 100 == 0 => write!(f, "{}:{}", f64::from(w) / 100.0, h / 100),
+            Self::Shape(w, h) => write!(f, "{w}:{h}"),
+            Self::Size(w, h) => write!(f, "{w}x{h}"),
+        }
+    }
+}
+
+/// A clip's picture, stretched.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stretch {
+    /// The part of the picture taken: what is between its black bars.
+    pub part: CropKey,
+    /// What it is stretched to.
+    pub to: Fill,
+}
+
+impl Stretch {
+    /// A `frame` with black `bars` (shares of its width at each side, and of its height
+    /// above and below) stretched to `to` without them. `None` where that changes
+    /// nothing. Bars that would leave next to nothing are a dark clip's, not bars.
+    pub fn over(bars: (f64, f64), frame: (u32, u32), to: Fill) -> Option<Self> {
+        let (x, y) = if bars.0.max(bars.1) > MOST_BAR {
+            (0.0, 0.0)
+        } else {
+            bars
+        };
+        let part = CropKey {
+            at_us: 0,
+            x,
+            y,
+            w: 1.0 - 2.0 * x,
+            h: 1.0 - 2.0 * y,
+        };
+        let stretch = Self { part, to };
+        let changes = part != CropKey::WHOLE || stretch.frame(frame) != frame;
+        (frame.0 > 0 && frame.1 > 0 && changes).then_some(stretch)
+    }
+
+    /// Whether a `frame` with black `bars` holds a picture that was squeezed from 16:9:
+    /// from square to 16:9, and not all of a 16:9 frame. A wider or an upright one never
+    /// was, and one too dark to measure may not have been.
+    pub fn squeezed(bars: (f64, f64), frame: (u32, u32)) -> bool {
+        let (wide, tall) = (
+            (1.0 - 2.0 * bars.0) * f64::from(frame.0),
+            (1.0 - 2.0 * bars.1) * f64::from(frame.1),
+        );
+        let ratio = wide / tall.max(f64::MIN_POSITIVE);
+        let full = Aspect::Wide.ratio();
+        let whole = bars.0 <= 0.0 && bars.1 <= 0.0 && ratio > full * (1.0 - NEAR);
+        !whole && (NARROWEST..=full * (1.0 + NEAR)).contains(&ratio)
+    }
+
+    /// The size of the stretched picture of a `source` this big.
+    fn frame(&self, source: (u32, u32)) -> (u32, u32) {
+        let (rw, rh) = match self.to {
+            Fill::Size(w, h) => return (w, h),
+            Fill::Shape(w, h) => (f64::from(w), f64::from(h)),
+        };
+        let (_, _, w, h) = self.part.pixels(source);
+        let (w, h) = (f64::from(w), f64::from(h));
+        let (w, h) = (w.max(h * rw / rh), h.max(w * rh / rw));
+        let most = f64::from(SIDE_MAX_PX.max(source.0).max(source.1));
+        let share = (most / w.max(h)).min(1.0);
+        let even = |v: f64| ((v * share / 2.0).round() as u32) * 2;
+        (even(w), even(h))
+    }
+}
+
+/// What is taken of a picture (pixels: left, top, width, height) and the size it is
+/// drawn at.
+pub type Cut = ((u32, u32, u32, u32), (u32, u32));
 
 /// A clip's frame grid: where frames start, so every cut lands on one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -560,6 +728,37 @@ impl EditList {
     /// The crop, if any.
     pub fn crop(&self) -> Option<CropKey> {
         self.crop.first().copied()
+    }
+
+    /// How the clip's picture is stretched, if it is. The webcam file has a picture of
+    /// its own, never stretched.
+    pub fn stretch(&self) -> Option<Stretch> {
+        let stretch = self.stretch.first().copied();
+        stretch.filter(|s| !self.webcam && s.to.fits())
+    }
+
+    /// The size of the picture as edited, before its crop, of a clip's `source` size.
+    pub fn frame(&self, source: (u32, u32)) -> (u32, u32) {
+        self.stretch().map_or(source, |s| s.frame(source))
+    }
+
+    /// What an export takes of a clip's `source` picture (its pixels: left, top, width,
+    /// height) and the size it is drawn at. `None` takes all of it as it is.
+    pub fn cut(&self, source: (u32, u32)) -> Option<Cut> {
+        let Some(Stretch { part, .. }) = self.stretch() else {
+            let px = self.crop()?.pixels(source);
+            return Some((px, (px.2, px.3)));
+        };
+        let crop = self.crop().unwrap_or(CropKey::WHOLE);
+        let (_, _, w, h) = crop.pixels(self.frame(source));
+        let taken = CropKey {
+            at_us: 0,
+            x: part.x + crop.x * part.w,
+            y: part.y + crop.y * part.h,
+            w: crop.w * part.w,
+            h: crop.h * part.h,
+        };
+        Some((taken.pixels(source), (w, h)))
     }
 
     /// The timeline's length, µs.
@@ -1026,6 +1225,14 @@ impl EditList {
         true
     }
 
+    /// Stretches the clip's picture, or shows it as recorded.
+    pub fn set_stretch(&mut self, stretch: Option<Stretch>) -> bool {
+        let stretch: Vec<Stretch> = stretch.into_iter().collect();
+        let changed = self.stretch != stretch;
+        self.stretch = stretch;
+        changed
+    }
+
     /// Takes the picture from the webcam file, or from the clip.
     pub fn set_webcam(&mut self, webcam: bool) -> bool {
         let changed = self.webcam != webcam;
@@ -1069,8 +1276,9 @@ impl EditList {
                 t.volume = volume;
             }
         }
-        self.crop
-            .retain(|k| [k.x, k.y, k.w, k.h].iter().all(|v| v.is_finite()));
+        let finite = |k: &CropKey| [k.x, k.y, k.w, k.h].iter().all(|v| v.is_finite());
+        self.crop.retain(finite);
+        self.stretch.retain(|s| finite(&s.part));
         self
     }
 
@@ -1125,15 +1333,16 @@ pub fn snap(t: u64, targets: &[u64], reach: u64) -> u64 {
 
 impl Schema for EditList {
     const NAME: &'static str = "edits";
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     const FORMAT: Format = Format::Json;
-    const MIGRATIONS: &'static [Migration] = &[v1_to_v2, v2_to_v3, v3_to_v4];
+    const MIGRATIONS: &'static [Migration] = &[v1_to_v2, v2_to_v3, v3_to_v4, adds_only];
 
     fn example() -> Self {
         Self {
             pieces: vec![Piece::default()],
             tracks: vec![TrackEdit::default()],
             crop: vec![CropKey::default()],
+            stretch: vec![Stretch::default()],
             markers: vec![0],
             titles: vec![Title::default()],
             ..Self::default()
@@ -1282,6 +1491,7 @@ mod tests {
             self.pieces == fresh.pieces
                 && self.tracks.iter().all(|t| *t == TrackEdit::default())
                 && self.crop.is_empty()
+                && self.stretch.is_empty()
                 && !self.webcam
                 && self.markers.is_empty()
                 && self.titles.is_empty()
@@ -1845,6 +2055,122 @@ mod tests {
         assert!(!e.is_untouched(10 * S));
     }
 
+    /// The pixel columns or rows at each side that `bars` of them are, as
+    /// [`crate::media::Bgra::bars`] gives them.
+    fn bars(px: u32, of: u32) -> f64 {
+        f64::from(px) / f64::from(of)
+    }
+
+    #[test]
+    fn a_squeezed_picture_is_offered_16_9_and_no_other() {
+        let of = |x: f64, y: f64, frame| {
+            let mut e = EditList::new("a.mp4", 1_000_000, 1);
+            if !Stretch::squeezed((x, y), frame) {
+                return None;
+            }
+            assert!(e.set_stretch(Stretch::over((x, y), frame, Fill::WIDE)));
+            Some((e.cut(frame).expect("a part"), e.frame(frame)))
+        };
+        // 4:3 and 16:10 between bars in a 16:9 clip, at its full size.
+        let wide = (2560, 1440);
+        let out = ((320, 0, 1920, 1440), wide);
+        assert_eq!(of(bars(320, 2560), 0.0, wide), Some((out, wide)));
+        let out = ((128, 0, 2304, 1440), wide);
+        assert_eq!(of(bars(128, 2560), 0.0, wide), Some((out, wide)));
+        // 4:3 and 5:4 from edge to edge: widened, no line lost.
+        let out = ((0, 0, 1280, 960), (1706, 960));
+        assert_eq!(of(0.0, 0.0, (1280, 960)), Some((out, (1706, 960))));
+        let out = ((0, 0, 1280, 1024), (1820, 1024));
+        assert_eq!(of(0.0, 0.0, (1280, 1024)), Some((out, (1820, 1024))));
+        // 16:9 with bars above and below.
+        let out = ((0, 120, 1280, 720), (1280, 720));
+        assert_eq!(
+            of(0.0, bars(120, 960), (1280, 960)),
+            Some((out, (1280, 720)))
+        );
+        // 16:9 already, wider, upright, and all dark.
+        assert_eq!(of(0.0, 0.0, (1920, 1080)), None);
+        assert_eq!(of(0.0, 0.0, (1366, 768)), None);
+        assert_eq!(of(0.0, 0.0, (3440, 1440)), None);
+        assert_eq!(of(0.0, 0.0, (1080, 1920)), None);
+        assert_eq!(of(bars(900, 2560), 0.0, wide), None);
+        assert_eq!(of(0.5, 0.5, wide), None);
+        assert_eq!(of(0.0, 0.0, (0, 0)), None);
+    }
+
+    #[test]
+    fn any_picture_is_stretched_to_the_shape_or_size_asked_for() {
+        let to = |bars, frame, text: &str| {
+            let to = Fill::parse(text).expect("a shape or a size");
+            Stretch::over(bars, frame, to).map(|s| (s.part.pixels(frame), s.frame(frame)))
+        };
+        let (hd, none) = ((1920, 1080), (0.0, 0.0));
+        let whole = (0, 0, 1920, 1080);
+        assert_eq!(to(none, hd, "21:9"), Some((whole, (2520, 1080))));
+        assert_eq!(to(none, hd, "4:3"), Some((whole, (1920, 1440))));
+        assert_eq!(to(none, hd, "1280x720"), Some((whole, (1280, 720))));
+        // What it is already.
+        assert_eq!(to(none, hd, "16:9"), None);
+        assert_eq!(to(none, hd, "1920x1080"), None);
+        // Its bars go whatever it becomes.
+        let middle = (320, 0, 1920, 1440);
+        let side = (bars(320, 2560), 0.0);
+        assert_eq!(to(side, (2560, 1440), "21:9"), Some((middle, (3360, 1440))));
+        // No longer than an encoder takes, unless the clip is.
+        assert_eq!(
+            to(none, (2560, 1440), "32:9").map(|t| t.1),
+            Some((4096, 1152))
+        );
+        assert_eq!(
+            to(none, (5120, 1440), "16:9").map(|t| t.1),
+            Some((5120, 2880))
+        );
+        // A clip too dark to measure keeps all of its picture.
+        assert_eq!(to((0.5, 0.5), hd, "21:9"), Some((whole, (2520, 1080))));
+    }
+
+    #[test]
+    fn a_shape_or_a_size_is_read_as_typed() {
+        for (text, want, shown) in [
+            ("16:9", Fill::WIDE, "16:9"),
+            (" 21 : 9 ", Fill::Shape(21, 9), "21:9"),
+            ("32x9", Fill::Shape(32, 9), "32:9"),
+            ("2.35:1", Fill::Shape(235, 100), "2.35:1"),
+            ("1920x1080", Fill::Size(1920, 1080), "1920x1080"),
+            ("1921 X 1081", Fill::Size(1920, 1080), "1920x1080"),
+            ("2560:1080", Fill::Shape(2560, 1080), "2560:1080"),
+        ] {
+            assert_eq!(Fill::parse(text), Some(want), "{text}");
+            assert_eq!(want.to_string(), shown);
+            assert_eq!(Fill::parse(shown), Some(want), "{shown} reads back");
+        }
+        for text in [
+            "", "16", "16:9:1", "wide", "0:9", "16:0", "-4:3", "99:1", "9000x100", "nan:1",
+            "inf:1", "1e9x1e9",
+        ] {
+            assert_eq!(Fill::parse(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_crop_is_of_the_stretched_picture_and_the_webcam_is_never_stretched() {
+        let clip = (2560, 1440);
+        let mut e = EditList::new("a.mp4", 1_000_000, 1);
+        assert_eq!(e.cut(clip), None);
+        e.set_stretch(Stretch::over((0.125, 0.0), clip, Fill::WIDE));
+        e.set_crop(Some(CropKey::framed(Aspect::Square, clip, 1.0, (0.0, 0.5))));
+        // A square of it comes from a part as much narrower as the game was.
+        let (part, size) = e.cut(clip).expect("a part");
+        assert_eq!((part, size), ((320, 0, 1080, 1440), (1440, 1440)));
+        e.set_webcam(true);
+        assert_eq!(e.frame((640, 480)), (640, 480));
+        assert_eq!(e.cut((640, 480)).map(|(_, size)| size), Some((360, 480)));
+        e.set_webcam(false);
+        e.set_crop(None);
+        assert!(e.set_stretch(None));
+        assert_eq!(e.cut(clip), None);
+    }
+
     #[test]
     fn crops_keep_their_shape_inside_the_frame_in_even_pixels() {
         let frame = (2560, 1440);
@@ -1997,7 +2323,7 @@ mod tests {
         )));
         e.toggle_marker(5 * S, grid());
         let text = to_text(&e).unwrap();
-        assert!(text.starts_with("{\n  \"version\": 4"), "{text}");
+        assert!(text.starts_with("{\n  \"version\": 5"), "{text}");
         let back = load::<EditList>(&text).unwrap();
         assert_eq!(back.value, e);
         assert!(back.unknown_keys.is_empty());

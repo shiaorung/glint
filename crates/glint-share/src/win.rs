@@ -10,10 +10,11 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{ERROR_NOT_FOUND, GlobalFree, HANDLE, HWND};
 use windows::Win32::Networking::WinHttp::{
-    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER,
-    WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
-    WinHttpSendRequest, WinHttpSetTimeouts, WinHttpWriteData,
+    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_QUERY_CONTENT_LENGTH,
+    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect,
+    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders,
+    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
+    WinHttpWriteData,
 };
 use windows::Win32::Security::Credentials::{
     CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
@@ -310,7 +311,62 @@ pub fn request(
     body: &[u8],
     still: Duration,
 ) -> Result<(u16, Vec<u8>), ShareError> {
-    exchange(Way::Tls, verb, url, headers, body, still)
+    exchange(Way::Tls, verb, url, headers, body, still, &mut |_, _| true)
+}
+
+/// The file at `url`, of `most` bytes at most. `told` hears how many have come, and of
+/// how many where the server says; once it answers no, the rest is left.
+pub fn download(
+    url: &Url,
+    most: usize,
+    still: Duration,
+    told: &mut Told<'_>,
+) -> Result<Vec<u8>, ShareError> {
+    fetch(Way::Tls, url, most, still, told)
+}
+
+fn fetch(
+    way: Way,
+    url: &Url,
+    most: usize,
+    still: Duration,
+    told: &mut Told<'_>,
+) -> Result<Vec<u8>, ShareError> {
+    let mut all = None;
+    let mut told = |got: usize, of: Option<usize>| {
+        all = of;
+        got.max(of.unwrap_or(0)) <= most && told(got, of)
+    };
+    match exchange(way, "GET", url, "", &[], still, &mut told)? {
+        (200, body) if all.is_none_or(|all| all == body.len()) => Ok(body),
+        (200, _) => Err(ShareError::Windows("read: cut short".into())),
+        (status, _) => Err(ShareError::Status(status)),
+    }
+}
+
+/// Hears how much of an answer has come, of how much if that is known, and says whether
+/// to go on.
+pub type Told<'a> = dyn FnMut(usize, Option<usize>) -> bool + 'a;
+
+/// The number in the header `which` of the answer to `request`.
+///
+/// # Safety
+/// `request` is a live request that was answered.
+unsafe fn number(request: &Handle, which: u32) -> windows::core::Result<u32> {
+    let mut value = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: the caller's request; the number is written into four bytes of its own.
+    unsafe {
+        WinHttpQueryHeaders(
+            request.0,
+            which | WINHTTP_QUERY_FLAG_NUMBER,
+            PCWSTR::null(),
+            Some((&raw mut value).cast()),
+            &mut size,
+            std::ptr::null_mut(),
+        )
+    }?;
+    Ok(value)
 }
 
 fn exchange(
@@ -320,6 +376,7 @@ fn exchange(
     headers: &str,
     body: &[u8],
     still: Duration,
+    told: &mut Told<'_>,
 ) -> Result<(u16, Vec<u8>), ShareError> {
     let (access, flags) = match way {
         Way::Tls => (WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE),
@@ -382,19 +439,15 @@ fn exchange(
             }
         }
         WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(failed("receive"))?;
-        let mut status = 0u32;
-        let mut size = std::mem::size_of::<u32>() as u32;
-        WinHttpQueryHeaders(
-            request.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            PCWSTR::null(),
-            Some((&raw mut status).cast()),
-            &mut size,
-            std::ptr::null_mut(),
-        )
-        .map_err(failed("status"))?;
+        let status = number(&request, WINHTTP_QUERY_STATUS_CODE).map_err(failed("status"))?;
+        // Not every answer says how long it is.
+        let all = number(&request, WINHTTP_QUERY_CONTENT_LENGTH).ok();
+        let all = all.map(|n| n as usize);
         let mut out = Vec::new();
         loop {
+            if !told(out.len(), all) {
+                return Err(ShareError::Windows("read: left".into()));
+            }
             let mut available = 0u32;
             WinHttpQueryDataAvailable(request.0, &mut available).map_err(failed("read"))?;
             if available == 0 {
@@ -532,11 +585,56 @@ mod tests {
             let _ = heard.send(got);
         });
         let started = Instant::now();
-        let answer = exchange(Way::Loopback, "POST", &url, "", &sent, LIMIT);
+        let answer = exchange(
+            Way::Loopback,
+            "POST",
+            &url,
+            "",
+            &sent,
+            LIMIT,
+            &mut |_, _| true,
+        );
         let took = started.elapsed();
         assert_eq!(answer.expect("sent").0, 204);
         assert!(took > 6 * LIMIT, "{took:?}");
         assert!(taken.recv().expect("ended") == sent);
+    }
+
+    /// A file comes whole and is told of as it does; one too big, cut short, missing or
+    /// no longer wanted does not come at all.
+    #[test]
+    fn a_file_comes_whole_or_not_at_all() {
+        const STILL: Duration = Duration::from_secs(5);
+        let file = body(3_000_000);
+        let get = |head: &str, sent: usize, most, mut told: Box<Told<'_>>| {
+            let (head, sent) = (format!("HTTP/1.1 {head}\r\n\r\n"), file[..sent].to_vec());
+            let url = server(move |mut line| {
+                let _ = line.write_all(head.as_bytes());
+                let _ = line.write_all(&sent);
+            });
+            fetch(Way::Loopback, &url, most, STILL, &mut told)
+        };
+        let whole = "200 OK\r\nContent-Length: 3000000";
+        let mut heard = Vec::new();
+        let told = Box::new(|got, of| {
+            heard.push((got, of));
+            true
+        });
+        assert!(get(whole, 3_000_000, 3_000_000, told).expect("whole") == file);
+        assert_eq!(heard.first(), Some(&(0, Some(3_000_000))));
+        assert_eq!(heard.last(), Some(&(3_000_000, Some(3_000_000))));
+        assert!(heard.is_sorted() && heard.len() > 2);
+        let on = || Box::new(|_, _| true);
+        for (head, sent, most) in [
+            (whole, 3_000_000, 2_999_999),
+            ("200 OK\r\nConnection: close", 3_000_000, 1_000_000),
+            (whole, 1_000_000, 3_000_000),
+            ("404 Not Found\r\nContent-Length: 9", 9, 3_000_000),
+        ] {
+            assert!(get(head, sent, most, on()).is_err(), "{head}, {sent}");
+        }
+        let until = Box::new(|got, _| got < 1_000_000);
+        assert!(get(whole, 3_000_000, 3_000_000, until).is_err());
     }
 
     /// A server that stops taking the body, and one that takes it all and never answers,
@@ -552,7 +650,15 @@ mod tests {
                 std::thread::sleep(HOLDS);
             });
             let started = Instant::now();
-            let answer = exchange(Way::Loopback, "POST", &url, "", &sent[..bytes], LIMIT);
+            let answer = exchange(
+                Way::Loopback,
+                "POST",
+                &url,
+                "",
+                &sent[..bytes],
+                LIMIT,
+                &mut |_, _| true,
+            );
             let took = started.elapsed();
             let error = answer.expect_err("given up on").to_string();
             assert!(!error.contains("secret"), "the address is in the error");

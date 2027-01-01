@@ -7,7 +7,9 @@
 
 use std::io::Cursor;
 
-use glint_core::edits::{Aspect, Blend, CropKey, EditList, Grid, Piece, TrackEdit, Transition};
+use glint_core::edits::{
+    Aspect, Blend, CropKey, EditList, Fill, Grid, Piece, Stretch, TrackEdit, Transition,
+};
 use glint_core::media::{Codec, Color, ColorRange, ColorSpace, Packet};
 use glint_editor::plan::{Mix, Mode, Part, Ramp, Run, Step};
 use glint_editor::soft::{
@@ -244,6 +246,31 @@ fn a_crop_re_encodes_everything_and_shows_the_right_part() {
     assert_eq!(shown, (45..100).map(Some).collect::<Vec<_>>());
     // A tall picture: taller than wide, at 9:16 within a pixel's rounding.
     assert!((f64::from(w) / f64::from(h) - 9.0 / 16.0).abs() < 0.01);
+}
+
+#[test]
+fn a_stretched_picture_fills_16_9_without_its_bars() {
+    let size = (256, 144);
+    let (bytes, file) = clip(size, 60);
+    let mut edits = edit_of(&file, &[(0, 20, 50)]);
+    edits.set_stretch(Stretch::over((0.125, 0.0), size, Fill::WIDE));
+    let (done, out, plan) = run(&bytes, &file, &edits);
+    assert_eq!(plan.mode, Mode::Full);
+    assert_eq!((plan.crop, plan.size), (Some((32, 0, 192, 144)), size));
+    let back = mp4::read(&out).unwrap();
+    assert_eq!((back.track.width, back.track.height), size);
+    // Squeezed back, each frame is the middle of its own, from edge to edge.
+    let mut decoder =
+        SoftwareDecoder::new(size.0, size.1).with_color(Color::from_codes(back.track.color));
+    for (i, s) in back.samples.iter().enumerate() {
+        let sample = split_sample(back.sample_data(&out, s));
+        let picture = decoder.decode(sample).expect("decodes").expect("a picture");
+        let middle = picture.resized(192, 144);
+        assert_eq!(read_pattern(&middle, (32, 0), size), Some(20 + i as u32));
+    }
+    let thumbnail = done.thumbnail.expect("a picture");
+    let shape = f64::from(thumbnail.width) / f64::from(thumbnail.height);
+    assert!((shape - 16.0 / 9.0).abs() < 0.02, "{shape}");
 }
 
 #[test]

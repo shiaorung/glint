@@ -273,6 +273,10 @@ pub enum Target {
     AddTag,
     /// The tag being typed, as a chip among the others.
     TagDraft,
+    /// Smart Scale's menu: this shape, or one typed.
+    ScaleTo(Option<glint_core::edits::Fill>),
+    /// The shape or size being typed, over Smart Scale.
+    ShapeDraft,
     /// Mute a track.
     Mute(usize),
     /// Solo a track.
@@ -362,8 +366,14 @@ pub enum Target {
     Review,
     /// The clean-up of old clips, on or off.
     CleanUp,
-    /// Open the newer release's page.
+    /// Show what offers the newer release.
     Release,
+    /// The offer's: the release's page, which says what is new.
+    News,
+    /// The offer's: not now.
+    Later,
+    /// The offer's: update, or leave the update that is coming.
+    Update,
     /// Take a webhook address from the clipboard.
     PasteWebhook,
     /// Forget the webhook address.
@@ -538,6 +548,8 @@ pub struct Layout {
     pub clips: ClipsLayout,
     /// The Island as a search, while it is open.
     pub palette: Option<crate::palette_view::PaletteLayout>,
+    /// The card that offers a newer Glint, while it shows.
+    pub offer: Option<crate::offer::OfferLayout>,
     /// The System tab's settings pages.
     pub system: SystemLayout,
 }
@@ -792,6 +804,23 @@ impl Layout {
             l.regions.extend(pl.regions());
             l.palette = Some(pl);
         }
+        // The offer of a newer Glint over all of that: its buttons and the window's own
+        // alone take a press, and the keyboard.
+        if app.offer.open.is_some() {
+            let offer = crate::offer::OfferLayout::new(app.offer.update, size, tokens);
+            let c = &l.chrome;
+            l.regions.extend([
+                (Rect::new(0.0, 0.0, w, h), Target::None),
+                (c.strip, Target::Drag),
+                (c.minimize, Target::Minimize),
+                (c.maximize, Target::Maximize),
+                (c.close, Target::Close),
+                (offer.card, Target::None),
+            ]);
+            l.regions.extend(offer.buttons());
+            l.order = offer.buttons();
+            l.offer = Some(offer);
+        }
         l
     }
 
@@ -839,6 +868,9 @@ impl Layout {
     /// for one not in the keyboard's order.
     pub fn ringed(&self, tab: Tab, target: Target, tokens: &Tokens) -> Option<(Rect, f64)> {
         let &(r, t) = self.order.iter().find(|(_, t)| t.same(target))?;
+        if self.offer.is_some() {
+            return Some((r, r.h / 2.0));
+        }
         Some(match tab {
             Tab::System => self.system.ringed(t, r, tokens),
             Tab::Clips => (r, clips_view::ring_round(t, r, tokens)),
@@ -2064,10 +2096,13 @@ pub fn view(
         .player
         .as_ref()
         .filter(|_| app.tab == Tab::Clips)
-        .and_then(|l| l.transition.as_ref())
-        .map(|m| {
-            crate::editor_view::transition_menu(&mut p, app, m);
-            Open::Knob
+        .and_then(|l| {
+            if let Some(r) = l.shape_draft {
+                crate::clips_view::shape_draft(&mut p, app, r);
+            } else {
+                crate::editor_view::transition_menu(&mut p, app, l.transition.as_ref()?);
+            }
+            Some(Open::Knob)
         });
     p.present(start, Slot::Knob, drawn, &app.presence, now);
     let start = p.len();
@@ -2092,6 +2127,7 @@ pub fn view(
         let seek = crate::palette_view::seek_layout(layout.size, tokens);
         crate::palette_view::seek(&mut p, app, &layout.chrome, &seek, now);
     }
+    offer(&mut p, app, layout, now);
     // An icon-only control's name and key, over all of it.
     crate::tooltip::draw(&mut p, app, layout, now);
     // Every control answers the hand: what lies on it gives, lifts and lights.
@@ -2124,6 +2160,28 @@ pub fn view(
     };
     intro(&mut scene, app, now, tokens, scale);
     scene
+}
+
+/// The card that offers a newer Glint, over the window dimmed under it.
+fn offer(p: &mut Painter<'_>, app: &App, layout: &Layout, now: Timestamp) {
+    let (w, h) = layout.size;
+    let level = app.presence.level(Open::Offer, now);
+    if let Some(shown) = level.or(layout.offer.map(|_| 1.0)) {
+        let dim = p.tokens.look.offer_dim * shown.clamp(0.0, 1.0);
+        p.fill(
+            "offer dim",
+            Rect::new(0.0, 0.0, w, h),
+            0.0,
+            Ink::Background,
+            dim,
+        );
+    }
+    let start = p.len();
+    let drawn = layout.offer.as_ref().map(|l| {
+        crate::offer::draw(p, app, l, now);
+        Open::Offer
+    });
+    p.present(start, Slot::Offer, drawn, &app.presence, now);
 }
 
 /// The intro over the window: the night, the mark written in

@@ -13,14 +13,14 @@ use glint_core::media::Codec;
 use glint_core::tokens::{EasingName, Tokens};
 use glint_ui::icons::Icon;
 use glint_ui::motion::{Glint, GlintKind, Rest, Spring, Tween};
-use glint_ui::scene::{Edge, Ink, Rect, Surface};
+use glint_ui::scene::{Edge, Ink, Rect, Surface, WHOLE};
 use glint_ui::strings;
 use glint_ui::text::Weight;
 
 use crate::able::Reads;
 use crate::app::App;
 use crate::clips::{Clips, Field, Opened};
-use crate::editor::{Knob, Tool};
+use crate::editor::{Editor, Knob, Tool};
 use crate::presence::{Open, Slot};
 use crate::view::{Painter, Target};
 
@@ -200,6 +200,8 @@ pub struct PlayerLayout {
     pub tags: Vec<(usize, Rect)>,
     /// The tag being typed, a chip after the others.
     pub tag_draft: Option<Rect>,
+    /// The shape or size being typed, in glass over Smart Scale.
+    pub shape_draft: Option<Rect>,
     /// Add a tag.
     pub add_tag: Rect,
     /// Each audio track: its lane's head, with mute, solo and volume.
@@ -372,6 +374,9 @@ impl PlayerLayout {
             out.push((t.mute, Target::Mute(i)));
             out.push((t.solo, Target::Solo(i)));
             out.push((t.volume, Target::Volume(i, 0.0)));
+        }
+        if let Some(r) = self.shape_draft {
+            out.push((r, Target::ShapeDraft));
         }
         // The open transition's menu, over all of it.
         if let Some(m) = &self.transition {
@@ -1120,10 +1125,12 @@ fn fit_in(room: (f64, f64), aspect: f64) -> (f64, f64) {
 fn picture_shape(app: &App, opened: &Opened) -> f64 {
     app.editor
         .as_ref()
-        .map(|e| e.frame())
-        .or(app.clips.entry(&opened.id).map(|e| (e.width, e.height)))
-        .filter(|(w, h)| *w > 0 && *h > 0)
-        .map_or(16.0 / 9.0, |(w, h)| f64::from(w) / f64::from(h))
+        .map(Editor::shape)
+        .unwrap_or_else(|| {
+            let (w, h) = app.clips.entry(&opened.id).map(|e| (e.width, e.height))?;
+            (w > 0 && h > 0).then(|| f64::from(w) / f64::from(h))
+        })
+        .unwrap_or(16.0 / 9.0)
 }
 
 /// The open clip on its stage: the picture at its own shape
@@ -1200,10 +1207,11 @@ fn player_layout(app: &App, opened: &Opened, content: Rect, tokens: &Tokens) -> 
     p.full = Rect::new(inner_right - t.row, bar, t.row, t.row);
     p.speed = Rect::new(p.full.x - s.xs - t.row * 1.5, bar, t.row * 1.5, t.row);
     // The tools in groups, right to left before the view's speed and full screen:
-    // snapping, what is put at the playhead, and the history.
+    // the picture's shape, snapping, what is put at the playhead, and the history.
     let mut x = p.speed.x;
     for group in [
-        &[Tool::Snap][..],
+        &[Tool::Scale][..],
+        &[Tool::Snap],
         &[Tool::Title, Tool::Marker, Tool::Razor],
         &[Tool::Redo, Tool::Undo],
     ] {
@@ -1212,6 +1220,17 @@ fn player_layout(app: &App, opened: &Opened, content: Rect, tokens: &Tokens) -> 
             x -= s.xs + t.row;
             p.tools.push((*tool, Rect::new(x, bar, t.row, t.row)));
         }
+    }
+    if app.clips.field == Some(Field::Shape)
+        && let Some((_, tool)) = p.tools.iter().find(|(tool, _)| *tool == Tool::Scale)
+    {
+        let (w, h) = (t.row * 4.0, t.row + 2.0 * s.xs);
+        p.shape_draft = Some(Rect::new(
+            tool.x + (tool.w - w) / 2.0,
+            p.handle.y - s.sm - h,
+            w,
+            h,
+        ));
     }
     p.tools.reverse();
     let head_x = p.handle.x + pad;
@@ -3169,6 +3188,8 @@ fn clip_picture(
     // the gap's look; a dissolve lays the crossing piece over it.
     let look = app.look(now);
     let clear = 1.0 - f64::from(look.black);
+    let part = app.editor.as_ref().map_or(WHOLE, Editor::shown_part);
+    let whole = std::mem::replace(&mut p.uv, part);
     if !app.in_gap(now) {
         // Over nothing to come over, the first picture is there at once.
         let come = if thumbnail.is_some() { come } else { 1.0 };
@@ -3195,6 +3216,7 @@ fn clip_picture(
             waiting_ring(p, app, inner, since, 1.0 - come);
         }
     }
+    p.uv = whole;
 }
 
 /// The open clip full screen: its picture on black, and its controls over its foot as
@@ -3385,30 +3407,9 @@ fn head(p: &mut Painter<'_>, app: &App, entry: &Entry, l: &PlayerLayout) {
     p.chip(l.add_tag, typing_tag, app.hover == Target::AddTag);
     if let Some(r) = l.tag_draft {
         // On the title field's well, its line lit whole.
-        let (size, y) = (tokens.type_.body, r.y + r.h / 2.0);
-        p.fill(
-            "tag field",
-            r,
-            tokens.shape.radius_sm,
-            Ink::Fill,
-            look.hover,
-        );
-        let (x0, x1) = (r.x + s.sm, r.x + r.w - s.sm);
-        let line_y = y + size * tokens.type_.line / 2.0;
-        p.line("tag line", (x0, line_y), (x1, line_y), Ink::Accent, 1.0);
-        let w = p.text_tail(
-            "tag draft",
-            &app.clips.draft,
-            size,
-            Weight::Medium,
-            x0,
-            y,
-            x1 - x0 - 2.0 * tokens.layout.hairline,
-            Ink::Primary,
-        );
-        let x = x0 + w + tokens.layout.hairline;
-        let half = size * 0.6;
-        p.line("caret", (x, y - half), (x, y + half), Ink::Accent, 1.0);
+        let round = tokens.shape.radius_sm;
+        p.fill("tag field", r, round, Ink::Fill, look.hover);
+        draft(p, "tag draft", &app.clips.draft, r);
     }
     p.icon(
         "add tag",
@@ -3430,6 +3431,29 @@ fn head(p: &mut Painter<'_>, app: &App, entry: &Entry, l: &PlayerLayout) {
         }
         p.icon(id, icon, r.center(), Ink::Primary, 1.0);
     }
+}
+
+/// Text being typed in `r`: its line lit whole, the caret after it.
+fn draft(p: &mut Painter<'_>, id: &'static str, text: &str, r: Rect) {
+    let tokens = p.tokens;
+    let (s, hairline) = (&tokens.space, tokens.layout.hairline);
+    let (size, y) = (tokens.type_.body, r.y + r.h / 2.0);
+    let (x0, x1) = (r.x + s.sm, r.x + r.w - s.sm);
+    let line_y = y + size * tokens.type_.line / 2.0;
+    p.line("tag line", (x0, line_y), (x1, line_y), Ink::Accent, 1.0);
+    let room = x1 - x0 - 2.0 * hairline;
+    let w = p.text_tail(id, text, size, Weight::Medium, x0, y, room, Ink::Primary);
+    let (x, half) = (x0 + w + hairline, size * 0.6);
+    p.line("caret", (x, y - half), (x, y + half), Ink::Accent, 1.0);
+}
+
+/// The shape or size being typed, in glass over Smart Scale.
+pub(crate) fn shape_draft(p: &mut Painter<'_>, app: &App, r: Rect) {
+    let round = p.tokens.shape.radius_lg;
+    p.glass_item("shape field", r, round, Surface::Menu);
+    let inset = p.tokens.space.xs;
+    let inner = Rect::new(r.x + inset, r.y, r.w - 2.0 * inset, r.h);
+    draft(p, "shape draft", &app.clips.draft, inner);
 }
 
 /// The handle's bar: play and the time at its left; the tools and the speed at

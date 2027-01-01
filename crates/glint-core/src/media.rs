@@ -269,6 +269,9 @@ pub struct Bgra {
     pub data: Arc<[u8]>,
 }
 
+/// The brightest a pixel of a black bar is, once encoded and read back.
+const BLACK: u8 = 24;
+
 /// A `size` scaled to fit within `most`, aspect kept, at least a pixel each way. Never
 /// scales up.
 pub fn fitted(size: (u32, u32), most: (u32, u32)) -> (u32, u32) {
@@ -288,6 +291,29 @@ impl Bgra {
         let mut out = [0u8; 4];
         out.copy_from_slice(&self.data[i..i + 4]);
         out
+    }
+
+    /// How much of the frame is black bars: the share of its width at each side, and of
+    /// its height above and below, the same at both for a picture in the middle. The
+    /// row or column where a bar ends holds some of it, so it counts as bar.
+    pub fn bars(&self) -> (f64, f64) {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let lit = |x: usize, y: usize| {
+            let at = (y * w + x) * 4;
+            self.data[at..at + 3].iter().any(|v| *v > BLACK)
+        };
+        let column = |x: usize| (0..h).any(|y| lit(x, y));
+        let row = |y: usize| (0..w).any(|x| lit(x, y));
+        let share = |len: usize, lit: &dyn Fn(usize) -> bool| {
+            let bar = (0..len / 2)
+                .take_while(|i| !lit(*i) && !lit(len - 1 - i))
+                .count();
+            match bar {
+                0 => 0.0,
+                n => ((n + 1) as f64 / len as f64).min(0.5),
+            }
+        };
+        (share(w, &column), share(h, &row))
     }
 
     /// The frame scaled to fit within `max_w` by `max_h`, aspect kept, each output
@@ -359,6 +385,44 @@ fn span(i: u32, out: u32, size: u32) -> (u32, u32) {
 mod tests {
     use super::Bgra;
     use std::sync::Arc;
+
+    /// A `size` picture, black but for `lit` (left, top, width, height).
+    fn lit(size: (u32, u32), lit: (u32, u32, u32, u32)) -> Bgra {
+        let (x, y, w, h) = lit;
+        let data = (0..size.0 * size.1).flat_map(|i| {
+            let (px, py) = (i % size.0, i / size.0);
+            let on = (x..x + w).contains(&px) && (y..y + h).contains(&py);
+            if on {
+                [90, 60, 30, 255]
+            } else {
+                [16, 16, 16, 255]
+            }
+        });
+        Bgra {
+            width: size.0,
+            height: size.1,
+            data: data.collect::<Vec<u8>>().into(),
+        }
+    }
+
+    #[test]
+    fn bars_are_what_is_black_at_both_sides() {
+        let close = |got: (f64, f64), want: (f64, f64)| {
+            assert!((got.0 - want.0).abs() < 1e-9, "{got:?}");
+            assert!((got.1 - want.1).abs() < 1e-9, "{got:?}");
+        };
+        close(lit((160, 90), (0, 0, 160, 90)).bars(), (0.0, 0.0));
+        // The last of a bar, where the picture's edge may be mixed in, goes with it.
+        close(lit((160, 90), (20, 0, 120, 90)).bars(), (21.0 / 160.0, 0.0));
+        close(
+            lit((160, 120), (0, 15, 160, 90)).bars(),
+            (0.0, 16.0 / 120.0),
+        );
+        // Dark on one side only is the picture's own.
+        close(lit((160, 90), (40, 0, 120, 90)).bars(), (0.0, 0.0));
+        close(lit((160, 90), (0, 0, 0, 0)).bars(), (0.5, 0.5));
+        close(lit((1, 1), (0, 0, 1, 1)).bars(), (0.0, 0.0));
+    }
 
     #[test]
     fn resized_is_the_plain_average_of_what_each_pixel_covers() {

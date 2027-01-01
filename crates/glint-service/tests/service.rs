@@ -2018,17 +2018,19 @@ fn export(h: &mut Harness, id: &str, edits: &glint_core::edits::EditList) -> Str
 }
 
 /// Shares clip `id` as `edits` with the first preset capped at `(size_mb, max_seconds)`,
-/// and waits for it.
+/// in `shape`, and waits for it.
 fn share_as(
     h: &mut Harness,
     id: &str,
     edits: &glint_core::edits::EditList,
     (size_mb, max_seconds): (f64, f64),
+    shape: glint_core::presets::Shape,
 ) -> glint_core::ipc::ExportState {
     use glint_core::ipc::ExportState;
     let presets = glint_core::presets::Presets::default();
     let mut preset = presets.presets[0].clone();
     (preset.size_mb, preset.max_seconds) = (size_mb, max_seconds);
+    preset.shape = shape;
     let started = h.request(Request::Share {
         id: id.to_owned(),
         edits: Box::new(edits.clone()),
@@ -2109,6 +2111,7 @@ fn assert_title_drawn(titled: &[u8], source: &[u8]) {
 fn edits_and_exports_never_touch_the_clip() {
     use glint_core::edits::{EditList, Piece, file_name};
     use glint_core::ipc::ExportState;
+    use glint_core::presets::Shape;
     let mut h = one_clip();
     let id = h.library_with(1).entries[0].id.clone();
     let root = h.platform.clips_root.clone();
@@ -2171,7 +2174,7 @@ fn edits_and_exports_never_touch_the_clip() {
     // A share is named for its preset, fits its cap and carries one sound track.
     edits.pieces[0].from_us = 1_000_000;
     let share = |h: &mut Harness, size_mb: f64, max_seconds: f64| {
-        share_as(h, &id, &edits, (size_mb, max_seconds))
+        share_as(h, &id, &edits, (size_mb, max_seconds), Shape::Source)
     };
     let shared = share(&mut h, 5.0, 0.0);
     assert_eq!(
@@ -2218,6 +2221,36 @@ fn edits_and_exports_never_touch_the_clip() {
         edits: Box::new(edits),
     });
     assert!(matches!(refused, Response::Failed(Failure::Io(_))));
+}
+
+/// A clip stretched to 16:9 is shared as that picture: a preset's shape is cut from it,
+/// not from the clip with its bars.
+#[test]
+fn a_stretched_clip_is_shared_in_the_shape_asked_for() {
+    use glint_core::edits::{EditList, Fill, Stretch};
+    use glint_core::ipc::ExportState;
+    use glint_core::presets::Shape;
+    let mut h = one_clip();
+    let entry = h.library_with(1).entries[0].clone();
+    let root = h.platform.clips_root.clone();
+    let mut edits = EditList::new(&entry.id, 1_000_000, entry.tracks.len());
+    let size = (entry.width, entry.height);
+    assert!(edits.set_stretch(Stretch::over((0.125, 0.0), size, Fill::WIDE)));
+    for (shape, want) in [
+        (Shape::Source, 16.0 / 9.0),
+        (Shape::Wide, 16.0 / 9.0),
+        (Shape::Tall, 9.0 / 16.0),
+        (Shape::Square, 1.0),
+    ] {
+        let done = share_as(&mut h, &entry.id, &edits, (5.0, 0.0), shape);
+        let ExportState::Done(made) = done else {
+            panic!("{shape:?}: {done:?}");
+        };
+        let made = mp4::read(&std::fs::read(root.join(made)).expect("share")).expect("reads");
+        let (w, h) = (made.track.width, made.track.height);
+        let ratio = f64::from(w) / f64::from(h);
+        assert!((ratio / want - 1.0).abs() < 0.03, "{shape:?}: {w}x{h}");
+    }
 }
 
 /// The scene's pictures play for the clip alone: with nothing captured, none is

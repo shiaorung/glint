@@ -31,6 +31,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+use glint_app::app::offer::Came;
 use glint_app::app::{App, Cmd, Key, Mods, Msg, Tab, cue, letter, repeats};
 use glint_app::closing::{self, Closing};
 use glint_app::link::{self, Answering, Ask, News};
@@ -38,7 +39,7 @@ use glint_app::pacing::{Strips, Summary, variant};
 use glint_app::present::{Beat, Next, Paced, Retries, after, on_its_way};
 use glint_app::view::{self, Layout};
 use glint_app::writer::{Change, Files, Told, Writer};
-use glint_app::{cache, place, platform, settings};
+use glint_app::{cache, place, platform, settings, updating};
 
 /// The app's cue player: play a cue by name, set the master volume.
 struct Cues {
@@ -58,7 +59,7 @@ enum UserEvent {
         not(windows),
         allow(dead_code, reason = "the filmstrip is read on Windows")
     )]
-    Film(std::path::PathBuf, u64, Picture),
+    Film(std::path::PathBuf, u64, Picture, (f64, f64)),
     /// A moment of a clip for Clips' hover scrub.
     #[cfg_attr(not(windows), allow(dead_code, reason = "moments are read on Windows"))]
     Moment(String, u64, Picture),
@@ -196,37 +197,17 @@ fn read_update_state() -> Option<glint_core::update::State> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Asks GitHub for `repo`'s latest release: one GET, no identifiers, nothing but the
-/// app's name and version in the user agent.
-#[cfg(windows)]
-fn ask_latest(repo: &str) -> glint_core::update::Answer {
-    use glint_core::update::{Answer, api_url, latest};
-    let Some(url) = glint_share::http::parse_https(&api_url(repo)) else {
-        return Answer::Nothing;
-    };
-    let headers = "Accept: application/vnd.github+json\r\n";
-    match glint_share::win::request(
-        "GET",
-        &url,
-        headers,
-        &[],
-        std::time::Duration::from_secs(10),
-    ) {
-        Ok((200, body)) => latest(&body).map_or(Answer::Nothing, Answer::Release),
-        Ok((status, _)) => {
-            tracing::info!(status, "update check: no release read");
-            Answer::Nothing
-        }
-        Err(error) => {
-            tracing::info!(%error, "update check: not reached");
-            Answer::Unreached
-        }
+/// Keeps what the update check remembers.
+fn write_update_state(state: &glint_core::update::State) {
+    let file = glint_core::paths::update_file();
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
     }
-}
-
-#[cfg(not(windows))]
-fn ask_latest(_repo: &str) -> glint_core::update::Answer {
-    glint_core::update::Answer::Unreached
+    if let Ok(text) = serde_json::to_vec_pretty(state)
+        && let Err(error) = glint_core::fsx::atomic_write(&file, &text)
+    {
+        tracing::warn!(%error, "update check not remembered");
+    }
 }
 
 /// `presets.toml`, or the seed when it is missing or cannot be used.
@@ -399,6 +380,8 @@ struct Shell {
     /// The window was closed: its process stays for the last edits and sends.
     closing: Closing,
     answer_tick: Option<Instant>,
+    /// Whether the update being brought is still wanted.
+    update_wanted: Arc<AtomicBool>,
     /// The system fonts being loaded meanwhile.
     fonts_early: Option<std::thread::JoinHandle<Fonts>>,
     /// The font chosen: loaded, or being loaded.
@@ -976,6 +959,13 @@ impl Shell {
                     glint_service::win::open::open(glint_core::update::page(repo), "");
                 }
             }
+            Cmd::Offered(tag) => {
+                let state = read_update_state();
+                write_update_state(&glint_core::update::answered(state.as_ref(), &tag));
+            }
+            Cmd::BringUpdate => self.bring_update(),
+            Cmd::LeaveUpdate => self.update_wanted.store(false, Ordering::Relaxed),
+            Cmd::RunUpdate => self.run_update(),
             Cmd::PasteText => self.paste_text(),
             Cmd::PasteWebhook => self.paste_webhook(),
             Cmd::ClearWebhook => {
@@ -1002,8 +992,9 @@ impl Shell {
         let current = env!("CARGO_PKG_VERSION");
         let state = read_update_state();
         let plan = update::plan(RELEASES, enabled, state.as_ref(), unix_now(), current);
-        if plan.known.is_some() {
-            self.dispatch(Msg::Newer(plan.known));
+        if let Some(tag) = plan.known {
+            let ask = update::to_offer(state.as_ref(), &tag);
+            self.dispatch(Msg::Newer { tag, ask });
         }
         let Some(repo) = RELEASES.filter(|_| plan.ask) else {
             return;
@@ -1012,28 +1003,71 @@ impl Shell {
         let _ = std::thread::Builder::new()
             .name("glint-update".into())
             .spawn(move || {
-                let answer = ask_latest(repo);
+                let answer = updating::latest(repo);
+                // As it is now: the one known may have been answered meanwhile.
+                let state = read_update_state();
                 let Some(next) = update::after(state.as_ref(), unix_now(), &answer) else {
                     return;
                 };
-                let file = glint_core::paths::update_file();
-                if let Some(dir) = file.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                if let Ok(text) = serde_json::to_vec_pretty(&next)
-                    && let Err(error) = glint_core::fsx::atomic_write(&file, &text)
+                write_update_state(&next);
+                tracing::info!(?answer, "update check");
+                if let update::Answer::Release(tag) = answer
+                    && update::newer(&tag, current)
                 {
-                    tracing::warn!(%error, "update check not remembered");
+                    let ask = update::to_offer(Some(&next), &tag);
+                    let _ = proxy.send_event(UserEvent::Share(Msg::Newer { tag, ask }));
                 }
-                let newer = match answer {
-                    update::Answer::Release(tag) if update::newer(&tag, current) => Some(tag),
-                    update::Answer::Release(_)
-                    | update::Answer::Nothing
-                    | update::Answer::Unreached => None,
+            });
+    }
+
+    /// Brings the newer Glint's setup on a thread of its own, until it is not wanted.
+    fn bring_update(&mut self) {
+        let wanted = Arc::new(AtomicBool::new(true));
+        self.update_wanted = Arc::clone(&wanted);
+        let proxy = self.proxy.clone();
+        let _ = std::thread::Builder::new()
+            .name("glint-update".into())
+            .spawn(move || {
+                let told = |came| {
+                    let wanted = wanted.load(Ordering::Relaxed);
+                    if wanted {
+                        let _ = proxy.send_event(UserEvent::Share(Msg::Update(came)));
+                    }
+                    wanted
                 };
-                tracing::info!(newer = ?newer, "update check");
-                if newer.is_some() {
-                    let _ = proxy.send_event(UserEvent::Share(Msg::Newer(newer)));
+                let mut shown = 0;
+                let brought = updating::bring(
+                    RELEASES.unwrap_or_default(),
+                    env!("CARGO_PKG_VERSION"),
+                    &mut |got, of| {
+                        // A hundredth at a time: the window draws no more than that.
+                        let share = of.map_or(0, |of| got * 100 / of.max(1));
+                        if std::mem::replace(&mut shown, share) == share {
+                            return wanted.load(Ordering::Relaxed);
+                        }
+                        told(Came::Share(share as f32 / 100.0))
+                    },
+                );
+                told(match brought {
+                    Ok(()) => Came::Whole,
+                    Err(error) => {
+                        tracing::warn!(%error, "no update");
+                        Came::Failed
+                    }
+                });
+            });
+    }
+
+    /// Runs the setup that came. It closes this Glint, and is heard of again only if it
+    /// did not get that far.
+    fn run_update(&self) {
+        let proxy = self.proxy.clone();
+        let _ = std::thread::Builder::new()
+            .name("glint-setup".into())
+            .spawn(move || {
+                if let Err(error) = updating::run() {
+                    tracing::warn!(%error, "not updated");
+                    let _ = proxy.send_event(UserEvent::Share(Msg::Update(Came::Failed)));
                 }
             });
     }
@@ -1181,7 +1215,7 @@ impl Shell {
             usize::MAX,
             0x0F11,
             wanted,
-            move |at, picture| UserEvent::Film(from.clone(), at, picture),
+            move |at, picture, bars| UserEvent::Film(from.clone(), at, picture, bars),
         );
     }
 
@@ -1206,7 +1240,7 @@ impl Shell {
             most,
             0x5C2B,
             wanted,
-            move |at, picture| UserEvent::Moment(id.clone(), at, picture),
+            move |at, picture, _| UserEvent::Moment(id.clone(), at, picture),
         );
     }
 
@@ -1224,7 +1258,7 @@ impl Shell {
         most: usize,
         salt: u64,
         wanted: Arc<AtomicBool>,
-        event: impl Fn(u64, Picture) -> UserEvent + Send + 'static,
+        event: impl Fn(u64, Picture, (f64, f64)) -> UserEvent + Send + 'static,
     ) {
         let proxy = self.proxy.clone();
         let strips = Arc::clone(&self.strips);
@@ -1241,7 +1275,7 @@ impl Shell {
                     .map_err(|e| e.to_string())
                     .and_then(|device| {
                         device_ms = ms(began.elapsed());
-                        glint_editor::win::filmstrip(device, &video, fit, most, &mut |at, bgra| {
+                        let each = &mut |at, bgra: glint_core::media::Bgra, bars| {
                             pictures += 1;
                             let picture = Picture {
                                 key: base ^ at,
@@ -1250,9 +1284,10 @@ impl Shell {
                                 bgra: bgra.data,
                             };
                             wanted.load(Ordering::Relaxed)
-                                && proxy.send_event(event(at, picture)).is_ok()
-                        })
-                        .map_err(|e| e.to_string())
+                                && proxy.send_event(event(at, picture, bars)).is_ok()
+                        };
+                        glint_editor::win::filmstrip(device, &video, fit, most, each)
+                            .map_err(|e| e.to_string())
                     });
                 if let Err(error) = read {
                     tracing::warn!(%error, "strip of pictures not read");
@@ -2436,7 +2471,7 @@ impl Shell {
             UserEvent::Image(path, picture) => Msg::Image(path, picture),
             UserEvent::Thumb(key, picture) => Msg::Thumb(key, picture),
             UserEvent::Editor(loaded) => Msg::EditorLoaded(loaded),
-            UserEvent::Film(from, at, picture) => Msg::Film(from, at, picture),
+            UserEvent::Film(from, at, picture, bars) => Msg::Film(from, at, picture, bars),
             UserEvent::Moment(id, at, picture) => Msg::Moment(id, at, picture),
             UserEvent::Share(msg) => msg,
             UserEvent::Fonts(font, fonts) => {
@@ -2826,7 +2861,9 @@ fn main() {
         answering: Answering::default(),
         closing: Closing::default(),
         answer_tick: None,
+        update_wanted: Arc::default(),
     };
+    updating::tidy();
     let check = shell.app.config.system.update_check;
     shell.check_for_update(check);
     shell.update_check = check;

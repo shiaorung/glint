@@ -258,14 +258,12 @@ impl App {
 
     /// Ctrl+K or Ctrl+F over the library: typing goes into the Island's search,
     /// with what it holds; again, typing ends and the query is kept.
-    pub(super) fn seek_key(&mut self) -> Vec<Cmd> {
+    pub(super) fn seek_key(&mut self, now: Timestamp) -> Vec<Cmd> {
         if self.clips.field == Some(Field::Search) {
-            let dos = self.clips.commit();
-            return self.run(dos);
+            return self.keep_clip_text(now);
         }
         if self.clips.field.is_some() {
-            let dos = self.clips.commit();
-            let mut out = self.run(dos);
+            let mut out = self.keep_clip_text(now);
             self.clips.type_in(Field::Search);
             out.push(Cmd::Cue(cue::SELECT));
             return out;

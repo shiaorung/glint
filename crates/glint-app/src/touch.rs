@@ -505,6 +505,7 @@ pub fn feels(target: Target) -> bool {
         | Target::SceneName
         | Target::Title
         | Target::TagDraft
+        | Target::ShapeDraft
         | Target::Event(_)
         | Target::About(_)
         | Target::Crop => false,
@@ -605,6 +606,7 @@ pub fn feels(target: Target) -> bool {
         | Target::ListenMute
         | Target::ClipTrash
         | Target::Tool(_)
+        | Target::ScaleTo(_)
         | Target::Aspect(_)
         | Target::Webcam
         | Target::Export
@@ -638,6 +640,9 @@ pub fn feels(target: Target) -> bool {
         | Target::PerGame
         | Target::CopySaved
         | Target::Release
+        | Target::News
+        | Target::Later
+        | Target::Update
         | Target::PasteWebhook
         | Target::ClearWebhook
         | Target::Logs

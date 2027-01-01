@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use glint_app::app::offer::Update;
 use glint_app::app::{App, Cmd, FirstRun, Msg, Tab};
 use glint_app::field::{Field, Menu, Typing};
 use glint_app::system::Page;
@@ -499,6 +500,16 @@ fn reviewing(app: &App) -> App {
     app
 }
 
+/// An idle Glint offering a newer one, its update as far as `update`.
+fn offering(update: Update) -> App {
+    let mut app = app(false);
+    app.status = Some(Status::default());
+    app.offer.tag = Some("v1.3.0".into());
+    app.offer.open = Some(Timestamp::ZERO);
+    app.offer.update = update;
+    app
+}
+
 /// `app` in the theme at `place` of those offered.
 fn themed(app: &App, place: usize) -> App {
     let mut app = app.clone();
@@ -588,7 +599,7 @@ fn system_in_use() -> App {
     c.storage.clean = true;
     c.storage.clean_after_days = 90;
     app.system.startup = Some(true);
-    app.system.release = Some("0.9.0".into());
+    app.offer.tag = Some("v0.9.0".into());
     app.webhook = true;
     let status = app.status.as_mut().expect("status");
     status.hotkeys.push(HotkeyStatus {
@@ -634,10 +645,22 @@ fn system_in_use() -> App {
     app
 }
 
+fn offer_screens() -> [(&'static str, Shot); 3] {
+    [
+        ("offer-dark", shot(&offering(Update::Not), Theme::Dark)),
+        ("offer-light", shot(&offering(Update::Not), Theme::Light)),
+        (
+            "offer-coming-light",
+            shot_at(&offering(Update::Coming(0.42)), Theme::Light, SMALL),
+        ),
+    ]
+}
+
 /// Every screen: the welcome's pages, then the window's. Apart, as a test's thread has
 /// no room for all of them at once.
 fn screens() -> Vec<(&'static str, Shot)> {
     let mut all = welcome_screens();
+    all.extend(offer_screens());
     all.extend(window_screens());
     all
 }
@@ -1623,6 +1646,17 @@ fn window_screens() -> Vec<(&'static str, Shot)> {
         assert!(a.context.is_some(), "a menu at {x}, {y}");
         a
     };
+    // Smart Scale's menu, and a size typed for it.
+    let mut scale = app(false);
+    editing(&mut scale);
+    let scale_menu = right_click(&scale, &|l| {
+        let tools = &l.clips.player.as_ref().expect("player").tools;
+        let scale = glint_app::editor::Tool::Scale;
+        let of = |(t, _): &&(glint_app::editor::Tool, Rect)| *t == scale;
+        tools.iter().find(of).expect("there").1.center()
+    });
+    scale.clips.type_in(glint_app::clips::Field::Shape);
+    scale.clips.draft = "2560x1080".into();
     // Tooltips: the editor's razor, named with its key; the window's
     // close, named only.
     let tipped = |base: &App, target: Control| {
@@ -1834,7 +1868,7 @@ fn window_screens() -> Vec<(&'static str, Shot)> {
     island
         .island
         .set_open(true, Timestamp::ZERO, &Tokens::builtin(), true);
-    island.system.release = Some("0.9.0".into());
+    island.offer.tag = Some("v0.9.0".into());
     // The pointer on close: Windows' red.
     let mut closing = studio.clone();
     closing.hover = glint_app::view::Target::Close;
@@ -2008,6 +2042,8 @@ fn window_screens() -> Vec<(&'static str, Shot)> {
         ("player-square-dark", shot(&square, Theme::Dark)),
         ("player-speed-dark", shot(&speeds, Theme::Dark)),
         ("editor-dark", shot(&cut, Theme::Dark)),
+        ("editor-scale-menu-dark", shot(&scale_menu, Theme::Dark)),
+        ("editor-scale-typed-dark", shot(&scale, Theme::Dark)),
         ("editor-full-dark", shot(&full, Theme::Dark)),
         ("editor-full-speed-light", shot(&full_speeds, Theme::Light)),
         ("editor-carry-dark", shot(&carry, Theme::Dark)),
@@ -2470,6 +2506,121 @@ fn export_page_motion() -> Vec<u8> {
             .map(|t| (a.clone(), ms(t))),
     );
     strip(&frames)
+}
+
+/// A 4:3 game's picture, squeezed: a ball in it is an egg until it is stretched. In the
+/// middle of a 16:9 clip, black beside it, or the whole of a clip its own shape.
+fn squeezed(plain: bool) -> Picture {
+    let (w, h, bar) = if plain { (240, 180, 0) } else { (320, 180, 40) };
+    let data = (0..w * h).flat_map(|i| {
+        let (x, y) = ((i % w) as i32 - bar, (i / w) as i32);
+        let ball = (f64::from(x - 120) / 45.0).powi(2) + (f64::from(y - 90) / 60.0).powi(2);
+        match x {
+            _ if !(0..240).contains(&x) => [0, 0, 0, 255],
+            _ if ball < 1.0 => [90, 190, 250, 255],
+            _ if (x / 20 + y / 20) % 2 == 0 => [120, 90, 50, 255],
+            _ => [150, 115, 70, 255],
+        }
+    });
+    Picture {
+        key: 0x5ca1e + u64::from(plain),
+        width: w,
+        height: h,
+        bgra: data.collect::<Vec<u8>>().into(),
+    }
+}
+
+/// Smart Scale: a squeezed picture goes out to the frame's edges on its spring as
+/// its button is pressed, and back at the next press; `plain`, a clip with no bars
+/// widens instead. Frames at 0, 40, 80, 140, 250 and 500 ms, each way.
+fn smart_scale(plain: bool) -> Vec<u8> {
+    use glint_app::app::{Key, Mods};
+    let tokens = Tokens::builtin();
+    let mut a = app(false);
+    editing(&mut a);
+    let picture = squeezed(plain);
+    a.player_frame = Some(picture.clone());
+    a.pictured = Some(Timestamp::ZERO);
+    let e = a.editor.as_mut().expect("editor");
+    e.clip_frame = if plain { (1280, 960) } else { (2560, 1440) };
+    e.bars = Some(if plain { (0.0, 0.0) } else { (0.125, 0.0) });
+    for (_, film) in &mut e.film {
+        *film = picture.clone();
+    }
+    a.frame(ms(900), &tokens);
+    let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+    let mut frames = Vec::new();
+    for from in [1000, 2000] {
+        let layout = Layout::new(&a, size, &tokens);
+        let press = Msg::Key(Key::Letter('W'), Mods::default());
+        a.update(press, ms(from), &layout, &tokens);
+        for t in [0, 40, 80, 140, 250, 500] {
+            a.frame(ms(from + t), &tokens);
+            frames.push((a.clone(), ms(from + t)));
+        }
+    }
+    strip(&frames)
+}
+
+/// The offer of a newer Glint: it comes over the window by itself (0 to 300 ms), its
+/// update is begun and comes, fails with an ember, and it goes (0 to 300 ms).
+fn offer_motion(reduced: bool) -> Vec<u8> {
+    use glint_app::app::offer::Came;
+    use glint_app::app::{Key, Mods};
+    use glint_app::view::Target;
+    let tokens = Tokens::builtin();
+    let mut a = offering(Update::Not);
+    a.reduced = reduced;
+    a.offer.open = None;
+    a.frame(ms(900), &tokens);
+    let size = (f64::from(SIZE.0), f64::from(SIZE.1));
+    let mut frames = Vec::new();
+    let mut fonts = Fonts::embedded();
+    let mut go = |a: &mut App, from: u64, msgs: &[Msg], over: &[u64]| {
+        for msg in msgs {
+            let layout = Layout::new(a, size, &tokens);
+            a.update(msg.clone(), ms(from), &layout, &tokens);
+        }
+        for t in over {
+            let now = ms(from + t);
+            a.frame(now, &tokens);
+            // What is drawn is what goes, once it is closed.
+            let layout = Layout::new(a, size, &tokens);
+            view(a, &layout, now, &tokens, Theme::Dark, 1.0, &mut fonts);
+            frames.push((a.clone(), now));
+        }
+    };
+    let found = Msg::Newer {
+        tag: "v1.3.0".into(),
+        ask: true,
+    };
+    go(&mut a, 1000, &[found], &[0, 40, 80, 150, 300]);
+    let card = Layout::new(&a, size, &tokens).offer.expect("offered").card;
+    let order = Layout::new(&a, size, &tokens).order;
+    let (r, _) = order
+        .iter()
+        .find(|(_, t)| *t == Target::Update)
+        .expect("shown");
+    let (x, y) = r.center();
+    go(
+        &mut a,
+        2000,
+        &[Msg::Pointer(x, y), Msg::Press, Msg::Release],
+        &[100],
+    );
+    let came = |came| [Msg::Update(came)];
+    go(&mut a, 2400, &came(Came::Share(0.6)), &[100]);
+    go(&mut a, 3000, &came(Came::Failed), &[0, 100, 300, 900]);
+    let escape = Msg::Key(Key::Escape, Mods::default());
+    go(&mut a, 5000, &[escape], &[0, 40, 80, 150, 300]);
+    let pad = tokens.space.xl;
+    let around = Rect::new(
+        card.x - pad,
+        card.y - pad,
+        card.w + 2.0 * pad,
+        card.h + 2.0 * pad,
+    );
+    crop_strip(&frames, Theme::Dark, around, 1)
 }
 
 /// The export page's settings as they start and stop mattering: H.264 chosen for a
@@ -3947,7 +4098,11 @@ fn motions() -> Vec<(&'static str, Vec<u8>)> {
         ("motion-panel-grow", panel_grow()),
         ("motion-panel-away", panel_away()),
         ("motion-export-page", export_page_motion()),
+        ("motion-smart-scale", smart_scale(false)),
+        ("motion-smart-scale-plain", smart_scale(true)),
         ("motion-export-outs", export_outs()),
+        ("motion-offer", offer_motion(false)),
+        ("motion-offer-reduced", offer_motion(true)),
         ("motion-export-ember", export_ember(Theme::Dark)),
         ("motion-export-ember-light", export_ember(Theme::Light)),
         ("motion-slider-grip", slider_grip()),

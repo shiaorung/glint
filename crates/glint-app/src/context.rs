@@ -1,7 +1,8 @@
 //! Right-click menus: what can be done to the thing under the
 //! pointer, in glass at the pointer. Each entry is an action the window already
 //! has, a control's press or a key, so a menu adds no behavior of its own and
-//! every entry also has a place outside it. Placed and drawn here, pure.
+//! every entry also has a place outside it. Smart Scale's alone holds more than its
+//! button does: the shapes besides 16:9. Placed and drawn here, pure.
 //!
 //! A menu appears and goes at once ("Menu or popover"): opening plays
 //! the select cue; Escape, a scroll, another place or a press outside closes it.

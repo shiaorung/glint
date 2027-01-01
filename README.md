@@ -47,6 +47,7 @@ Glint keeps the last few minutes of your game in memory. Press **Alt+F10** and t
 - Speed from 0.25× to 4×, with the pitch kept.
 - Dissolves, fades and titles.
 - Crop to 16:9, 9:16 or 1:1.
+- Smart Scale: a clip of a game played at a stretched resolution loses its black bars and fills 16:9 in one press. Right-click it for another aspect ratio or an exact size.
 - Edits are stored beside the clip. The original file is never modified.
 
 ### Export and share
@@ -93,7 +94,9 @@ Clips are saved to `Videos\Glint`.
 
 ## Updates
 
-Glint checks for a new release once a day and shows when one is available. Install it over the current version; clips and settings are kept. The check can be turned off on the System page.
+Glint checks for a new release once a day and offers it when you open the app. Press **Update** and Glint downloads it, checks its signature, installs it and opens again; clips and settings are kept. Nothing is downloaded until you press it, and it waits while a game is being recorded. The check can be turned off on the System page.
+
+Versions before 1.2.1 cannot update themselves: download the latest `glint-setup.exe` and run it over the current version.
 
 ## Uninstall
 
@@ -101,7 +104,7 @@ Settings → Apps → Installed apps → Glint → Uninstall. Clips and settings
 
 ## Privacy
 
-Glint has no telemetry and no account. It goes online only for the daily update check and for a Discord webhook you set up yourself. The webhook address is kept in Windows Credential Manager.
+Glint has no telemetry and no account. It goes online only for the daily update check, an update you asked for, and a Discord webhook you set up yourself. The webhook address is kept in Windows Credential Manager.
 
 ## Building from source
 

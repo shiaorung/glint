@@ -502,7 +502,7 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
             );
             switch(l, &g, r, Target::Startup, tokens);
             let r = g.setting(l, None, strings::UPDATES, Reads::Live);
-            if app.system.release.is_some() && c.system.update_check {
+            if app.offer.tag.is_some() && c.system.update_check {
                 let ctl = g.control(r);
                 let b = Rect::new(
                     ctl.x + ctl.w - t.switch[0] - s.md - t.row,
@@ -510,7 +510,7 @@ fn page(app: &App, l: &mut SystemLayout, tokens: &Tokens, scroll: f64) {
                     t.row,
                     t.row,
                 );
-                button(l, b, Target::Release, Icon::Export);
+                button(l, b, Target::Release, Icon::Update);
             }
             switch(l, &g, r, Target::UpdateCheck, tokens);
             let r = g.setting(l, None, strings::REVIEW, Reads::Live);

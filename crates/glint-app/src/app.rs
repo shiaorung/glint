@@ -31,6 +31,7 @@ mod fields;
 mod intro;
 mod library;
 mod mixer;
+pub mod offer;
 mod review;
 mod scenes;
 mod slides;
@@ -226,8 +227,9 @@ pub enum Msg {
     Show(Tab),
     /// The open clip's saved edits, peaks and webcam size were read.
     EditorLoaded(Box<Loaded>),
-    /// A filmstrip picture from a video file, at a time in it (µs).
-    Film(std::path::PathBuf, u64, Picture),
+    /// A filmstrip picture from a video file, at a time in it (µs), with its black
+    /// bars ([`glint_core::media::Bgra::bars`]).
+    Film(std::path::PathBuf, u64, Picture, (f64, f64)),
     /// A moment of a clip for Clips' hover scrub, at a time in it (µs).
     Moment(glint_core::library::ClipId, u64, Picture),
     /// The service answered a request to export this clip.
@@ -260,8 +262,15 @@ pub enum Msg {
     Startup(Option<bool>),
     /// What this PC is made of.
     Pc(crate::advice::Pc),
-    /// The update check found a newer version, or none.
-    Newer(Option<String>),
+    /// The update check found a newer release.
+    Newer {
+        /// Its tag.
+        tag: String,
+        /// It was not answered yet, so it is offered.
+        ask: bool,
+    },
+    /// How the update under way goes.
+    Update(offer::Came),
     /// A webhook address was taken from the clipboard, or the clipboard held none.
     Pasted(bool),
     /// The window gained or lost the keyboard focus.
@@ -493,6 +502,14 @@ pub enum Cmd {
     SetStartup(bool),
     /// Open the releases page.
     OpenRelease,
+    /// The release of this tag was offered and answered: it is not offered again.
+    Offered(String),
+    /// Bring the newer Glint's setup ([`Msg::Update`] says how it goes).
+    BringUpdate,
+    /// Leave the one that is coming.
+    LeaveUpdate,
+    /// Run the setup that came: it closes this Glint.
+    RunUpdate,
     /// Take the clipboard's text into what is being typed ([`Msg::Text`]).
     PasteText,
     /// Take a webhook address from the clipboard and store it ([`Msg::Pasted`]).
@@ -698,6 +715,8 @@ pub struct App {
     pub config: Config,
     /// The System tab's own state.
     pub system: SystemState,
+    /// The newer Glint found, and its card.
+    pub offer: offer::Offer,
     /// A field's menu, open.
     pub menu: Option<crate::field::Menu>,
     /// A right-click's menu, open.
@@ -1036,6 +1055,7 @@ impl App {
             overlay: OverlaySettings::default(),
             config: Config::default(),
             system: SystemState::default(),
+            offer: offer::Offer::default(),
             menu: None,
             context: None,
             tooltip: crate::tooltip::Tooltip::default(),
@@ -1228,8 +1248,7 @@ impl App {
         out.extend(self.commit_words(now));
         out.extend(self.commit_name(now));
         out.extend(self.commit_title(now));
-        let dos = self.clips.commit();
-        out.extend(self.run(dos));
+        out.extend(self.keep_clip_text(now));
         out
     }
 
@@ -1613,7 +1632,7 @@ impl App {
     /// Tab (Shift+Tab `back`) along `order`: the keyboard goes to the next control
     /// that can act, round from one end to the other, passing a disabled one by;
     /// from nowhere, to the first (or the last). Where none can act, it
-    /// stays.
+    /// stays. Smart Scale is stopped at while it is disabled too: its menu still acts.
     fn tab_on(&mut self, order: &[(glint_ui::scene::Rect, Target)], back: bool) {
         let n = order.len();
         let at = self
@@ -1627,7 +1646,7 @@ impl App {
                 (Some(i), true) => (i + n - k % n) % n,
             })
             .map(|j| order[j].1)
-            .find(|t| crate::able::can(self, *t));
+            .find(|t| crate::able::can(self, *t) || *t == Target::Tool(crate::editor::Tool::Scale));
         if next.is_some() {
             self.focus = next;
         }
@@ -1997,7 +2016,7 @@ impl App {
         if was && !self.playback.transport.playing {
             out.push(self.sync(now));
         }
-        out.extend(self.editor_frame(now));
+        out.extend(self.editor_frame(now, tokens));
         if open && self.clips.opened.is_none() {
             self.player_frame = None;
             out.push(Cmd::Player(Playing::Close));
@@ -2005,6 +2024,7 @@ impl App {
         if self.clips.opened.is_none() {
             self.drop_editor();
         }
+        self.offer_due(now);
         // What time closed (the toast) goes, and what has gone is let go.
         self.watch_presence(now, tokens, false);
         out
@@ -2142,9 +2162,8 @@ impl App {
 
     /// The card of clip `i` pressed. With Ctrl or Shift it is picked, or no longer;
     /// without, it opens once let go. Moved with the button down, it is dragged out.
-    fn card_pressed(&mut self, i: usize) -> Vec<Cmd> {
-        let dos = self.clips.commit();
-        let mut out = self.run(dos);
+    fn card_pressed(&mut self, i: usize, now: Timestamp) -> Vec<Cmd> {
+        let mut out = self.keep_clip_text(now);
         let Some(id) = self.clips.index.entries.get(i).map(|e| e.id.clone()) else {
             return out;
         };
@@ -2438,10 +2457,10 @@ impl App {
                 (Some(Field::Search), Target::Search | Target::SearchClear)
                     | (Some(Field::Title), Target::Title)
                     | (Some(Field::Tag), Target::AddTag | Target::TagDraft)
+                    | (Some(Field::Shape), Target::ShapeDraft)
             )
         {
-            let dos = self.clips.commit();
-            out.extend(self.run(dos));
+            out.extend(self.keep_clip_text(now));
         }
         if self.clips.showing().is_some()
             && let Some(cmds) = self.editor_target(target, now, layout, tokens)
@@ -2660,19 +2679,17 @@ impl App {
         tokens: &Tokens,
     ) -> Vec<Cmd> {
         if self.clips.field.is_some() {
-            let dos = match key {
-                Key::Enter => self.clips.commit(),
+            match key {
+                Key::Enter => return self.keep_clip_text(now),
                 Key::Escape => {
                     self.refiltered(now, layout, tokens, |clips| clips.cancel());
-                    Vec::new()
                 }
                 Key::Backspace => {
                     self.refiltered(now, layout, tokens, |clips| clips.backspace());
-                    Vec::new()
                 }
-                _ => Vec::new(),
-            };
-            return self.run(dos);
+                _ => {}
+            }
+            return Vec::new();
         }
         if key == Key::Tab {
             self.tab_on(&layout.order, mods.shift);
@@ -3197,14 +3214,16 @@ impl App {
     /// (out of the way while its source is carried), the selected source's box and
     /// the one a press would take; a strip's exact gain; the tip; the settings page;
     /// the toast; a first-run step.
-    fn opened(&self) -> [Option<crate::presence::Open>; 15] {
+    fn opened(&self) -> [Option<crate::presence::Open>; 16] {
         use crate::presence::Open;
         let selected = self.studio.selected;
         [
             self.context.is_some().then_some(Open::Context),
             self.menu.as_ref().map(|m| Open::Menu(m.field)),
-            (self.tab == Tab::Clips && self.editor.as_ref().is_some_and(|e| e.knob.is_some()))
-                .then_some(Open::Knob),
+            (self.tab == Tab::Clips
+                && (self.clips.field == Some(Field::Shape)
+                    || self.editor.as_ref().is_some_and(|e| e.knob.is_some())))
+            .then_some(Open::Knob),
             self.export_panel_live().then_some(Open::Export),
             self.dragging_timeline().then_some(Open::Readout),
             self.popover
@@ -3224,6 +3243,7 @@ impl App {
                 Open::Step(step, if asked { self.tour.question } else { 0 })
             }),
             self.tour.walk.as_ref().map(|w| Open::Words(w.at)),
+            self.offer.open.is_some().then_some(Open::Offer),
         ]
     }
 
@@ -3264,7 +3284,7 @@ impl App {
     }
 
     fn handle(&mut self, msg: Msg, now: Timestamp, layout: &Layout, tokens: &Tokens) -> Vec<Cmd> {
-        if self.intro_takes(&msg, now) {
+        if self.intro_takes(&msg, now) || self.offer_takes(&msg) {
             return Vec::new();
         }
         match msg {
@@ -3519,8 +3539,8 @@ impl App {
             }
             Msg::Show(tab) => self.switch(tab, false, now, tokens),
             Msg::EditorLoaded(loaded) => self.take_loaded(*loaded, now),
-            Msg::Film(from, at_us, picture) => {
-                self.take_film(&from, at_us, picture);
+            Msg::Film(from, at_us, picture, bars) => {
+                self.take_film(&from, at_us, picture, bars);
                 Vec::new()
             }
             Msg::Moment(id, at_us, picture) => {
@@ -3549,10 +3569,11 @@ impl App {
                 self.advise();
                 Vec::new()
             }
-            Msg::Newer(version) => {
-                self.release_found(version, now);
+            Msg::Newer { tag, ask } => {
+                self.release_found(tag, ask);
                 Vec::new()
             }
+            Msg::Update(came) => self.update_came(came, now),
             Msg::Pasted(taken) => {
                 vec![Cmd::Cue(if taken { cue::CONFIRM } else { cue::FAILED })]
             }
@@ -3886,6 +3907,16 @@ impl App {
             return vec![Cmd::Cue(cue::FAILED)];
         }
         self.touch.down(target, now, tokens);
+        // The offer takes the press, but for the window's own buttons.
+        if self.offer.open.is_some()
+            && !matches!(
+                target,
+                Target::Minimize | Target::Maximize | Target::Close | Target::Drag
+            )
+        {
+            self.pressed = None;
+            return self.offer_target(target, now, tokens);
+        }
         // A right-click's menu takes the press: an entry is chosen, its glass does
         // nothing, and anywhere else closes it.
         if self.context.is_some() {
@@ -3977,7 +4008,7 @@ impl App {
         if let Target::Card(i) = target
             && self.library_shown()
         {
-            out.extend(self.card_pressed(i));
+            out.extend(self.card_pressed(i, now));
             return out;
         }
         out.extend(self.activate(target, now, layout, tokens));
@@ -4188,8 +4219,7 @@ impl App {
                 | Target::Drag
                 | Target::Ring
         ) {
-            let dos = self.clips.commit();
-            let mut out = self.run(dos);
+            let mut out = self.keep_clip_text(now);
             out.extend(match target {
                 Target::Tab(tab) => self.switch(tab, false, now, tokens),
                 Target::Close => vec![Cmd::Close],
@@ -4485,6 +4515,10 @@ impl App {
         tokens: &Tokens,
         layout: &Layout,
     ) -> Vec<Cmd> {
+        // The offer takes every key while it shows.
+        if self.offer.open.is_some() {
+            return self.offer_key(key, mods, now, &layout.order, tokens);
+        }
         // Setting a hotkey takes every key, before any shortcut.
         if let Some(cmds) = self.binding_key(key, mods) {
             return cmds;
@@ -4549,7 +4583,7 @@ impl App {
         // Ctrl+K or Ctrl+F over the library: the Island becomes its search, or
         // goes back with what was typed kept.
         if matches!(key, Key::Letter('K' | 'F')) && mods.ctrl && !mods.alt && self.library_shown() {
-            return self.seek_key();
+            return self.seek_key(now);
         }
         // Ctrl+K, nothing being typed: one question over everything.
         if key == Key::Letter('K') && mods.ctrl && !mods.alt && self.first_run.is_none() {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use glint_core::clock::Timestamp;
-use glint_core::edits::{Aspect, Blend, EditList, Grid, Look, TITLE_US, Title, Transition};
+use glint_core::edits::{Aspect, Blend, EditList, Fill, Grid, Look, TITLE_US, Title, Transition};
 use glint_core::ipc::{Failure, Request, Response, Status};
 use glint_core::layout::ClipPaths;
 use glint_core::library::{ClipId, path_of};
@@ -20,6 +20,7 @@ use glint_ui::motions::EXPORT_CUE;
 use glint_ui::scene::Picture;
 
 use super::{App, Cmd, Key, Mods, Playing, Setup, Tab, cue};
+use crate::clips::Field;
 use crate::editor::{
     Drag, Editor, Export, Feed, Heard, Loaded, Sending, TitleDraft, Tool, Trip, ZOOM_STEP,
 };
@@ -165,13 +166,67 @@ impl App {
         }
     }
 
-    /// A filmstrip picture of `from` (a video file) at `at_us` in it.
-    pub(super) fn take_film(&mut self, from: &Path, at_us: u64, picture: Picture) {
+    /// The open clip's picture stretched to `to`, or as recorded.
+    fn stretch(&mut self, to: Option<Fill>, now: Timestamp) -> Vec<Cmd> {
+        let Some(save) = self.editor.as_mut().and_then(|e| e.stretch(to)) else {
+            return vec![Cmd::Cue(cue::FAILED)];
+        };
+        let mut out = vec![Cmd::Ask(save), Cmd::Cue(cue::SELECT)];
+        out.extend(self.edits_changed(now));
+        out
+    }
+
+    /// A shape chosen in Smart Scale's menu, the one it has turning it off; `None`
+    /// types one, or a size, over the size the picture has.
+    fn choose_fill(&mut self, to: Option<Fill>, now: Timestamp) -> Vec<Cmd> {
+        let Some(e) = &self.editor else {
+            return Vec::new();
+        };
+        let (on, (w, h)) = (e.filled(), e.frame());
+        if to.is_some() {
+            return self.stretch(to.filter(|to| on != Some(*to)), now);
+        }
+        self.clips.type_in(Field::Shape);
+        self.clips.draft = on.unwrap_or(Fill::Size(w, h)).to_string();
+        self.clips.draft_fresh = true;
+        vec![Cmd::Cue(cue::SELECT)]
+    }
+
+    /// The text typed for a clip is kept: its name or its tag is sent, or its picture is
+    /// stretched to the shape or size typed. One left as it came up changes nothing.
+    pub(super) fn keep_clip_text(&mut self, now: Timestamp) -> Vec<Cmd> {
+        if self.clips.field != Some(Field::Shape) {
+            let dos = self.clips.commit();
+            return self.run(dos);
+        }
+        let to = Fill::parse(&self.clips.draft);
+        let typed = !self.clips.draft_fresh && !self.clips.draft.is_empty();
+        self.clips.cancel();
+        match to {
+            _ if !typed => Vec::new(),
+            Some(to) => self.stretch(Some(to), now),
+            None => vec![Cmd::Cue(cue::FAILED)],
+        }
+    }
+
+    /// A filmstrip picture of `from` (a video file) at `at_us` in it, with its black
+    /// bars.
+    pub(super) fn take_film(
+        &mut self,
+        from: &Path,
+        at_us: u64,
+        picture: Picture,
+        bars: (f64, f64),
+    ) {
         let Some(e) = self.editor.as_mut() else {
             return;
         };
         if e.film_from.as_deref() != Some(from) {
             return;
+        }
+        if !e.showing_webcam {
+            let (x, y) = e.bars.unwrap_or(bars);
+            e.bars = Some((x.min(bars.0), y.min(bars.1)));
         }
         let i = e.film.partition_point(|(t, _)| *t < at_us);
         match e.film.get_mut(i) {
@@ -391,6 +446,11 @@ impl App {
             }
             Tool::Out => self.edit(now, cue::SELECT, |l, g| l.trim_out(t, g)),
             Tool::Title => self.new_title(t),
+            Tool::Scale => match &self.editor {
+                Some(e) if e.filled().is_some() => self.stretch(None, now),
+                Some(e) if e.scales() => self.stretch(Some(Fill::WIDE), now),
+                _ => Vec::new(),
+            },
             Tool::Lift | Tool::Ripple => {
                 let Some((i, piece)) = self.editor.as_ref().and_then(|e| e.acted_on(t)) else {
                     return Vec::new();
@@ -454,6 +514,7 @@ impl App {
             (Key::Letter('C'), ..) => Tool::Razor,
             (Key::Letter('S'), ..) => Tool::Snap,
             (Key::Letter('M'), ..) => Tool::Marker,
+            (Key::Letter('W'), ..) => Tool::Scale,
             (Key::Delete, _, true) => Tool::Ripple,
             (Key::Delete, _, false) => Tool::Lift,
             // Alt+arrows carry the selected piece (or the one playing) a place
@@ -1952,6 +2013,7 @@ impl App {
             }
             Target::Seek(at) => vec![self.seek_along(at, now)],
             Target::Tool(tool) => self.tool(tool, now),
+            Target::ScaleTo(to) => self.choose_fill(to, now),
             // The selected piece's trim handle: its edge follows the hand.
             Target::Trim(tail) => {
                 let e = self.editor.as_mut()?;
@@ -2288,13 +2350,16 @@ impl App {
 
     /// Once a frame while the editor is open: at a cut the player jumps, in a gap
     /// it waits, and the timeline keeps the playhead in view.
-    pub(super) fn editor_frame(&mut self, now: Timestamp) -> Vec<Cmd> {
+    pub(super) fn editor_frame(&mut self, now: Timestamp, tokens: &Tokens) -> Vec<Cmd> {
         let at = self.playback.transport.position(now);
         let playing = self.playback.transport.playing;
+        let opened = self.clips.opened.as_ref();
+        let leaving = opened.is_some_and(|o| o.closing.is_some());
         if let Some(e) = self.editor.as_mut() {
             e.at_us = e.grid.snap(us(at));
             e.panel_motion.tick(now);
             e.page_motion.tick(now);
+            e.look_frame(leaving, now, tokens, self.reduced);
         }
         let mut out = Vec::new();
         // Playing over a dissolve's cut: the second decoder already plays the
@@ -2476,8 +2541,8 @@ impl App {
         }
     }
 
-    /// Whether the editor still moves at `now`: the export settling, or the
-    /// share panel or the export page on its way in or out.
+    /// Whether the editor still moves at `now`: the export settling, the share panel
+    /// or the export page on its way in or out, or the picture to or from the edges.
     pub(super) fn editor_animating(&self, tokens: &Tokens, now: Timestamp) -> bool {
         let Some(e) = self.editor.as_ref() else {
             return false;
@@ -2488,6 +2553,7 @@ impl App {
         };
         e.panel_motion.moving(now)
             || e.page_motion.moving(now)
+            || e.looking(now)
             || e.pan.is_some()
             || [e.ember, e.unsaved, failed]
                 .into_iter()

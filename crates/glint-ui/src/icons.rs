@@ -137,6 +137,14 @@ pub enum Icon {
     Snap,
     /// A marker: a pin.
     Marker,
+    /// The picture stretched to the frame's edges: a narrow frame, pushed out both ways.
+    Stretch,
+    /// A 4:3 picture: an old display's frame.
+    Classic,
+    /// A 21:9 picture: a wider frame.
+    Ultrawide,
+    /// A 32:9 picture: the widest frame.
+    Superwide,
     /// A 16:9 crop: a wide frame.
     Wide,
     /// A 9:16 crop: a tall frame.
@@ -659,6 +667,9 @@ fn stroke_paths(icon: Icon) -> (Vec<Path>, Vec<Path>) {
             );
         }
         Icon::Wide => boxed(&mut pb, 3.0, 7.0, 18.0, 10.0, 2.5),
+        Icon::Classic => boxed(&mut pb, 4.0, 6.0, 16.0, 12.0, 2.5),
+        Icon::Ultrawide => boxed(&mut pb, 2.5, 8.0, 19.0, 8.0, 2.5),
+        Icon::Superwide => boxed(&mut pb, 2.5, 9.25, 19.0, 5.5, 2.0),
         Icon::Tall => boxed(&mut pb, 7.0, 3.0, 10.0, 18.0, 2.5),
         Icon::Square => boxed(&mut pb, 5.0, 5.0, 14.0, 14.0, 2.5),
         Icon::Copy => {
@@ -728,6 +739,13 @@ fn stroke_paths(icon: Icon) -> (Vec<Path>, Vec<Path>) {
                 pb.move_to(x, 15.5);
                 pb.line_to(x, 18.5);
             }
+        }
+        Icon::Stretch => {
+            boxed(&mut pb, 8.5, 6.0, 7.0, 12.0, 2.0);
+            trace(
+                &mut pb,
+                "M 5.5 9 L 2.5 12 L 5.5 15 M 18.5 9 L 21.5 12 L 18.5 15",
+            );
         }
         Icon::MirrorAcross => {
             trace(
@@ -1006,7 +1024,7 @@ pub(crate) fn straight_bgra(pixmap: &Pixmap, key: u64) -> Picture {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 100] = [
+    const ALL: [Icon; 104] = [
         Icon::Arrange,
         Icon::Maximize,
         Icon::Restore,
@@ -1038,6 +1056,10 @@ mod tests {
         Icon::Razor,
         Icon::Snap,
         Icon::Marker,
+        Icon::Stretch,
+        Icon::Classic,
+        Icon::Ultrawide,
+        Icon::Superwide,
         Icon::Wide,
         Icon::Tall,
         Icon::Square,

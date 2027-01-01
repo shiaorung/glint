@@ -679,7 +679,7 @@ fn drawn(work: Work) -> Option<Msg> {
         }
         Work::Film(video, us) => {
             let picture = at(shot_of(&video)?, us);
-            Msg::Film(video, us, picture)
+            Msg::Film(video, us, picture, (0.0, 0.0))
         }
     })
 }

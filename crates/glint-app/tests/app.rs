@@ -4018,8 +4018,12 @@ fn the_app_card_starts_with_windows_checks_for_updates_and_keeps_the_webhook() {
     step(&mut app, &tokens, Msg::Startup(Some(false)), at(2));
     let cmds = click(&mut app, &tokens, startup, at(3));
     assert_eq!(cmds[0], Cmd::SetStartup(true));
-    // A newer release shows its button, which opens its page; the check off hides it.
-    step(&mut app, &tokens, Msg::Newer(Some("9.9.9".into())), at(4));
+    // A newer release shows its button, which offers it; the check off hides it.
+    let newer = |ask| Msg::Newer {
+        tag: "v9.9.9".into(),
+        ask,
+    };
+    step(&mut app, &tokens, newer(false), at(4));
     let dotted = |app: &App| {
         let mut fonts = Fonts::embedded();
         let layout = Layout::new(app, SIZE, &tokens);
@@ -4040,13 +4044,16 @@ fn the_app_card_starts_with_windows_checks_for_updates_and_keeps_the_webhook() {
     elsewhere.tab = Tab::Clips;
     assert!(dotted(&elsewhere), "the System tab shows a dot");
     let release = place(&mut app, &tokens, Target::Release);
-    assert_eq!(click(&mut app, &tokens, release, at(5)), [Cmd::OpenRelease]);
+    click(&mut app, &tokens, release, at(5));
+    assert!(app.offer.open.is_some());
+    let esc = Msg::Key(Key::Escape, Mods::default());
+    step(&mut app, &tokens, esc, at(5));
     let check = place(&mut app, &tokens, Target::UpdateCheck);
     let cmds = click(&mut app, &tokens, check, at(6));
     assert!(matches!(sections(&cmds).as_slice(), [Section::System(s)] if !s.update_check));
-    assert_eq!(app.system.release, None);
-    step(&mut app, &tokens, Msg::Newer(Some("9.9.9".into())), at(7));
-    assert_eq!(app.system.release, None, "not kept while the check is off");
+    assert_eq!(app.offer.tag, None);
+    step(&mut app, &tokens, newer(true), at(7));
+    assert_eq!(app.offer.tag, None, "not kept while the check is off");
     assert!(!dotted(&app));
     // The webhook: pasted from the clipboard; forgotten only once stored.
     let paste = place(&mut app, &tokens, Target::PasteWebhook);
@@ -7171,6 +7178,148 @@ fn a_crop_shape_and_its_drag_are_saved_once_each() {
     assert!(zoomed[0].crop().expect("crop").zoom(frame) > 1.0);
 }
 
+/// Smart Scale: dim until the film shows bars, then one press stretches the picture
+/// between them to 16:9, the crop keeping its shape, and another puts it back.
+#[test]
+fn smart_scale_stretches_a_squeezed_picture_and_puts_it_back() {
+    use glint_app::editor::Tool;
+    use glint_core::edits::Aspect;
+    let (mut app, tokens, _) = editing(None);
+    let w = Key::Letter('W');
+    let film = app
+        .editor
+        .as_ref()
+        .and_then(|e| e.film_from.clone())
+        .expect("its film is asked for");
+    let bars = |x| {
+        let picture = glint_ui::icons::picture(glint_ui::icons::Icon::Image, 40, [255; 4]);
+        Msg::Film(film.clone(), 0, picture.expect("drawn"), (x, 0.0))
+    };
+    assert!(saved(&key(&mut app, &tokens, w, Mods::default(), at(9))).is_empty());
+    step(&mut app, &tokens, bars(0.125), at(10));
+    app.frame(at(10), &tokens);
+    // The crop stays a square of what shows.
+    let editor = app.editor.as_mut().expect("editor");
+    editor.toggle_aspect(Aspect::Square);
+    let on = saved(&key(&mut app, &tokens, w, Mods::default(), at(11)));
+    assert_eq!(on.len(), 1);
+    assert_eq!(on[0].cut((1920, 1080)).map(|c| c.1), Some((1080, 1080)));
+    let wide = on[0].stretch().expect("stretched");
+    assert!((wide.part.x, wide.part.w) == (0.125, 0.75));
+    // It sets off for the edges, and is there once it rests.
+    let uv = |app: &App| app.editor.as_ref().expect("editor").shown_part();
+    app.frame(at(11), &tokens);
+    assert_eq!(uv(&app), [0.0, 0.0, 1.0, 1.0]);
+    app.frame(at(70), &tokens);
+    let left = uv(&app)[0];
+    assert!(left > 0.0 && left < 0.125, "{left}");
+    app.frame(at(2_000), &tokens);
+    assert_eq!(uv(&app), [0.125, 0.0, 0.875, 1.0]);
+    // Its button puts it back.
+    let layout = Layout::new(&app, SIZE, &tokens);
+    let tools = &layout.clips.player.as_ref().expect("player").tools;
+    let (_, r) = tools
+        .iter()
+        .find(|(t, _)| *t == Tool::Scale)
+        .expect("in the row");
+    let off = saved(&click(&mut app, &tokens, r.center(), at(2_010)));
+    assert!(off[0].stretch().is_none());
+    let again = saved(&key(&mut app, &tokens, Key::Letter('Z'), ctrl(), at(2_020)));
+    assert_eq!(again[0].stretch(), Some(wide), "one step");
+    key(&mut app, &tokens, w, Mods::default(), at(2_030));
+    // One picture that reaches the edges, and there were no bars.
+    step(&mut app, &tokens, bars(0.0), at(2_040));
+    assert!(saved(&key(&mut app, &tokens, w, Mods::default(), at(2_050))).is_empty());
+    // Left stretched, it opens so, and goes back to its card as recorded.
+    let mut left = again[0].clone();
+    left.set_crop(None);
+    let (mut app, tokens, _) = editing(Some(left));
+    app.frame(at(2_000), &tokens);
+    app.frame(at(4_000), &tokens);
+    assert_eq!(uv(&app), [0.125, 0.0, 0.875, 1.0]);
+    key(&mut app, &tokens, Key::Escape, Mods::default(), at(4_010));
+    app.frame(at(4_010), &tokens);
+    app.frame(at(4_080), &tokens);
+    assert!(app.editor.is_none() || uv(&app)[0] < 0.125);
+}
+
+/// Smart Scale's own menu: any shape, the one it has turned off by it, and one typed, in
+/// place of the last. One left as it came up, or that is none, changes nothing.
+#[test]
+fn smart_scale_s_menu_stretches_to_any_shape_or_size() {
+    use glint_app::context::Does;
+    use glint_app::editor::Tool;
+    use glint_core::edits::Fill;
+    let (mut app, tokens, _) = editing(None);
+    let none = Mods::default();
+    let choose = |app: &mut App, label: &str, now: u64| {
+        let layout = Layout::new(app, SIZE, &tokens);
+        let tools = &layout.clips.player.as_ref().expect("player").tools;
+        let (_, r) = tools
+            .iter()
+            .find(|(t, _)| *t == Tool::Scale)
+            .expect("there");
+        let (x, y) = r.center();
+        step(app, &tokens, Msg::Pointer(x, y), at(now));
+        step(app, &tokens, Msg::Context, at(now));
+        let menu = app.context.clone().expect("its menu");
+        assert_eq!(menu.entries.len(), 6);
+        let i = menu.entries.iter().position(|e| e.label == label);
+        let i = i.unwrap_or_else(|| panic!("no {label}"));
+        assert!(matches!(
+            menu.entries[i].does,
+            Does::Press(Target::ScaleTo(_))
+        ));
+        let layout = Layout::new(app, SIZE, &tokens);
+        let line = layout.context.as_ref().expect("placed").items[i].center();
+        let out = click(app, &tokens, line, at(now + 1));
+        (menu.entries[i].on, saved(&out))
+    };
+    let to = |edits: &[glint_core::edits::EditList]| edits[0].stretch().map(|s| s.to);
+    // A 16:9 clip has nothing for its button, and any other shape in its menu.
+    assert!(saved(&key(&mut app, &tokens, Key::Letter('W'), none, at(10))).is_empty());
+    let (on, edits) = choose(&mut app, "21:9", 20);
+    assert!(!on);
+    assert_eq!(to(&edits), Some(Fill::Shape(21, 9)));
+    assert_eq!(edits[0].frame((1920, 1080)), (2520, 1080));
+    let (on, edits) = choose(&mut app, "21:9", 30);
+    assert!(on, "checked");
+    assert_eq!(to(&edits), None);
+    // Typed, over the size it has.
+    let (_, edits) = choose(&mut app, "Custom", 40);
+    assert!(edits.is_empty());
+    assert_eq!(app.clips.draft, "1920x1080");
+    let shape = Layout::new(&app, SIZE, &tokens).clips.player;
+    assert!(shape.expect("player").shape_draft.is_some());
+    assert!(saved(&key(&mut app, &tokens, Key::Enter, none, at(42))).is_empty());
+    assert!(app.clips.field.is_none(), "left as it came up");
+    for (text, want) in [
+        ("1280x960", Some(Fill::Size(1280, 960))),
+        ("2.35:1", Some(Fill::Shape(235, 100))),
+        ("wide", None),
+    ] {
+        choose(&mut app, "Custom", 50);
+        step(&mut app, &tokens, Msg::Text(text.into()), at(52));
+        let edits = saved(&key(&mut app, &tokens, Key::Enter, none, at(53)));
+        assert_eq!(edits.first().and_then(|e| e.stretch()).map(|s| s.to), want);
+        assert!(app.clips.field.is_none());
+    }
+    // One press takes any of them off.
+    let edits = saved(&key(&mut app, &tokens, Key::Letter('W'), none, at(60)));
+    assert_eq!(to(&edits), None);
+    // With nothing for the button, the keyboard still gets to it, and to its menu.
+    app.focus = None;
+    let scale = Some(Target::Tool(Tool::Scale));
+    for i in 0..60 {
+        if app.focus != scale {
+            key(&mut app, &tokens, Key::Tab, none, at(61 + i));
+        }
+    }
+    assert_eq!(app.focus, scale);
+    key(&mut app, &tokens, Key::Menu, none, at(130));
+    assert_eq!(app.context.expect("its menu").entries.len(), 6);
+}
+
 /// The wheel turned with the crop held is part of that drag: Escape puts both back, and
 /// nothing of them was saved; let go, they are saved once and undone in one step.
 #[test]
@@ -9271,8 +9420,18 @@ fn the_webcam_pictures_reopen_the_player_and_their_filmstrip() {
             .to_string_lossy()
             .replace(".webcam", ""),
     );
-    step(&mut app, &tokens, Msg::Film(clip, 0, picture(1)), at(4));
-    step(&mut app, &tokens, Msg::Film(film, 0, picture(2)), at(5));
+    step(
+        &mut app,
+        &tokens,
+        Msg::Film(clip, 0, picture(1), (0.0, 0.0)),
+        at(4),
+    );
+    step(
+        &mut app,
+        &tokens,
+        Msg::Film(film, 0, picture(2), (0.0, 0.0)),
+        at(5),
+    );
     let shown: Vec<u64> = app
         .editor
         .as_ref()
@@ -17431,4 +17590,209 @@ fn the_export_page_s_panel_holds_only_what_matters() {
             }
         }
     }
+}
+
+/// An idle Glint that heard of the release `v9.9.9` at 0, and its next frame.
+fn offered() -> (App, Tokens) {
+    let (mut app, tokens) = app();
+    app.status = Some(Status::default());
+    let found = Msg::Newer {
+        tag: "v9.9.9".into(),
+        ask: true,
+    };
+    step(&mut app, &tokens, found, at(0));
+    app.frame(at(0), &tokens);
+    (app, tokens)
+}
+
+/// Where the offer's `target` is.
+fn offer_button(app: &App, tokens: &Tokens, target: Target) -> (f64, f64) {
+    let order = Layout::new(app, SIZE, tokens).order;
+    let found = order.iter().find(|(_, t)| *t == target);
+    found.expect("shown").0.center()
+}
+
+/// A release not answered yet is offered as Glint is there to be used: never over the
+/// intro, the welcome, an open clip, a search or a menu, nor while a game is recorded.
+#[test]
+fn a_newer_glint_is_offered_once_nothing_is_in_the_way() {
+    let (app, tokens) = offered();
+    assert!(app.offer.open.is_some());
+    let held = |hold: &dyn Fn(&mut App), free: &dyn Fn(&mut App)| {
+        let (mut app, _) = offered();
+        app.offer.open = None;
+        hold(&mut app);
+        let found = Msg::Newer {
+            tag: "v9.9.9".into(),
+            ask: true,
+        };
+        step(&mut app, &tokens, found, at(10));
+        app.frame(at(20), &tokens);
+        assert!(app.offer.open.is_none(), "it waits");
+        free(&mut app);
+        app.frame(at(30), &tokens);
+        assert!(app.offer.open.is_some(), "and comes");
+    };
+    held(
+        &|app| app.first_run = Some(setting_up().first_run.expect("set up")),
+        &|app| app.first_run = None,
+    );
+    held(&|app| app.palette.open = true, &|app| {
+        app.palette.open = false;
+    });
+    let menu = glint_app::field::Menu::new(glint_app::field::Field::Encoder, 0.0);
+    held(&|app| app.menu = Some(menu), &|app| app.menu = None);
+    let game = closed().0.status;
+    held(&|app| app.status.clone_from(&game), &|app| {
+        app.status = Some(Status::default());
+    });
+    // Answered before: known, not offered.
+    let (mut app, _) = offered();
+    app.offer.open = None;
+    let known = Msg::Newer {
+        tag: "v9.9.9".into(),
+        ask: false,
+    };
+    step(&mut app, &tokens, known, at(40));
+    app.frame(at(50), &tokens);
+    assert!(app.offer.open.is_none() && app.offer.tag.is_some());
+}
+
+/// The offer came by itself: a press or a key meant for what was there does not answer
+/// it, a press beside it does nothing, and Later or Escape put it off for good.
+#[test]
+fn an_offer_is_answered_only_on_purpose() {
+    let (app, tokens) = offered();
+    let key = |key| Msg::Key(key, Mods::default());
+    let mut early = app.clone();
+    let update = offer_button(&early, &tokens, Target::Update);
+    assert!(click(&mut early, &tokens, update, at(100)).is_empty());
+    for k in [Key::Enter, Key::Space, Key::Letter('S'), Key::Tab] {
+        assert!(step(&mut early, &tokens, key(k), at(2_000)).is_empty());
+    }
+    assert!(click(&mut early, &tokens, (300.0, 500.0), at(2_100)).is_empty());
+    assert!(early.offer.open.is_some());
+    assert!(early.clips.opened.is_none());
+    // Nor is anything typed under it, though the tray went to a search left open.
+    early.tab = Tab::Clips;
+    early.clips.field = Some(glint_app::clips::Field::Search);
+    let typed = |mut app: App| {
+        step(&mut app, &tokens, Msg::Text("h".into()), at(2_150));
+        app.clips.query.text
+    };
+    assert_eq!(typed(early.clone()), "");
+    let mut without = early.clone();
+    without.offer.open = None;
+    assert_eq!(typed(without), "h");
+    // The window is still a window.
+    let close = Layout::new(&early, SIZE, &tokens).chrome.close.center();
+    assert!(!click(&mut early, &tokens, close, at(2_200)).is_empty());
+    for escape in [false, true] {
+        let mut app = app.clone();
+        let cmds = if escape {
+            step(&mut app, &tokens, key(Key::Escape), at(2_000))
+        } else {
+            let later = offer_button(&app, &tokens, Target::Later);
+            click(&mut app, &tokens, later, at(2_000))
+        };
+        assert!(cmds.contains(&Cmd::Offered("v9.9.9".into())), "{cmds:?}");
+        assert!(app.offer.open.is_none());
+        app.frame(at(3_000), &tokens);
+        assert!(app.offer.open.is_none(), "it does not come back");
+    }
+    // By the keyboard: Update is the last of its buttons.
+    let mut app = app;
+    for _ in 0..3 {
+        step(&mut app, &tokens, key(Key::Tab), at(2_000));
+    }
+    assert_eq!(app.focus, Some(Target::Update));
+    let cmds = step(&mut app, &tokens, key(Key::Enter), at(2_100));
+    assert!(cmds.contains(&Cmd::BringUpdate));
+}
+
+/// Update brings the setup and runs it; a press leaves one that is coming, a failure
+/// glows and can be tried again, and a game begun meanwhile is waited for.
+#[test]
+fn an_update_is_brought_and_run() {
+    use glint_app::app::offer::{Came, Update};
+    let (app, tokens) = offered();
+    let button = offer_button(&app, &tokens, Target::Update);
+    let mut app = app;
+    let cmds = click(&mut app, &tokens, button, at(2_000));
+    assert!(cmds.contains(&Cmd::BringUpdate), "{cmds:?}");
+    step(&mut app, &tokens, Msg::Update(Came::Share(0.4)), at(2_100));
+    assert_eq!(app.offer.update, Update::Coming(0.4));
+    let esc = Msg::Key(Key::Escape, Mods::default());
+    let (coming, mut left, mut lost) = (app.clone(), app.clone(), app.clone());
+    let cmds = step(&mut app, &tokens, Msg::Update(Came::Whole), at(2_200));
+    assert_eq!(cmds, [Cmd::RunUpdate]);
+    // Its setup runs: nothing takes the card away, and one that fails can be tried again.
+    assert!(step(&mut app, &tokens, esc.clone(), at(2_250)).is_empty());
+    let cmds = step(&mut app, &tokens, Msg::Update(Came::Failed), at(2_300));
+    assert_eq!(cmds, [Cmd::Cue(cue::FAILED)]);
+    assert_eq!(app.offer.ember, Some(at(2_300)));
+    assert!(click(&mut app, &tokens, button, at(4_000)).contains(&Cmd::BringUpdate));
+
+    let cmds = click(&mut left, &tokens, button, at(2_200));
+    assert!(cmds.contains(&Cmd::LeaveUpdate), "{cmds:?}");
+    for late in [Came::Share(0.5), Came::Whole, Came::Failed] {
+        assert!(step(&mut left, &tokens, Msg::Update(late), at(2_300)).is_empty());
+        assert_eq!(left.offer.update, Update::Not);
+    }
+    let cmds = step(&mut lost, &tokens, esc, at(2_200));
+    assert!(cmds.contains(&Cmd::LeaveUpdate), "{cmds:?}");
+
+    // A game came up while it was on its way.
+    let mut app = coming;
+    app.status = closed().0.status;
+    let cmds = step(&mut app, &tokens, Msg::Update(Came::Whole), at(2_200));
+    assert!(cmds.is_empty(), "{cmds:?}");
+    assert_eq!(app.offer.update, Update::Here);
+    let refused = [Cmd::Cue(cue::FAILED)];
+    assert_eq!(click(&mut app, &tokens, button, at(2_300)), refused);
+    app.status = Some(Status::default());
+    assert!(click(&mut app, &tokens, button, at(2_400)).contains(&Cmd::RunUpdate));
+}
+
+/// What an update would break into: a game, its last moments still held, a render or a
+/// send; not the desktop, nor a service that is away.
+#[test]
+fn an_update_waits_for_a_game_and_a_render() {
+    use glint_core::ipc::{ExportState, ExportStatus};
+    let (mut app, _) = offered();
+    assert!(!app.update_waits());
+    let mut waits = |change: &dyn Fn(&mut Status)| {
+        let mut status = Status::default();
+        change(&mut status);
+        app.status = Some(status);
+        app.update_waits()
+    };
+    let target = |exe: &str| {
+        Some(Game {
+            exe: exe.into(),
+            ..Game::default()
+        })
+    };
+    assert!(waits(&|s| s.target = target("game.exe")));
+    assert!(waits(&|s| s.buffer.span_ms = 30_000));
+    assert!(!waits(&|s| {
+        s.target = target("");
+        s.buffer.span_ms = 30_000;
+    }));
+    let export = |state| {
+        Some(ExportStatus {
+            job: 1,
+            clip: glint_core::library::ClipId::default(),
+            state,
+            preset: String::new(),
+            attempt: 0,
+        })
+    };
+    assert!(waits(&|s| s.export = export(ExportState::Running(0.5))));
+    assert!(!waits(&|s| s.export = export(ExportState::Cancelled)));
+    let (mut app, tokens) = offered();
+    app.status = closed().0.status;
+    assert!(app.update_waits());
+    step(&mut app, &tokens, Msg::Connected(false), at(10));
+    assert!(!app.update_waits(), "nothing is recorded by a service away");
 }

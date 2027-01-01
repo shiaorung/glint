@@ -89,6 +89,8 @@ pub enum Field {
     Title,
     /// A new tag for the opened clip.
     Tag,
+    /// The shape or the size the opened clip's picture is stretched to.
+    Shape,
 }
 
 /// The clip opened in the player, and how it got there.
@@ -347,7 +349,7 @@ impl Clips {
         self.review_left();
         // A name or a tag typed for a clip that went ends with it, or it would go on
         // taking every key, unseen.
-        let typed = matches!(self.field, Some(Field::Title | Field::Tag));
+        let typed = matches!(self.field, Some(Field::Title | Field::Tag | Field::Shape));
         if typed && self.titled().is_none_or(|id| self.index.get(&id).is_none()) {
             self.cancel();
         }
@@ -667,8 +669,8 @@ impl Clips {
         self.draft = match (&field, clip) {
             (Field::Search, _) => self.query.text.clone(),
             (Field::Title, Some(clip)) => clip.title.clone(),
-            (Field::Tag, Some(_)) => String::new(),
-            (Field::Title | Field::Tag, None) => return,
+            (Field::Tag | Field::Shape, Some(_)) => String::new(),
+            (Field::Title | Field::Tag | Field::Shape, None) => return,
         };
         // A name shows chosen, so the first letter begins a new one; the search
         // goes on from what it held.
@@ -720,7 +722,8 @@ impl Clips {
         };
         let confirm = crate::app::cue::CONFIRM;
         match field {
-            Field::Search => Vec::new(),
+            // The editor keeps the shape.
+            Field::Search | Field::Shape => Vec::new(),
             Field::Title => self.edit_each(&[id], |_| ClipEdit::Title(draft.clone()), confirm),
             // Each keeps its own beside the new one.
             Field::Tag => {

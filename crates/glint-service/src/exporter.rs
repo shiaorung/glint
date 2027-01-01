@@ -240,7 +240,8 @@ fn attempt<B: Backend>(
     // A share: the preset's shape, then the ladder from the first guess down until
     // a render fits the cap. Each try is written aside and kept only if it fits.
     let (preset, ladder) = (&share.preset, &share.ladder);
-    let frame = (opened.picture.track.width, opened.picture.track.height);
+    let track = &opened.picture.track;
+    let frame = order.edits.frame((track.width, track.height));
     let mut edits = order.edits.clone();
     edits.crop = share::crop(preset, &order.edits, frame)
         .into_iter()

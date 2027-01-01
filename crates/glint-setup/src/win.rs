@@ -74,18 +74,6 @@ pub fn compress(bytes: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
-/// The SHA-256 of `bytes`, as lowercase hex (a pinned file, checked at package
-/// time).
-pub fn sha256(bytes: &[u8]) -> Result<String, String> {
-    use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
-    let mut digest = [0u8; 32];
-    // SAFETY: the SHA-256 pseudo-handle needs no opening; the input and the
-    // 32-byte output are valid slices for the call.
-    let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut digest) };
-    status.ok().map_err(failed("SHA-256"))?;
-    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 /// The bytes `compress` made, restored.
 pub fn decompress(bytes: &[u8]) -> Result<Vec<u8>, String> {
     if bytes.is_empty() {
@@ -487,19 +475,6 @@ pub fn ask_retry(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sha256_matches_the_standard_s_examples() {
-        // FIPS 180-2's examples.
-        assert_eq!(
-            sha256(b"").expect("hashed"),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            sha256(b"abc").expect("hashed"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-    }
 
     #[test]
     fn lzms_gives_back_what_it_took_and_shrinks_repetition() {

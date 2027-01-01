@@ -15,13 +15,15 @@ use std::time::Duration;
 use glint_core::clock::Timestamp;
 use glint_core::config::TrackRole;
 use glint_core::edits::{
-    Aspect, CropKey, EditList, Grid, History, Span, Spot, Title, TrackEdit, snap,
+    Aspect, CropKey, EditList, Fill, Grid, History, Span, Spot, Stretch, Title, TrackEdit, snap,
 };
 use glint_core::ipc::{ExportState, ExportStatus, Failure, Request};
 use glint_core::library::{ClipId, Entry};
 use glint_core::peaks::Peaks;
 use glint_core::presets::{Ladder, Preset};
 use glint_core::share::{self, Picture as Shape};
+use glint_core::tokens::Tokens;
+use glint_ui::motion::{Rest, Spring};
 use glint_ui::scene::{Picture, Rect};
 
 /// Closest the timeline zooms: the whole timeline across the view, times this.
@@ -55,6 +57,8 @@ pub enum Tool {
     Ripple,
     /// A title at the playhead, its words typed now (Ctrl+T).
     Title,
+    /// The picture stretched to 16:9 without its black bars, or as recorded (W).
+    Scale,
 }
 
 /// What the player should be doing at a timeline time.
@@ -417,6 +421,19 @@ pub struct Editor {
     pub clip_frame: (u32, u32),
     /// The webcam file's picture size, once read; `None` without one.
     pub webcam_frame: Option<(u32, u32)>,
+    /// The clip's black bars, as its film shows them so far ([`Bgra::bars`]): the
+    /// least of any picture, as a dark one seems to have more.
+    ///
+    /// [`Bgra::bars`]: glint_core::media::Bgra::bars
+    pub bars: Option<(f64, f64)>,
+    /// The source picture's size at the last frame.
+    sourced: (u32, u32),
+    /// What of it shows, and in what shape, once it rests: as of the last frame.
+    toward: Framing,
+    /// Its way there, while it moves.
+    looking: Option<[Spring; 5]>,
+    /// What of it showed at the last frame.
+    look: Framing,
     /// The player shows the webcam file's pictures.
     pub showing_webcam: bool,
     /// Edits snap to edges and markers.
@@ -490,6 +507,20 @@ pub struct Editor {
     pub page_motion: crate::reveal::Reveal,
 }
 
+/// What shows of a source's pictures, and in what shape: left, top, right and bottom as
+/// shares of it, and the width it is drawn at over its height.
+type Framing = [f64; 5];
+
+/// The crop of a picture `from` big, on one `to` big: its shape, closeness and centre
+/// stay.
+fn recrop(edits: &mut EditList, from: (u32, u32), to: (u32, u32)) {
+    let crop = edits.crop().and_then(|k| {
+        let aspect = Aspect::of(&k, from)?;
+        Some(CropKey::framed(aspect, to, k.zoom(from), k.center()))
+    });
+    edits.set_crop(crop);
+}
+
 impl Editor {
     /// An editor for `entry`, with a fresh edit list until the saved one is read.
     /// The marker hotkey's markers start on it.
@@ -510,6 +541,11 @@ impl Editor {
             source_us,
             clip_frame: (entry.width, entry.height),
             webcam_frame: None,
+            bars: None,
+            sourced: (0, 0),
+            toward: Framing::default(),
+            looking: None,
+            look: Framing::default(),
             showing_webcam: false,
             snapping: true,
             zoom: 1.0,
@@ -645,13 +681,113 @@ impl Editor {
         self.history.now()
     }
 
-    /// The size of the pictures the export takes: the webcam file's when it is
-    /// chosen and known, else the clip's.
+    /// The size of the picture as edited, before its crop: its source's, or what that is
+    /// stretched to.
     pub fn frame(&self) -> (u32, u32) {
+        self.edits().frame(self.source())
+    }
+
+    /// The size of the pictures the export reads: the webcam file's when it is
+    /// chosen and known, else the clip's.
+    fn source(&self) -> (u32, u32) {
         match self.webcam_frame {
             Some(w) if self.edits().webcam => w,
             _ => self.clip_frame,
         }
+    }
+
+    /// What the picture is stretched to, if it is.
+    pub fn filled(&self) -> Option<Fill> {
+        self.edits().stretch().map(|s| s.to)
+    }
+
+    /// Whether the picture is stretched, or the clip's film shows that it was squeezed
+    /// from 16:9.
+    pub fn scales(&self) -> bool {
+        let squeezed = |bars| Stretch::squeezed(bars, self.clip_frame);
+        self.filled().is_some() || !self.edits().webcam && self.bars.is_some_and(squeezed)
+    }
+
+    /// The clip's picture stretched to `to` without its black bars, or as recorded. A
+    /// crop keeps its shape, closeness and centre; one undo step.
+    pub fn stretch(&mut self, to: Option<Fill>) -> Option<Request> {
+        if self.edits().webcam {
+            return None;
+        }
+        let source = self.clip_frame;
+        let bars = self.bars.unwrap_or_default();
+        let stretch = match to {
+            Some(to) => Some(Stretch::over(bars, source, to)?),
+            None => None,
+        };
+        let from = self.frame();
+        self.change(|e, _| {
+            let changed = e.set_stretch(stretch);
+            recrop(e, from, e.frame(source));
+            changed
+        })
+    }
+
+    /// What of its source's pictures is to show: all of it, as recorded, where the clip
+    /// is `leaving` for its card, which shows it so.
+    fn goal(&self, leaving: bool) -> Framing {
+        let stretch = self.edits().stretch().filter(|_| !leaving);
+        let part = stretch.map_or(CropKey::WHOLE, |s| s.part);
+        let (w, h) = if leaving { self.source() } else { self.frame() };
+        let shape = f64::from(w) / f64::from(h.max(1));
+        [part.x, part.y, part.x + part.w, part.y + part.h, shape]
+    }
+
+    /// Once a frame: a picture stretched otherwise sets off for its new edges and
+    /// shape, from where it is. Another source's is there at once.
+    pub fn look_frame(&mut self, leaving: bool, now: Timestamp, tokens: &Tokens, reduced: bool) {
+        let to = self.goal(leaving);
+        if self.sourced != self.source() || reduced {
+            self.looking = None;
+        } else if to != self.toward {
+            let params = tokens.spring(tokens.motion.export.page_spring);
+            let from = self.toward;
+            let mut springs = self
+                .looking
+                .unwrap_or_else(|| from.map(|v| Spring::new(params, Rest::UNIT, v)));
+            for (spring, v) in springs.iter_mut().zip(to) {
+                spring.retarget(now, v);
+            }
+            self.looking = Some(springs);
+        }
+        (self.sourced, self.toward) = (self.source(), to);
+        if !self.looking(now) {
+            self.looking = None;
+        }
+        self.look = self.looking.map_or(to, |s| s.map(|s| s.value(now)));
+    }
+
+    /// Whether the picture is on its way to other edges or another shape.
+    pub fn looking(&self, now: Timestamp) -> bool {
+        let moving = |s: &[Spring; 5]| !s.iter().all(|s| s.is_settled(now));
+        self.looking.as_ref().is_some_and(moving)
+    }
+
+    /// What shows now; another source's pictures wait for no frame.
+    fn look(&self) -> Framing {
+        if self.sourced == self.source() {
+            self.look
+        } else {
+            self.goal(false)
+        }
+    }
+
+    /// The part of a picture that shows, as `[u0, v0, u1, v1]`.
+    pub fn shown_part(&self) -> [f64; 4] {
+        let [u0, v0, u1, v1, _] = self.look();
+        [u0, v0, u1, v1].map(|v| v.clamp(0.0, 1.0))
+    }
+
+    /// The picture's shape as it shows, width over height; `None` before its size is
+    /// known.
+    pub fn shape(&self) -> Option<f64> {
+        let (w, h) = self.source();
+        (w > 0 && h > 0).then(|| self.look()[4])
     }
 
     /// The clip's or the webcam file's pictures. A crop keeps its shape,
@@ -659,18 +795,12 @@ impl Editor {
     pub fn toggle_webcam(&mut self) -> Option<Request> {
         let webcam = self.webcam_frame?;
         let on = !self.edits().webcam;
-        let (from, to) = if on {
-            (self.clip_frame, webcam)
-        } else {
-            (webcam, self.clip_frame)
-        };
+        let from = self.frame();
+        let to = if on { webcam } else { self.clip_frame };
         self.change(|e, _| {
-            let crop = e.crop().and_then(|k| {
-                let aspect = Aspect::of(&k, from)?;
-                Some(CropKey::framed(aspect, to, k.zoom(from), k.center()))
-            });
-            e.set_crop(crop);
-            e.set_webcam(on)
+            let changed = e.set_webcam(on);
+            recrop(e, from, e.frame(to));
+            changed
         })
     }
 
@@ -1286,6 +1416,47 @@ mod tests {
         let mut e = Editor::new(&entry());
         e.take_saved(Ok(None));
         e
+    }
+
+    /// The picture goes to its new edges and shape from wherever it is, and another
+    /// source's pictures, or reduced motion, have theirs at once.
+    #[test]
+    fn a_stretched_picture_moves_without_a_jump() {
+        let tokens = Tokens::builtin();
+        let at = |ms: u64| Timestamp::from_nanos(ms * 1_000_000);
+        let mut e = editor();
+        e.bars = Some((0.125, 0.0));
+        e.webcam_frame = Some((640, 480));
+        let close = |a: Framing, b: Framing| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02);
+        e.look_frame(false, at(0), &tokens, false);
+        assert_eq!(e.look, [0.0, 0.0, 1.0, 1.0, 16.0 / 9.0]);
+        // To 21:9, then to 4:3 half way there, then back as recorded.
+        let mut was = e.look;
+        for (start, to) in [
+            (0, Some(Fill::Shape(21, 9))),
+            (60, Some(Fill::Shape(4, 3))),
+            (120, None),
+        ] {
+            assert!(e.stretch(to).is_some());
+            e.look_frame(false, at(start), &tokens, false);
+            assert!(close(e.look, was), "{start}: {:?} from {was:?}", e.look);
+            assert!(e.looking(at(start)));
+            e.look_frame(false, at(start + 60), &tokens, false);
+            assert!(!close(e.look, was), "{start}: on its way");
+            was = e.look;
+        }
+        e.look_frame(false, at(3_000), &tokens, false);
+        assert_eq!(e.look, [0.0, 0.0, 1.0, 1.0, 16.0 / 9.0]);
+        assert!(!e.looking(at(3_000)));
+        // Reduced, then the webcam's pictures: each at once.
+        assert!(e.stretch(Some(Fill::WIDE)).is_some());
+        e.look_frame(false, at(4_000), &tokens, true);
+        assert_eq!(e.shown_part(), [0.125, 0.0, 0.875, 1.0]);
+        assert!(e.toggle_webcam().is_some());
+        assert_eq!(e.shown_part(), [0.0, 0.0, 1.0, 1.0]);
+        e.look_frame(false, at(4_010), &tokens, false);
+        assert_eq!((e.shape(), e.looking(at(4_010))), (Some(4.0 / 3.0), false));
+        assert!(e.stretch(Some(Fill::WIDE)).is_none(), "never the webcam's");
     }
 
     fn ms(n: u64) -> Duration {

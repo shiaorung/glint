@@ -103,6 +103,8 @@ pub struct Look {
     /// The background's strength behind a glyph that sits on a picture (the camera's
     /// place while it is off), 0 to 1, so the glyph reads on any frame.
     pub scrim: f64,
+    /// The background over the window under the card that offers a newer Glint.
+    pub offer_dim: f64,
     /// The buffer ring's empty track, 0 to 1.
     pub ring_rest: f64,
     /// A chosen control's accent tint, 0 to 1.

@@ -462,7 +462,17 @@ fn first_picture<B: Backend>(
         Step::Black { .. } => None,
     });
     match first {
-        Some((from, at)) => backend.thumbnail(from, at, plan.crop),
+        // The part as it is in the clip, squeezed to the shape it is drawn at.
+        Some((from, at)) => Ok(backend.thumbnail(from, at, plan.crop)?.map(|p| {
+            let (w, h) = plan.size;
+            let tall = (f64::from(p.width) * f64::from(h) / f64::from(w.max(1))).round();
+            let tall = (tall as u32).clamp(1, p.height.max(1));
+            if p.height - tall > 2 {
+                p.resized(p.width, tall)
+            } else {
+                p
+            }
+        })),
         None => Ok(None),
     }
 }
